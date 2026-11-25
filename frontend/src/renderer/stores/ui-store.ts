@@ -142,6 +142,8 @@ export type CloudReviewUiState = {
 
 export type InspectorSessionState = {
 	isOpen: boolean;
+	/** Compact quick-details panel (docked right rail on wide viewports, popover on narrow ones). */
+	quickDetailsOpen?: boolean;
 	view: InspectorView;
 	/** The current non-empty browser content lifecycle has already been revealed. */
 	browserContentRevealed?: boolean;
@@ -325,6 +327,8 @@ export type UiState = {
 	newDesktopUi: boolean;
 	/** The PR view: a PR's own tab, its comments, stacks and actions. Only takes effect in Developer mode. Default off. */
 	prView: boolean;
+	/** Compact Quick Details panel, left chat scroll scrubber, and modular right-sidebar tabs. Only takes effect in Developer mode. Default off. */
+	modularSidebar: boolean;
 	/** Developer Mode, macOS only: blur the desktop behind a translucent window. */
 	windowTranslucency: boolean;
 	/** Copy the terminal selection to the clipboard on mouse-up, like native terminals. Default on. */
@@ -417,6 +421,7 @@ export type UiState = {
 	setSplitPanes: (enabled: boolean) => void;
 	setNewDesktopUi: (enabled: boolean) => void;
 	setPRView: (enabled: boolean) => void;
+	setModularSidebar: (enabled: boolean) => void;
 	setWindowTranslucency: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setTerminalClickMode: (mode: TerminalClickMode) => void;
@@ -456,6 +461,8 @@ export type UiState = {
 	toggleSidebar: () => void;
 	setInspectorOpen: (sessionId: string, isOpen: boolean) => void;
 	toggleInspector: (sessionId: string) => void;
+	setQuickDetailsOpen: (sessionId: string, isOpen: boolean, options?: { closeInspector?: boolean }) => void;
+	toggleQuickDetails: (sessionId: string, options?: { closeInspector?: boolean }) => void;
 	setInspectorView: (sessionId: string, view: InspectorView) => void;
 	/** Opens a background task in the side panel's Background tasks tab. */
 	openTaskTab: (sessionId: string, task: BackgroundTask) => void;
@@ -528,6 +535,7 @@ const autoUpdateRemoteHostsStorageKey = "ao.autoUpdateRemoteHosts";
 const diagnosticsStorageKey = "ao.diagnostics";
 const splitPanesStorageKey = "ao.splitPanes";
 const prViewStorageKey = "ao.prView";
+const modularSidebarStorageKey = "ao.modularSidebar";
 const terminalCopyOnSelectStorageKey = "ao.terminalCopyOnSelect";
 const terminalClickModeStorageKey = "ao.terminalClickMode";
 const terminalSelectHintShownStorageKey = "ao.terminalSelectHintShown";
@@ -612,6 +620,10 @@ export function inspectorIsOpen(sessions: Record<string, InspectorSessionState>,
 	return sessions[sessionId]?.isOpen ?? false;
 }
 
+export function quickDetailsIsOpen(sessions: Record<string, InspectorSessionState>, sessionId: string): boolean {
+	return sessions[sessionId]?.quickDetailsOpen ?? false;
+}
+
 /**
  * The display mode the user picked for this file in this open request, if any.
  * A newer open request (a different key) chooses its own mode instead.
@@ -681,6 +693,7 @@ export const useUiStore = create<UiState>((set, get) => ({
 	splitPanes: getLocalStorage()?.getItem(splitPanesStorageKey) === "true",
 	newDesktopUi: getLocalStorage()?.getItem(newDesktopUiStorageKey) === "true",
 	prView: getLocalStorage()?.getItem(prViewStorageKey) === "true",
+	modularSidebar: getLocalStorage()?.getItem(modularSidebarStorageKey) === "true",
 	windowTranslucency: readStoredWindowTranslucency(),
 	terminalCopyOnSelect: initialTerminalCopyOnSelect(),
 	terminalClickMode: initialTerminalClickMode(),
@@ -825,6 +838,10 @@ export const useUiStore = create<UiState>((set, get) => ({
 		getLocalStorage()?.setItem(prViewStorageKey, String(prView));
 		set({ prView });
 	},
+	setModularSidebar: (modularSidebar) => {
+		getLocalStorage()?.setItem(modularSidebarStorageKey, String(modularSidebar));
+		set({ modularSidebar });
+	},
 	setWindowTranslucency: (windowTranslucency) => {
 		getLocalStorage()?.setItem(windowTranslucencyStorageKey, String(windowTranslucency));
 		set({ windowTranslucency });
@@ -957,6 +974,40 @@ export const useUiStore = create<UiState>((set, get) => ({
 				inspectorSessions: {
 					...state.inspectorSessions,
 					[sessionId]: { ...current, isOpen: !current.isOpen },
+				},
+			};
+		}),
+	setQuickDetailsOpen: (sessionId, quickDetailsOpen, options) =>
+		set((state) => {
+			const current = inspectorState(state.inspectorSessions, sessionId);
+			const closeInspector = quickDetailsOpen && (options?.closeInspector ?? true);
+			if (Boolean(current.quickDetailsOpen) === quickDetailsOpen && (!closeInspector || !current.isOpen)) return state;
+			return {
+				inspectorSessions: {
+					...state.inspectorSessions,
+					[sessionId]: { ...current, quickDetailsOpen, ...(closeInspector ? { isOpen: false } : {}) },
+				},
+			};
+		}),
+	toggleQuickDetails: (sessionId, options) =>
+		set((state) => {
+			const current = inspectorState(state.inspectorSessions, sessionId);
+			// Quick Details stays paused behind an open Inspector; toggling while paused
+			// reveals Quick Details (closing the Inspector) rather than clearing the saved state.
+			const currentlyVisible = Boolean(current.quickDetailsOpen) && !current.isOpen;
+			if (currentlyVisible) {
+				return {
+					inspectorSessions: {
+						...state.inspectorSessions,
+						[sessionId]: { ...current, quickDetailsOpen: false },
+					},
+				};
+			}
+			const closeInspector = options?.closeInspector ?? true;
+			return {
+				inspectorSessions: {
+					...state.inspectorSessions,
+					[sessionId]: { ...current, quickDetailsOpen: true, ...(closeInspector ? { isOpen: false } : {}) },
 				},
 			};
 		}),

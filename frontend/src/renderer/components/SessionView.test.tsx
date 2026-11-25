@@ -1068,6 +1068,7 @@ describe("SessionView", () => {
 			activeShellTerminalHandleId: null,
 			developerMode: false,
 			prView: false,
+			modularSidebar: false,
 			workspaceFileOpenRequest: null,
 			// Opening a session leaves the inspector closed (covered by the
 			// "keeps the inspector closed" test); most tests here exercise the
@@ -5433,6 +5434,37 @@ describe("SessionView", () => {
 		expect(inspectorOpen("sess-1")).toBe(true);
 		expect(screen.getByTestId("panel-inspector")).toHaveAttribute("data-state", "expanded");
 		expect(inspectorButton()).toHaveAttribute("data-view", "summary");
+	});
+
+	it("hides quick details when the Modular sidebar Developer mode option is off, and hides the trigger while the right sidebar is open when enabled", () => {
+		useUiStore.setState({ developerMode: false, modularSidebar: false, inspectorSessions: {} });
+		render(<SessionView sessionId="sess-1" />);
+
+		expect(screen.queryByTestId("quick-details-trigger")).not.toBeInTheDocument();
+		expect(screen.queryByTestId("panel-quick-details")).not.toBeInTheDocument();
+
+		act(() => useUiStore.setState({ developerMode: true, modularSidebar: true }));
+
+		const quickDetailsButton = screen.getByTestId("quick-details-trigger");
+		expect(quickDetailsButton).toBeInTheDocument();
+
+		fireEvent.click(quickDetailsButton);
+		expect(screen.getByTestId("panel-quick-details")).toHaveAttribute("data-state", "expanded");
+		expect(screen.getByTestId("panel-quick-details")).toHaveAttribute("data-transition", "slide");
+
+		act(() => appShortcutBus.emit({ id: "toggle-inspector" }));
+
+		expect(inspectorOpen("sess-1")).toBe(true);
+		expect(screen.queryByTestId("quick-details-trigger")).not.toBeInTheDocument();
+		expect(screen.getByTestId("panel-quick-details")).toHaveAttribute("data-state", "collapsed");
+		expect(screen.getByTestId("panel-quick-details")).toHaveAttribute("data-transition", "handover");
+
+		act(() => appShortcutBus.emit({ id: "toggle-inspector" }));
+
+		expect(inspectorOpen("sess-1")).toBe(false);
+		expect(screen.getByTestId("quick-details-trigger")).toBeInTheDocument();
+		expect(screen.getByTestId("panel-quick-details")).toHaveAttribute("data-state", "expanded");
+		expect(screen.getByTestId("panel-quick-details")).toHaveAttribute("data-transition", "handover");
 	});
 
 	it("treats a merged terminated session as terminated for Browser preview", () => {

@@ -2173,6 +2173,8 @@
 	"settings.newDesktopUiHint": "Более тёмная центральная панель, плоские вкладки и выпадающие списки, поле ввода с рамкой, мгновенные наведения и меню.",
 	"settings.prView": "Просмотр PR",
 	"settings.prViewHint": "Открывайте pull request в отдельной вкладке с описанием, комментариями, проверками и стеком.",
+	"settings.modularSidebar": "Модульная боковая панель",
+	"settings.modularSidebarHint": "Использовать компактную панель «Быстрые сведения», ползунок чата слева и закрываемые модульные вкладки в правой боковой панели.",
 	"settings.chromeAgents.label": "Использовать агентов в моём Chrome",
 	"settings.chromeAgents.hint": "Разрешить агентам работать в вашем Chrome под вашим аккаунтом. Настройте это в настройках браузера.",
 	"settings.chromeAgents.goTo": "Перейти",
@@ -6237,5 +6239,16 @@
 	"settings.passwords.resetTitle": "Сбросить сохранённые пароли?",
 	"settings.passwords.resetDescription": "Будут удалены все сохранённые пароли и их ключи 2FA на этом компьютере. Активность входа сохранится.",
 	"settings.passwords.resetConfirm": "Сбросить",
-	"settings.passwords.resetFailed": "Не удалось сбросить сохранённые пароли."
+	"settings.passwords.resetFailed": "Не удалось сбросить сохранённые пароли.",
+	"quickDetails.open": "Открыть сведения о сессии",
+	"quickDetails.close": "Закрыть сведения о сессии",
+	"quickDetails.aria": "Краткие сведения о сессии",
+	"quickDetails.changes": "Изменения",
+	"quickDetails.noChanges": "Нет изменений",
+	"quickDetails.filesChanged_one": "{{count}} файл",
+	"quickDetails.filesChanged_few": "{{count}} файла",
+	"quickDetails.filesChanged_many": "{{count}} файлов",
+	"quickDetails.filesChanged_other": "{{count}} файлов",
+	"quickDetails.viewAll": "Показать всё",
+	"quickDetails.actions": "Действия сессии"
 }

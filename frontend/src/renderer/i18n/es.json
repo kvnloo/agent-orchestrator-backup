@@ -3311,6 +3311,8 @@
 	"settings.newDesktopUiHint": "Un panel central más oscuro, pestañas y menús desplegables planos, un compositor con borde, y hovers y menús instantáneos.",
 	"settings.prView": "Vista de PR",
 	"settings.prViewHint": "Abre un pull request en su propia pestaña, con su descripción, comentarios, comprobaciones y pila.",
+	"settings.modularSidebar": "Barra lateral modular",
+	"settings.modularSidebarHint": "Usa el panel compacto de Detalles rápidos, el deslizador de chat a la izquierda y pestañas modulares cerrables en la barra lateral derecha.",
 	"settings.chromeAgents.label": "Usar agentes en mi Chrome",
 	"settings.chromeAgents.hint": "Permite que los agentes naveguen en tu propio Chrome, con tus sesiones iniciadas. Configúralo en los ajustes del navegador.",
 	"settings.chromeAgents.goTo": "Ir",
@@ -6064,5 +6066,15 @@
 	"settings.passwords.resetTitle": "¿Restablecer las contraseñas guardadas?",
 	"settings.passwords.resetDescription": "Se eliminarán todas las contraseñas guardadas y sus claves 2FA en este equipo. Se conserva la actividad de inicio de sesión.",
 	"settings.passwords.resetConfirm": "Restablecer",
-	"settings.passwords.resetFailed": "No se pudieron restablecer las contraseñas guardadas."
+	"settings.passwords.resetFailed": "No se pudieron restablecer las contraseñas guardadas.",
+	"quickDetails.open": "Abrir detalles de la sesión",
+	"quickDetails.close": "Cerrar detalles de la sesión",
+	"quickDetails.aria": "Detalles rápidos de la sesión",
+	"quickDetails.changes": "Cambios",
+	"quickDetails.noChanges": "Sin cambios",
+	"quickDetails.filesChanged_one": "{{count}} archivo",
+	"quickDetails.filesChanged_many": "{{count}} archivos",
+	"quickDetails.filesChanged_other": "{{count}} archivos",
+	"quickDetails.viewAll": "Ver todo",
+	"quickDetails.actions": "Acciones de la sesión"
 }

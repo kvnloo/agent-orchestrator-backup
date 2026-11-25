@@ -89,9 +89,22 @@ import { SessionFilesPopOut } from "./SessionFilesPopOut";
 import { sessionBrowserUnavailable } from "../lib/artifact-preview";
 import { SessionBrowserPopOut } from "./SessionBrowserPopOut";
 import { SessionInspector } from "./SessionInspector";
+import {
+	QUICK_DETAILS_DOCK_MIN_WIDTH_PX,
+	QUICK_DETAILS_INSET_PX,
+	SessionQuickDetailsFloatingPanel,
+	SessionQuickDetailsGap,
+	SessionQuickDetailsPanel,
+	SessionQuickDetailsTrigger,
+} from "./SessionQuickDetails";
+import { SessionArchiveDialog, type SessionArchiveChoice } from "./SessionArchiveDialog";
+import { useTerminateSession } from "../hooks/useTerminateSession";
+import { useNavigate } from "@tanstack/react-router";
+import { projectNavigateTarget, sessionNavigateTarget } from "../lib/navigate-to-session";
 import { PRTabChip, PRTabPane } from "./PRTabPane";
 import { activatePRTab, closePRTab, deactivatePRTab, prTabKey, prTabUrl, usePRTabs, type PRTabsState } from "../lib/pr-tabs";
 import { usePRViewEnabled } from "../lib/pr-view";
+import { useModularSidebarEnabled } from "../lib/modular-sidebar";
 import { sessionPRDisplaySummaries } from "../lib/pr-display";
 import { useSessionScmSummary } from "../hooks/useSessionScmSummary";
 import type { ArtifactOpenRequest } from "./SessionArtifactsView";
@@ -168,7 +181,7 @@ import { isMacPlatform } from "../lib/platform";
 import { useShell } from "../lib/shell-context";
 import { cn } from "../lib/utils";
 import { usesPreviewWorkspaceData } from "../lib/preview-mode";
-import { canArchiveWorkerSession, isOrchestratorSession, sessionAgentExited, sessionIsActive, sessionWorkspaceReady, type SessionArtifact, type WorkspaceSummary } from "../types/workspace";
+import { canArchiveWorkerSession, isOrchestratorSession, isScratchpadWorkspace, resolveNextNavigationAfterSessionKill, sessionAgentExited, sessionIsActive, sessionWorkspaceReady, STANDALONE_WORKSPACE_ID, type SessionArtifact, type WorkspaceSummary } from "../types/workspace";
 import { terminalTargetBelongsToSession, type TerminalTarget } from "../types/terminal";
 import { useCloudSessionPresence } from "../hooks/useCloudSessionPresence";
 import { SessionPeopleControl } from "./SessionPeople";
@@ -179,7 +192,7 @@ import { focusAfterPaint, useSessionShortcut } from "../hooks/useAppShortcut";
 import { queryShown } from "../lib/dom-selectors";
 import { KeepRecentAlive } from "./KeepRecentAlive";
 import { openComposerModelPicker, toggleComposerDictation } from "../lib/composer-shortcuts";
-import { inspectorIsOpen, useResolvedTheme, useUiStore, type InspectorView } from "../stores/ui-store";
+import { inspectorIsOpen, quickDetailsIsOpen, useResolvedTheme, useUiStore, type InspectorView } from "../stores/ui-store";
 import { useSideChatTab, useSideChatsAvailable } from "../lib/side-chats";
 import {
 	INSPECTOR_SEPARATOR_RESERVE_PX,
@@ -627,6 +640,7 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 	const theme = useResolvedTheme();
 	const browserOnly = Boolean(session && isOrchestratorSession(session));
 	const isInspectorOpen = useUiStore((state) => inspectorIsOpen(state.inspectorSessions, uiSessionId));
+	const isQuickDetailsOpen = useUiStore((state) => quickDetailsIsOpen(state.inspectorSessions, uiSessionId));
 	const [sideChatContainer, setSideChatContainer] = useState<HTMLDivElement | null>(null);
 	const sideChatsAvailable = useSideChatsAvailable(session, hostId);
 	const [subagentContainer, setSubagentContainer] = useState<HTMLDivElement | null>(null);
@@ -636,6 +650,8 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 	const browserUnseen = useUiStore((state) => Boolean(state.inspectorSessions[uiSessionId]?.browserUnseen));
 	const setInspectorOpenForSession = useUiStore((state) => state.setInspectorOpen);
 	const toggleInspector = useUiStore((state) => state.toggleInspector);
+	const setQuickDetailsOpenForSession = useUiStore((state) => state.setQuickDetailsOpen);
+	const toggleQuickDetails = useUiStore((state) => state.toggleQuickDetails);
 	const setInspectorViewForSession = useUiStore((state) => state.setInspectorView);
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const { showTab: showSideChatTab, onSideChatsChange } = useSideChatTab(uiSessionId, sideChatsAvailable);
@@ -2824,6 +2840,86 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 		}
 	}, [browserPoppedOut, hasInspector, inspectorView, isInspectorOpen, uiSessionId, setBrowserUnseen]);
 
+	const navigate = useNavigate();
+	const terminateSession = useTerminateSession();
+	const [quickDetailsArchiveOpen, setQuickDetailsArchiveOpen] = useState(false);
+	useEffect(() => {
+		setQuickDetailsArchiveOpen(false);
+	}, [uiSessionId]);
+
+	const [canDockQuickDetails, setCanDockQuickDetails] = useState(() =>
+		typeof window !== "undefined" ? window.innerWidth >= QUICK_DETAILS_DOCK_MIN_WIDTH_PX + 240 : true,
+	);
+	useEffect(() => {
+		const split = sessionSplitRef.current;
+		if (!split) return;
+		const update = () => {
+			const width = split.clientWidth;
+			if (width > 0) setCanDockQuickDetails(width >= QUICK_DETAILS_DOCK_MIN_WIDTH_PX);
+		};
+		update();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(update);
+		observer.observe(split);
+		return () => observer.disconnect();
+	}, [hasInspector]);
+	const modularSidebar = useModularSidebarEnabled();
+	const isQuickDetailsVisible = modularSidebar && isQuickDetailsOpen && !isInspectorOpen;
+
+	const handleToggleQuickDetails = useCallback(() => {
+		toggleQuickDetails(uiSessionId, { closeInspector: true });
+	}, [toggleQuickDetails, uiSessionId]);
+
+	const handleCloseQuickDetails = useCallback(() => {
+		setQuickDetailsOpenForSession(uiSessionId, false);
+	}, [setQuickDetailsOpenForSession, uiSessionId]);
+
+	const handleOpenQuickDetailsInspectorView = useCallback(
+		(view: InspectorView) => {
+			if (view === "files" && !browserOnly) {
+				handleOpenFiles();
+				return;
+			}
+			if (view === "browser") setBrowserContentRevealed(uiSessionId, true);
+			transitionInspectorView(view);
+			setInspectorOpenForSession(uiSessionId, true);
+		},
+		[
+			browserOnly,
+			handleOpenFiles,
+			setBrowserContentRevealed,
+			setInspectorOpenForSession,
+			transitionInspectorView,
+			uiSessionId,
+		],
+	);
+
+	const handleQuickDetailsArchiveConfirm = useCallback(
+		({ deleteArtifacts }: SessionArchiveChoice) => {
+			setQuickDetailsArchiveOpen(false);
+			if (!session) return;
+			const allWorkspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId)) ?? [];
+			const fullWorkspace = allWorkspaces.find((workspace) => workspace.id === session.workspaceId);
+			const orchestratorSession = fullWorkspace?.sessions.find((candidate) => isOrchestratorSession(candidate));
+			terminateSession.mutate({ ...session, deleteArtifacts });
+			const nextRoute = resolveNextNavigationAfterSessionKill(fullWorkspace, session.id);
+			if (nextRoute.target === "session") {
+				void navigate(sessionNavigateTarget(session.workspaceId, nextRoute.sessionId, hostId));
+				return;
+			}
+			if (session.workspaceId === STANDALONE_WORKSPACE_ID || (fullWorkspace && isScratchpadWorkspace(fullWorkspace))) {
+				void navigate({ to: "/" });
+				return;
+			}
+			if (orchestratorSession && orchestratorSession.id !== session.id) {
+				void navigate(sessionNavigateTarget(session.workspaceId, orchestratorSession.id, hostId));
+				return;
+			}
+			void navigate(projectNavigateTarget(session.workspaceId, hostId));
+		},
+		[hostId, navigate, queryClient, session, terminateSession],
+	);
+
 	const handleToggleInspector = useCallback(() => {
 		if (browserOnly && inspectorView === "browser") setBrowserContentRevealed(uiSessionId, true);
 		toggleInspector(uiSessionId);
@@ -2987,7 +3083,7 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 				}
 			>
 				<div
-					className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+					className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
 					data-panel=""
 					id="terminal"
 				>
@@ -2997,13 +3093,14 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 							data-testid="session-topbar-host"
 						/>
 						{!session?.cloud && !chatShowsApprovals ? <SessionApprovalDock sessionId={sessionId} hostId={hostId} /> : null}
-						<div
-							className="relative min-h-0 flex-1"
-							data-split-group={shownGroup?.id}
-							data-testid="center-split-area"
-							ref={splitScreenRef}
-							style={shownLayout?.vars as CSSProperties | undefined}
-						>
+						<div className="relative flex min-h-0 flex-1 overflow-hidden">
+							<div
+								className="relative min-h-0 min-w-0 flex-1"
+								data-split-group={shownGroup?.id}
+								data-testid="center-split-area"
+								ref={splitScreenRef}
+								style={shownLayout?.vars as CSSProperties | undefined}
+							>
 							{isCloudPausedStage(cloudStage) ? <CloudPausedStatus stage={cloudStage} /> : chatWaking ? <CloudPausedStatus stage="paused" /> : null}
 							{/* In Chat, a failed checkout or Setup shows in the conversation, as a failed local start does. */}
 							{startupFailure && session?.cloud && !(showChatSurface && startupFailure.phase === "failed" && isWorkspaceStartupError(startupFailure.code)) ? (
@@ -3338,8 +3435,42 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 								: null}
 							{interfaceUi.notice}
 						</div>
+						{modularSidebar && hasInspector && session ? (
+							<SessionQuickDetailsGap
+								inspectorOpen={isInspectorOpen}
+								isOpen={isQuickDetailsVisible}
+								reserveSpace={canDockQuickDetails}
+								sessionKey={uiSessionId}
+							/>
+						) : null}
+						</div>
 					</div>
 				</div>
+				{modularSidebar && hasInspector && session ? (
+					<SessionQuickDetailsFloatingPanel
+						includeGap={false}
+						inspectorOpen={isInspectorOpen}
+						isOpen={isQuickDetailsVisible}
+						maxHeight={`calc(100% - var(--size-toolbar) - ${QUICK_DETAILS_INSET_PX * 2}px)`}
+						onDismiss={handleCloseQuickDetails}
+						reserveSpace={canDockQuickDetails}
+						sessionKey={uiSessionId}
+						topOffset={`calc(var(--size-toolbar) + ${QUICK_DETAILS_INSET_PX}px)`}
+					>
+						<SessionQuickDetailsPanel
+							hostId={hostId}
+							key={uiSessionId}
+							onClose={handleCloseQuickDetails}
+							onOpenArtifact={handleOpenArtifact}
+							onOpenInspectorView={handleOpenQuickDetailsInspectorView}
+							onRequestArchive={!browserOnly && canArchiveWorkerSession(session) ? () => setQuickDetailsArchiveOpen(true) : undefined}
+							orchestrator={browserOnly}
+							previewLive
+							session={session}
+							subagentsAvailable={subagentsAvailable}
+						/>
+					</SessionQuickDetailsFloatingPanel>
+				) : null}
 				{hasInspector ? (
 					<SessionInspectorRail
 						sessionKey={uiSessionId}
@@ -3400,6 +3531,15 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 				) : null}
 			</div>
 			<PageTopbarTrailingAction>
+				{modularSidebar && hasInspector && session && !isInspectorOpen ? (
+					<SessionQuickDetailsTrigger
+						isOpen={isQuickDetailsVisible}
+						onToggle={() => {
+							captureTopbarAction("quick_details", isOrchestrator ? "orchestrator" : "worker");
+							handleToggleQuickDetails();
+						}}
+					/>
+				) : null}
 				{hasInspector ? <Tooltip>
 					<TooltipTrigger asChild>
 						<Button type="button" size="icon-sm"
@@ -3449,6 +3589,14 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 					/>
 					: null}
 			{interfaceUi.dialogs}
+			{session && !browserOnly && canArchiveWorkerSession(session) ? (
+				<SessionArchiveDialog
+					onConfirm={handleQuickDetailsArchiveConfirm}
+					onOpenChange={setQuickDetailsArchiveOpen}
+					open={quickDetailsArchiveOpen}
+					session={session}
+				/>
+			) : null}
 			{/* Maximized files wear the maximized browser's chrome: a backdrop, the
           filter pinned in the titlebar band where the browser's address bar
           sits, and an inset frame for the explorer. The explorer mounts once

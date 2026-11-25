@@ -3242,6 +3242,8 @@
 	"settings.newDesktopUiHint": "Ein dunklerer mittlerer Bereich, flache Tabs und Dropdowns, ein umrandeter Eingabebereich sowie sofortige Hover-Effekte und Menüs.",
 	"settings.prView": "PR-Ansicht",
 	"settings.prViewHint": "Einen Pull Request in einem eigenen Tab öffnen, mit Beschreibung, Kommentaren, Checks und Stack.",
+	"settings.modularSidebar": "Modulare Seitenleiste",
+	"settings.modularSidebarHint": "Verwendet das kompakte Schnelldetails-Panel, den linken Chat-Scrubber und schließbare modulare Tabs in der rechten Seitenleiste.",
 	"settings.chromeAgents.label": "Agenten in meinem Chrome verwenden",
 	"settings.chromeAgents.hint": "Agenten können in deinem eigenen Chrome surfen, mit deinen Anmeldungen. Richte es in den Browser-Einstellungen ein.",
 	"settings.chromeAgents.goTo": "Öffnen",
@@ -5880,5 +5882,14 @@
 	"settings.passwords.resetTitle": "Gespeicherte Passwörter zurücksetzen?",
 	"settings.passwords.resetDescription": "Damit werden alle gespeicherten Passwörter und ihre 2FA-Schlüssel auf diesem Computer gelöscht. Die Anmeldeaktivität bleibt erhalten.",
 	"settings.passwords.resetConfirm": "Zurücksetzen",
-	"settings.passwords.resetFailed": "Gespeicherte Passwörter konnten nicht zurückgesetzt werden."
+	"settings.passwords.resetFailed": "Gespeicherte Passwörter konnten nicht zurückgesetzt werden.",
+	"quickDetails.open": "Sitzungsdetails öffnen",
+	"quickDetails.close": "Sitzungsdetails schließen",
+	"quickDetails.aria": "Sitzungs-Kurzdetails",
+	"quickDetails.changes": "Änderungen",
+	"quickDetails.noChanges": "Keine Änderungen",
+	"quickDetails.filesChanged_one": "{{count}} Datei",
+	"quickDetails.filesChanged_other": "{{count}} Dateien",
+	"quickDetails.viewAll": "Alle anzeigen",
+	"quickDetails.actions": "Sitzungsaktionen"
 }
