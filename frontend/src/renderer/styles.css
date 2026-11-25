@@ -677,6 +677,7 @@ html[data-ao-platform="darwin"] .settings-dialog-body :is(button, a, input, sele
 
 .center-panel-shell--floating-topbar.center-panel-shell .has-topbar-controls .center-panel-titlebar,
 .center-panel-shell--floating-topbar.center-panel-shell .has-topbar-controls .session-inspector__trailing,
+.center-panel-shell--floating-topbar.center-panel-shell .has-topbar-controls .session-inspector__topbar--modular,
 .center-panel-shell--floating-topbar.center-panel-shell .has-topbar-controls .session-topbar-actions:not([data-fullscreen]) {
 	padding-right: calc(var(--topbar-trailing-width, 0px) + var(--gap-topbar-control) + var(--gap-topbar-control) - 1px);
 }
@@ -684,6 +685,14 @@ html[data-ao-platform="darwin"] .settings-dialog-body :is(button, a, input, sele
 .center-panel-shell--floating-topbar .session-inspector__tab-button {
 	width: var(--size-topbar-control);
 	height: var(--size-topbar-control);
+}
+
+.center-panel-shell--floating-topbar .session-inspector__topbar--modular {
+	padding-left: 0;
+}
+
+.center-panel-shell--floating-topbar .session-inspector__toolbar {
+	height: var(--size-topbar-secondary);
 }
 
 .center-panel-shell--floating-topbar > .center-panel-surface {
@@ -742,6 +751,10 @@ html[data-ao-platform="darwin"] .settings-dialog-body :is(button, a, input, sele
 }
 
 .center-panel-shell--floating-topbar [data-slot="inspector-container"] .session-inspector {
+	background: transparent;
+}
+
+.center-panel-shell--floating-topbar [data-slot="inspector-container"] .session-inspector [role="tabpanel"] > .bg-background {
 	background: transparent;
 }
 
@@ -4778,6 +4791,27 @@ html[data-window-translucent="true"] :is(.queue-dock, .queue-dock-toggle, .queue
 	user-select: none;
 }
 
+.session-inspector__tablist--modular {
+	scrollbar-width: none;
+}
+
+.session-inspector__tablist--modular::-webkit-scrollbar {
+	display: none;
+}
+
+.session-inspector__toolbar {
+	background: transparent;
+	color: var(--fg);
+	user-select: none;
+	-webkit-app-region: no-drag;
+}
+
+.session-inspector__toolbar > .browser-panel__topbar-host,
+.session-inspector__toolbar > .files-panel__topbar-host {
+	width: 100%;
+	min-width: 0;
+}
+
 /* In browser mode, center the address field in the space between the tabs and
    the pinned actions. Intrinsic side tracks follow the tab count, so the field
    stays centered in that gap as Files or Artifacts tabs appear. */
@@ -8648,4 +8682,44 @@ html[data-new-desktop-ui]:not([data-theme="light"]) [data-slot="quick-details-ca
 
 html[data-new-desktop-ui]:not([data-theme="light"]) [data-slot="quick-details-card"] [data-testid="quick-details-artifact-preview"]:hover [data-quick-details-preview] {
 	--tw-ring-color: color-mix(in srgb, var(--color-text-primary) 16%, transparent);
+}
+
+/* Modular inspector second-row toolbar and + panel launcher follow Interface v2:
+ * quiet dark toolbar divider, rounded panel clipping inside the split panel,
+ * and whole-pixel 12%-highlight launcher rows. (The tabs themselves share
+ * data-terminal-tab-frame with the session strip.) */
+html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspector-container"]:not([data-settled="true"]) .session-inspector__toolbar {
+	border-top-left-radius: calc(var(--floating-panel-radius) - 1px);
+	border-top-right-radius: calc(var(--floating-panel-radius) - 1px);
+	overflow: hidden;
+}
+
+html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspector-container"]:not([data-settled="true"]) .session-inspector [data-telemetry-surface^="inspector_"] {
+	border-radius: calc(var(--floating-panel-radius) - 1px);
+}
+
+html[data-new-desktop-ui] .center-panel-shell--floating-topbar [data-slot="inspector-container"]:not([data-settled="true"]) .session-inspector__toolbar + [data-telemetry-surface^="inspector_"] {
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
+
+html[data-new-desktop-ui]:not([data-theme="light"]) .session-inspector__toolbar {
+	border-bottom-color: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+}
+
+html[data-new-desktop-ui] [data-testid="inspector-tab-launcher"] [data-inspector-launcher-item] {
+	border-radius: var(--radius-overlay-row);
+	padding-block: 6px;
+	font-size: var(--font-size-base);
+	line-height: 20px;
+	color: var(--foreground);
+}
+
+html[data-new-desktop-ui] [data-testid="inspector-tab-launcher"] [data-inspector-launcher-item]:is(:hover, :focus-visible) {
+	background-color: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+
+html[data-new-desktop-ui] [data-testid="inspector-tab-launcher"] [data-inspector-launcher-shortcut] {
+	letter-spacing: normal;
+	color: var(--muted-foreground);
 }
