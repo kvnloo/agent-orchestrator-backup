@@ -170,6 +170,9 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     val scrollView = scrollViewRef.get() ?: return
     away = false
     lastKnown = scrollView.scrollY
+    // A glide under way may be stepping from where it last put the list, which
+    // something else has since moved: a new one starts from where it is.
+    stopGlide()
     catchUp(scrollView)
   }
 
