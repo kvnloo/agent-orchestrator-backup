@@ -338,7 +338,9 @@ describe("jump to latest", () => {
 	});
 	// Each platform's own floating control (see JumpToLatest), not a bordered pill.
 	it("floats the native control over the list", () => {
-		expect(source).toContain("const jumpToLatest = () => { followsTail.current = true; setShowJump(false); scrollToLatest(true); };");
+		expect(source).toContain("const jumpToLatest = () => {\n\t\tfollowsTail.current = true;\n\t\tsetShowJump(false);");
+		// On Android the native follow, handed the list by that write, makes the move (see nativeFollow).
+		expect(source).toContain("if (!follow.native.following()) scrollToLatest(true);");
 		// Floating above what sits over the list's end, so it never moves the
 		// composer or the conversation, and fading rather than popping.
 		// It steps aside while the composer is open; only the jump re-renders for it.

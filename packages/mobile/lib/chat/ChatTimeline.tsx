@@ -594,7 +594,12 @@ function Timeline({
 		if (sendScroll.current.pending !== undefined) followToLatest();
 		else scrollToLatest(false);
 	};
-	const jumpToLatest = () => { followsTail.current = true; setShowJump(false); scrollToLatest(true); };
+	const jumpToLatest = () => {
+		followsTail.current = true;
+		setShowJump(false);
+		// On Android the native follow, just handed the list, takes it to the end itself.
+		if (!follow.native.following()) scrollToLatest(true);
+	};
 
 	// The send's message is in the list: bring it up once, unless the person has
 	// their finger on the list. The move waits for the room below the message
@@ -779,11 +784,13 @@ function Timeline({
 			if (followsTail.current && (owed || !atTail(event.nativeEvent, keyboardInset.current))) requestAnimationFrame(followTail);
 			return;
 		}
-		dragging.current = false;
 		const offset = event.nativeEvent.contentOffset.y;
 		glide.place(offset);
 		const resting = atTail(event.nativeEvent, keyboardInset.current, RESUME_SLOP);
 		followsTail.current = released ? resting : followsAfterRest(releasedAt.current, offset, resting);
+		// Only once whether to follow is final: the native follow is handed the
+		// list on this write, and an earlier one passed it a stale answer.
+		dragging.current = false;
 		releasedAt.current = released ? { offset, atEnd: resting } : undefined;
 		setShowJump(!followsTail.current);
 		// A follow that resumes catches up on output that arrived meanwhile.

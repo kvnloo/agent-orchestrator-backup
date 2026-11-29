@@ -77,14 +77,21 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
 
   private val frame = Choreographer.FrameCallback { now -> step(now) }
 
-  // Off under Reduce Motion and while the list opens: the list goes to its end at once.
+  // Off under Reduce Motion: the list goes to its end at once.
   var glides = true
     set(value) {
+      if (field == value) return
       field = value
-      if (!value) stopGlide()
+      if (value || !started) return
+      // A glide under way finishes at once.
+      val wasGliding = gliding
+      stopGlide()
+      if (wasGliding) scrollViewRef.get()?.let { catchUp(it) }
     }
+  private var started = false
 
   fun start() {
+    started = true
     uiManager.addUIManagerEventListener(this)
     scrollViewRef.get()?.let {
       lastKnown = it.scrollY
@@ -93,6 +100,7 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   }
 
   fun stop() {
+    started = false
     uiManager.removeUIManagerEventListener(this)
     watched?.removeOnLayoutChangeListener(contentLayout)
     watched = null
