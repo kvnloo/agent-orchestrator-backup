@@ -4,6 +4,7 @@ import * as Clipboard from "expo-clipboard";
 import * as Linking from "expo-linking";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
+	findNodeHandle,
 	FlatList,
 	Image,
 	Keyboard,
@@ -68,6 +69,8 @@ import { JumpToLatest } from "./JumpToLatest";
 import { useFlagValue, type Flag } from "./flag";
 import { KeyboardMotionScope, useKeyboardMotion } from "./keyboardMotion";
 import { atTail, followsAfterRest, matchesSend, newestSequence, sentItemId, openingRow, optimisticSentItem, RESUME_SLOP, SENT_ROOM_SHARE, sentTurnRoom, type Release, type SendAnchor } from "./timelineScroll";
+import { createNativeFollow, watchedRef } from "./nativeFollow";
+import { ChatScroll } from "../../modules/chat-scroll";
 import { createFieldReveals, fieldRevealOffset, RevealFocusedField } from "./fieldReveal";
 import { ReplyPacingContext, usePacedReply, type ReplyPacing } from "./usePacedReply";
 import { LiveRepliesContext, useLiveReplyText, type LiveReplies } from "./liveReplies";
@@ -267,7 +270,21 @@ function Timeline({
 	// stops it, and only coming to rest at the end starts it again. Rows drawn
 	// above as they scroll up change the content's size, and that must not read
 	// as a reason to pull them back down.
-	const followsTail = useRef(true);
+	//
+	// While it follows and no drag owns the list, Android moves the list in
+	// native code (see createNativeFollow and ChatFollow): it holds what is on
+	// screen still in the frame a row resizes, and glides after output. A row of
+	// the last turn that shrank and grew back above the screen drew the
+	// conversation low until a follow from JS caught up, and the JS glide and a
+	// native hold undid each other's moves.
+	const [follow] = useState(() => {
+		const native = createNativeFollow(ChatScroll, () => findNodeHandle(listRef.current?.getNativeScrollRef() as Parameters<typeof findNodeHandle>[0] ?? null));
+		const sync = () => native.sync(state.followsTail.current && !state.dragging.current);
+		const state = { native, sync, followsTail: watchedRef(true, () => sync()), dragging: watchedRef(false, () => sync()) };
+		return state;
+	});
+	useEffect(() => () => follow.native.release(), [follow]);
+	const followsTail = follow.followsTail;
 	// The list's own height and its content's, for `scrollToLatest`.
 	const viewportHeight = useRef(0);
 	const contentHeight = useRef(0);
@@ -320,7 +337,7 @@ function Timeline({
 	const measureFill = () => { fillsList.value = viewportHeight.current > 0 && contentHeight.current >= viewportHeight.current; };
 	const latestFollow = useRef<() => void>(() => {});
 	useEffect(() => onKeyboardEnd(() => latestFollow.current()), [onKeyboardEnd]);
-	const dragging = useRef(false);
+	const dragging = follow.dragging;
 	// Where the person's last drag let go (see `followsAfterRest`).
 	const releasedAt = useRef<Release | undefined>(undefined);
 	// Fixed when the list first draws (see `openingRow`); cleared while there is no list.
@@ -540,6 +557,8 @@ function Timeline({
 			send.owed = true;
 			return;
 		}
+		// Output on Android with the native follow: it moves the list (see `follow`).
+		if (follow.native.following()) return;
 		if (glides()) glide.glideTo(endOffset(), viewportHeight.current);
 		else scrollToLatest(false);
 	};
@@ -840,6 +859,8 @@ function Timeline({
 								viewportHeight.current = event.nativeEvent.layout.height;
 								setListHeight(Math.round(viewportHeight.current));
 								measureFill();
+								// The native list exists now (or is a new one): hand it the follow if following.
+								follow.sync();
 								// The keyboard shrinks the list from below while the composer rides
 								// up over it, so a list at its end would leave the newest message
 								// behind the composer. Following the end, it stays at the end.
