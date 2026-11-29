@@ -51,7 +51,7 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   private val density = scrollView.resources.displayMetrics.density
 
   // The hold: the view on screen and its ancestors, deepest first, with where each sat.
-  private var anchors: List<Pair<WeakReference<View>, Int>> = emptyList()
+  private var anchors: List<Anchor> = emptyList()
   private var scrollBefore = 0
   private var atEndBefore = false
   // The lowest end the content reached during the batch (see `watchContent`), or -1 outside one.
@@ -105,11 +105,11 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     scrollBefore = scrollView.scrollY
     lowestEnd = maxScrollY(scrollView)
     atEndBefore = scrollBefore >= lowestEnd - END_SLOP_PX
-    val chain = ArrayList<Pair<WeakReference<View>, Int>>()
+    val chain = ArrayList<Anchor>()
     var view: View? = deepestAt(content, scrollView.scrollY + visibleHeight * 2 / 3)
     while (view != null && view !== content) {
       val top = topIn(view, content) ?: break
-      chain.add(WeakReference(view) to top)
+      chain.add(Anchor(WeakReference(view), view.id, top))
       view = view.parent as? View
     }
     anchors = chain
@@ -135,12 +135,17 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     }
   }
 
-  private fun hold(scrollView: ScrollView, content: View, chain: List<Pair<WeakReference<View>, Int>>, clamped: Boolean) {
-    // The deepest one the mount kept in the list: a row that drew again can replace its inner views.
+  private fun hold(scrollView: ScrollView, content: View, chain: List<Anchor>, clamped: Boolean) {
+    // The deepest one the mount kept in the list: a row that drew again can
+    // replace its inner views. Kept means the same view for the same tag:
+    // Fabric recycles views, and one taken for another row elsewhere moved
+    // the list there.
     var shift: Int? = null
-    for ((ref, before) in chain) {
-      val top = ref.get()?.let { topIn(it, content) } ?: continue
-      shift = top - before
+    for (anchor in chain) {
+      val view = anchor.view.get() ?: continue
+      if (view.id != anchor.tag) continue
+      val top = topIn(view, content) ?: continue
+      shift = top - anchor.top
       break
     }
     // Nothing moved on screen, unless the end clamped the list during the batch.
@@ -209,6 +214,9 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   override fun didDispatchMountItems(uiManager: UIManager) = Unit
 
   override fun didScheduleMountItems(uiManager: UIManager) = Unit
+
+  /** A view noted before a batch: the React tag it then had, and where its top sat in the content. */
+  private class Anchor(val view: WeakReference<View>, val tag: Int, val top: Int)
 
   companion object {
     // Rounding between layout and scroll positions; not a reader's drag.
