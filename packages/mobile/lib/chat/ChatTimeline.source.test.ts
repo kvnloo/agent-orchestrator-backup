@@ -341,6 +341,15 @@ describe("jump to latest", () => {
 		expect(source).toContain("const jumpToLatest = () => {\n\t\tfollowsTail.current = true;\n\t\tsetShowJump(false);");
 		// On Android the native follow, handed the list by that write, makes the move (see nativeFollow).
 		expect(source).toContain("if (!follow.native.following()) scrollToLatest(true);");
+	});
+	// Android's native follow (nativeFollow, modules/chat-scroll) moves the list
+	// while it follows; every follow JS would make asks it to, so a resume within
+	// RESUME_SLOP or a send's scroll that ended short still reaches the end.
+	it("hands the follow to native code without dropping it", () => {
+		expect(source).toContain("if (follow.native.following()) {\n\t\t\tfollow.native.catchUp();\n\t\t\treturn;\n\t\t}");
+		expect(source).toContain("const sync = () => native.sync(state.opened && state.followsTail.current && !state.dragging.current, state.glides);");
+		// Whether to follow is final before the drag lets go of the list.
+		expect(source).toContain("followsTail.current = released ? resting : followsAfterRest(releasedAt.current, offset, resting);\n\t\t// Only once whether to follow is final: the native follow is handed the\n\t\t// list on this write, and an earlier one passed it a stale answer.\n\t\tdragging.current = false;");
 		// Floating above what sits over the list's end, so it never moves the
 		// composer or the conversation, and fading rather than popping.
 		// It steps aside while the composer is open; only the jump re-renders for it.

@@ -160,6 +160,16 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     catchUp(scrollView)
   }
 
+  // JS would have moved the list to its end here (its follow resumed, a send's
+  // scroll ended short of output that came in meanwhile): whatever moved it
+  // away, it goes there now.
+  fun catchUpNow() {
+    val scrollView = scrollViewRef.get() ?: return
+    away = false
+    lastKnown = scrollView.scrollY
+    catchUp(scrollView)
+  }
+
   // Short of the end (output below the screen, a list still opening): go there.
   private fun catchUp(scrollView: ScrollView) {
     val end = maxScrollY(scrollView)

@@ -1,11 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNativeFollow, watchedRef } from "./nativeFollow";
 
-function nativeFollow() {
+function nativeFollow(takes = true) {
 	const calls: Array<[number, boolean]> = [];
 	const glides: boolean[] = [];
-	return { calls, glides, module: { setFollowing: vi.fn(async (tag: number, following: boolean, glide: boolean) => { calls.push([tag, following]); glides.push(glide); }) } };
+	const catchUps: number[] = [];
+	return {
+		calls,
+		glides,
+		catchUps,
+		module: {
+			setFollowing: vi.fn(async (tag: number, following: boolean, glide: boolean) => { calls.push([tag, following]); glides.push(glide); return following && takes; }),
+			catchUp: vi.fn(async (tag: number) => { catchUps.push(tag); return true; }),
+		},
+	};
 }
+
+// Lets native's answers come back.
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("createNativeFollow", () => {
 	it("follows for the list and stops, crossing to native once per change", () => {
@@ -59,25 +71,71 @@ describe("createNativeFollow", () => {
 	});
 
 	it("ignores a native failure", async () => {
-		const follow = createNativeFollow({ setFollowing: vi.fn(async () => { throw new Error("gone"); }) }, () => 1);
+		const follow = createNativeFollow({ setFollowing: vi.fn(async () => { throw new Error("gone"); }), catchUp: vi.fn(async () => true) }, () => 1);
 		expect(() => follow.sync(true)).not.toThrow();
-		await Promise.resolve();
+		await settled();
+		// Nothing follows for it, so the timeline keeps following from JS.
+		expect(follow.following()).toBe(false);
 	});
 });
 
 describe("createNativeFollow following()", () => {
-	it("reports following only while native code has it", () => {
+	it("reports following only once native code has taken the list", async () => {
 		const native = nativeFollow();
 		const follow = createNativeFollow(native.module, () => 4);
 		expect(follow.following()).toBe(false);
 		follow.sync(true);
+		// Asked, not yet taken: JS still follows.
+		expect(follow.following()).toBe(false);
+		await settled();
 		expect(follow.following()).toBe(true);
 		follow.sync(false);
 		expect(follow.following()).toBe(false);
 		follow.sync(true);
+		await settled();
 		follow.release();
 		expect(follow.following()).toBe(false);
 		expect(createNativeFollow(null, () => 4).following()).toBe(false);
+	});
+
+	it("is not following when native code could not take the list", async () => {
+		const follow = createNativeFollow(nativeFollow(false).module, () => 4);
+		follow.sync(true);
+		await settled();
+		expect(follow.following()).toBe(false);
+	});
+
+	it("stays following when only the glide setting changes", async () => {
+		const follow = createNativeFollow(nativeFollow().module, () => 4);
+		follow.sync(true);
+		await settled();
+		follow.sync(true, false);
+		expect(follow.following()).toBe(true);
+	});
+
+	it("ignores an answer for a list it has since let go", async () => {
+		const follow = createNativeFollow(nativeFollow().module, () => 4);
+		follow.sync(true);
+		follow.sync(false);
+		await settled();
+		expect(follow.following()).toBe(false);
+	});
+});
+
+// A follow JS would have made, while native code follows: a drag released
+// within RESUME_SLOP of the end, a send's scroll that ended short of output.
+describe("createNativeFollow catchUp()", () => {
+	it("asks native code to bring the list to its end only while it follows", async () => {
+		const native = nativeFollow();
+		const follow = createNativeFollow(native.module, () => 4);
+		follow.catchUp();
+		follow.sync(true);
+		follow.catchUp();
+		await settled();
+		follow.catchUp();
+		follow.sync(false);
+		follow.catchUp();
+		expect(native.catchUps).toEqual([4]);
 	});
 });
 

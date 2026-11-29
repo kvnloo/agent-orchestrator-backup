@@ -566,8 +566,13 @@ function Timeline({
 			send.owed = true;
 			return;
 		}
-		// Output on Android with the native follow: it moves the list (see `follow`).
-		if (follow.native.following()) return;
+		// On Android with the native follow it makes this move (see `follow`):
+		// asked rather than left to notice, as a list a send's scroll or a
+		// resumed follow left short of the end is one it took as moved away.
+		if (follow.native.following()) {
+			follow.native.catchUp();
+			return;
+		}
 		if (glides()) glide.glideTo(endOffset(), viewportHeight.current);
 		else scrollToLatest(false);
 	};

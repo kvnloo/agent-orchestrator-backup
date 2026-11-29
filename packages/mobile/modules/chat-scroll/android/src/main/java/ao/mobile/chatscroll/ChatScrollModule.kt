@@ -17,8 +17,14 @@ class ChatScrollModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AOChatScroll")
 
+    // Whether native code now follows for the list: false when it could not take it.
     AsyncFunction("setFollowing") { viewTag: Int, following: Boolean, glides: Boolean ->
       setFollowing(viewTag, following, glides)
+    }.runOnQueue(Queues.MAIN)
+
+    // JS wants the list at its end now (a follow it would have made): false when this does not follow it.
+    AsyncFunction("catchUp") { viewTag: Int ->
+      follows[viewTag]?.catchUpNow() != null
     }.runOnQueue(Queues.MAIN)
 
     OnDestroy {
@@ -27,24 +33,25 @@ class ChatScrollModule : Module() {
     }
   }
 
-  private fun setFollowing(viewTag: Int, following: Boolean, glides: Boolean) {
+  private fun setFollowing(viewTag: Int, following: Boolean, glides: Boolean): Boolean {
     if (!following) {
       follows.remove(viewTag)?.stop()
-      return
+      return false
     }
     follows[viewTag]?.let {
       it.glides = glides
-      return
+      return true
     }
-    val context = appContext.reactContext as? ReactContext ?: return
-    val uiManager = UIManagerHelper.getUIManager(context, UIManagerType.FABRIC) ?: return
+    val context = appContext.reactContext as? ReactContext ?: return false
+    val uiManager = UIManagerHelper.getUIManager(context, UIManagerType.FABRIC) ?: return false
     // The list may already be gone (the chat closed while the call crossed over).
-    val view = runCatching { uiManager.resolveView(viewTag) }.getOrNull() ?: return
-    val scrollView = findScrollView(view) ?: return
+    val view = runCatching { uiManager.resolveView(viewTag) }.getOrNull() ?: return false
+    val scrollView = findScrollView(view) ?: return false
     follows[viewTag] = ChatFollow(scrollView, uiManager).also {
       it.glides = glides
       it.start()
     }
+    return true
   }
 
   // The tag can name a wrapper around the scroll view (keyboard-controller's decorator).
