@@ -1726,6 +1726,7 @@ describe("Sidebar", () => {
 		expect(actionButtons?.className).not.toMatch(/\btransition/);
 		expect(actionButtons).toHaveAttribute("data-session-action-buttons", "");
 		expect(time).toHaveAttribute("datetime", lastUserMessageAt);
+		expect(screen.getByRole("complementary", { name: "Sidebar" })).toContainElement(time!);
 		expect(time).toHaveClass(
 			"absolute",
 			"right-2",
@@ -2756,6 +2757,7 @@ describe("Sidebar", () => {
 		await user.click(screen.getByRole("button", { name: /Search/ }));
 		expect(useUiStore.getState().isCommandPaletteOpen).toBe(true);
 		expect(screen.getByRole("button", { name: /Search/ })).toHaveTextContent(/(?:⌘ |Ctrl\+)K/);
+		expect(screen.getByRole("button", { name: /Search/ }).querySelector('[data-trailing-tone="shortcut"]')).toHaveClass("text-muted-foreground");
 	});
 
 	it("defers opening the palette until the Search click has been dispatched", async () => {
