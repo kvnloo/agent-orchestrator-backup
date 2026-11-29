@@ -276,12 +276,14 @@ function Timeline({
 	// screen still in the frame a row resizes, and glides after output. A row of
 	// the last turn that shrank and grew back above the screen drew the
 	// conversation low until a follow from JS caught up, and the JS glide and a
-	// native hold undid each other's moves. It glides when the JS follow would
-	// (`glides()`) and otherwise goes straight to the end (`glides`, set below).
+	// native hold undid each other's moves. It takes over once the list has
+	// opened (the opening, still measuring, scrolls itself as on iOS), and
+	// glides when the JS follow would, otherwise going straight to the end
+	// (`opened` and `glides`, set below).
 	const [follow] = useState(() => {
 		const native = createNativeFollow(ChatScroll, () => findNodeHandle(listRef.current?.getNativeScrollRef() as Parameters<typeof findNodeHandle>[0] ?? null));
-		const sync = () => native.sync(state.followsTail.current && !state.dragging.current, state.glides);
-		const state = { native, sync, glides: true, followsTail: watchedRef(true, () => sync()), dragging: watchedRef(false, () => sync()) };
+		const sync = () => native.sync(state.opened && state.followsTail.current && !state.dragging.current, state.glides);
+		const state = { native, sync, opened: false, glides: true, followsTail: watchedRef(true, () => sync()), dragging: watchedRef(false, () => sync()) };
 		return state;
 	});
 	useEffect(() => () => follow.native.release(), [follow]);
@@ -472,9 +474,10 @@ function Timeline({
 	};
 	// A glide needs the chat's own scroll view, a list that has opened and measured, and motion.
 	const glides = () => keyboardOffset !== undefined && opened && !reduceMotion && viewportHeight.current > 0;
-	// The native follow glides when this one would: not while the list opens, under Reduce Motion, or without the chat's scroll view.
+	// The native follow starts once the list has opened, and glides when this one would: not under Reduce Motion or without the chat's scroll view.
 	useEffect(() => {
-		follow.glides = keyboardOffset !== undefined && opened && !reduceMotion;
+		follow.opened = opened;
+		follow.glides = keyboardOffset !== undefined && !reduceMotion;
 		follow.sync();
 	}, [follow, keyboardOffset, opened, reduceMotion]);
 	// The ScrollView's own end, not FlatList's: FlatList measures to the last row
