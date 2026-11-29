@@ -281,9 +281,9 @@ function Timeline({
 	// glides when the JS follow would, otherwise going straight to the end
 	// (`opened` and `glides`, set below).
 	const [follow] = useState(() => {
-		const native = createNativeFollow(ChatScroll, () => findNodeHandle(listRef.current?.getNativeScrollRef() as Parameters<typeof findNodeHandle>[0] ?? null));
+		const native = createNativeFollow(ChatScroll, () => findNodeHandle(listRef.current?.getNativeScrollRef() as Parameters<typeof findNodeHandle>[0] ?? null), () => state.onTaken());
 		const sync = () => native.sync(state.opened && state.followsTail.current && !state.dragging.current, state.glides);
-		const state = { native, sync, opened: false, glides: true, followsTail: watchedRef(true, () => sync()), dragging: watchedRef(false, () => sync()) };
+		const state = { native, sync, onTaken: () => {}, opened: false, glides: true, followsTail: watchedRef(true, () => sync()), dragging: watchedRef(false, () => sync()) };
 		return state;
 	});
 	useEffect(() => () => follow.native.release(), [follow]);
@@ -299,6 +299,15 @@ function Timeline({
 	const followAfterKeyboard = useRef(false);
 	// Following new output glides on the UI thread (see useFollowGlide).
 	const glide = useFollowGlide(keyboardMoving, () => { followAfterKeyboard.current = true; });
+	// Native code took the list: a JS glide started while it was being handed
+	// over (a follow, the jump to the newest message) stops, and native makes
+	// the rest of the move. Two movers each read the other's steps as someone
+	// else's scroll, and the JS one, aimed at an end that has since moved,
+	// could leave the list short of the newest output.
+	follow.onTaken = () => {
+		glide.stop();
+		follow.native.catchUp();
+	};
 	const followRef = glide.scrollRef;
 	const reduceMotion = useReducedMotion();
 	// keyboard-controller's chat scroll view moves the content with the keyboard
@@ -576,6 +585,7 @@ function Timeline({
 		// asked rather than left to notice, as a list a send's scroll or a
 		// resumed follow left short of the end is one it took as moved away.
 		if (follow.native.following()) {
+			glide.stop();
 			follow.native.catchUp();
 			return;
 		}
@@ -605,12 +615,8 @@ function Timeline({
 		if (sendScroll.current.pending !== undefined) followToLatest();
 		else scrollToLatest(false);
 	};
-	const jumpToLatest = () => {
-		followsTail.current = true;
-		setShowJump(false);
-		// On Android the native follow, just handed the list, takes it to the end itself.
-		if (!follow.native.following()) scrollToLatest(true);
-	};
+	// On Android the native follow is handed the list here and makes the rest of the move once it has it (`onTaken`).
+	const jumpToLatest = () => { followsTail.current = true; setShowJump(false); scrollToLatest(true); };
 
 	// The send's message is in the list: bring it up once, unless the person has
 	// their finger on the list. The move waits for the room below the message

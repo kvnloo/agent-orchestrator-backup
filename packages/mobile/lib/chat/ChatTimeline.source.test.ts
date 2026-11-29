@@ -338,15 +338,15 @@ describe("jump to latest", () => {
 	});
 	// Each platform's own floating control (see JumpToLatest), not a bordered pill.
 	it("floats the native control over the list", () => {
-		expect(source).toContain("const jumpToLatest = () => {\n\t\tfollowsTail.current = true;\n\t\tsetShowJump(false);");
-		// On Android the native follow, handed the list by that write, makes the move (see nativeFollow).
-		expect(source).toContain("if (!follow.native.following()) scrollToLatest(true);");
+		expect(source).toContain("const jumpToLatest = () => { followsTail.current = true; setShowJump(false); scrollToLatest(true); };");
 	});
 	// Android's native follow (nativeFollow, modules/chat-scroll) moves the list
 	// while it follows; every follow JS would make asks it to, so a resume within
 	// RESUME_SLOP or a send's scroll that ended short still reaches the end.
 	it("hands the follow to native code without dropping it", () => {
-		expect(source).toContain("if (follow.native.following()) {\n\t\t\tfollow.native.catchUp();\n\t\t\treturn;\n\t\t}");
+		expect(source).toContain("if (follow.native.following()) {\n\t\t\tglide.stop();\n\t\t\tfollow.native.catchUp();\n\t\t\treturn;\n\t\t}");
+		// Once native code has the list, a JS glide started meanwhile stops and native finishes the move.
+		expect(source).toContain("follow.onTaken = () => {\n\t\tglide.stop();\n\t\tfollow.native.catchUp();\n\t};");
 		expect(source).toContain("const sync = () => native.sync(state.opened && state.followsTail.current && !state.dragging.current, state.glides);");
 		// An empty conversation draws no list, so native code lets go of it.
 		expect(source).toContain("if (!listShown) follow.native.release();");

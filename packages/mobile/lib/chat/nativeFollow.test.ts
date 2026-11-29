@@ -142,6 +142,35 @@ describe("createNativeFollow after release", () => {
 	});
 });
 
+// The timeline stops a JS glide started while the list was being handed over
+// and lets native code finish the move, so only one of them moves the list.
+describe("createNativeFollow onTaken", () => {
+	it("tells the timeline once, when native code takes the list", async () => {
+		const onTaken = vi.fn();
+		const follow = createNativeFollow(nativeFollow().module, () => 4, onTaken);
+		follow.sync(true);
+		expect(onTaken).not.toHaveBeenCalled();
+		await settled();
+		expect(onTaken).toHaveBeenCalledTimes(1);
+		// Only the glide setting changed: still the same hand-over.
+		follow.sync(true, false);
+		await settled();
+		expect(onTaken).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not when native code refuses, or the list was let go meanwhile", async () => {
+		const refused = vi.fn();
+		createNativeFollow(nativeFollow(false).module, () => 4, refused).sync(true);
+		const letGo = vi.fn();
+		const follow = createNativeFollow(nativeFollow().module, () => 4, letGo);
+		follow.sync(true);
+		follow.sync(false);
+		await settled();
+		expect(refused).not.toHaveBeenCalled();
+		expect(letGo).not.toHaveBeenCalled();
+	});
+});
+
 describe("createNativeFollow catchUp()", () => {
 	it("asks native code to bring the list to its end only while it follows", async () => {
 		const native = nativeFollow();

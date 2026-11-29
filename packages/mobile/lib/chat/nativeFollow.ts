@@ -9,13 +9,19 @@ import type { ChatScrollModule } from "../../modules/chat-scroll";
  *
  * It counts as following only once native code has said it took the list: until
  * then, and whenever it could not (the list already gone), the timeline keeps
- * following from JS.
+ * following from JS. `onTaken` runs when it says so, for the timeline to stop
+ * a move of its own started meanwhile and hand that over too.
  */
-export function createNativeFollow(native: ChatScrollModule | null, viewTag: () => number | null | undefined) {
+export function createNativeFollow(native: ChatScrollModule | null, viewTag: () => number | null | undefined, onTaken?: () => void) {
 	let applied: { tag: number; following: boolean; glides: boolean; confirmed: boolean } | undefined;
 	const send = (state: NonNullable<typeof applied>) => {
 		void native?.setFollowing(state.tag, state.following, state.glides).then(
-			(took) => { if (applied === state) state.confirmed = state.following && took === true; },
+			(took) => {
+				if (applied !== state) return;
+				const was = state.confirmed;
+				state.confirmed = state.following && took === true;
+				if (state.confirmed && !was) onTaken?.();
+			},
 			() => { if (applied === state) state.confirmed = false; },
 		);
 	};
