@@ -29,7 +29,7 @@ function localDetail(detail: CloudCpWorkspaceReviewFileResponse): WorkspaceFileD
 
 export function CloudFileContentPane({
 	active = true, annotation, annotationRange, baseUrl, chatReferences = true, client, commitSha, initialEditing = false, initialLine, initialMode = "diff", initialRequestKey = 0,
-	onDirtyChange, orgId, path, ready = true, scope: requestedScope = "combined", sessionId, source, split, view,
+	onDirtyChange, onSaveReady, orgId, path, ready = true, scope: requestedScope = "combined", sessionId, source, split, view,
 }: {
 	/** False while the view is kept mounted behind another tab: its save shortcut stays off. */
 	active?: boolean;
@@ -46,6 +46,7 @@ export function CloudFileContentPane({
 	initialMode?: CloudFileViewMode;
 	initialRequestKey?: number;
 	onDirtyChange?: (dirty: boolean) => void;
+	onSaveReady?: (save: (() => Promise<boolean>) | null) => void;
 	orgId: string;
 	path: string | null;
 	/** False while the session's workspace cannot answer yet (useCloudWorkspaceReady): reads wait, and what was read before stays. */
@@ -82,16 +83,21 @@ export function CloudFileContentPane({
 	useEffect(() => { onDirtyChange?.(hasUnsavedChanges); }, [hasUnsavedChanges, onDirtyChange]);
 	useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 	const save = useCallback(async () => {
-		if (readOnly || !path || !detail?.fileFingerprint || saving || saveError?.needsRefresh) return;
+		if (readOnly || !path || !detail?.fileFingerprint || saving || saveError?.needsRefresh) return false;
 		setSaving(true); setSaveError(null);
 		try {
 			const result = await client.updateWorkspaceReviewFile(orgId, sessionId, { path, content: draft, expectedFileFingerprint: detail.fileFingerprint });
 			queryClient.setQueryData(cloudWorkspaceReviewFileQueryOptions({ client, baseUrl, orgId, sessionId, path, scope, commitSha: fileCommitSha, view }).queryKey, { ...detail, ...result });
 			await queryClient.invalidateQueries({ queryKey: cloudWorkspaceReviewQueryKey(baseUrl, orgId, sessionId) });
 			setEditing(false); setDraft("");
-		} catch (error) { setSaveError({ ...describeCloudError(error, t, t("files.saveError")), needsRefresh: error instanceof CloudCpError && error.status === 409 }); return; }
+			return true;
+		} catch (error) { setSaveError({ ...describeCloudError(error, t, t("files.saveError")), needsRefresh: error instanceof CloudCpError && error.status === 409 }); return false; }
 		finally { setSaving(false); }
 	}, [baseUrl, client, detail, draft, fileCommitSha, orgId, path, queryClient, readOnly, saveError?.needsRefresh, saving, scope, sessionId, t, view]);
+	useEffect(() => {
+		onSaveReady?.(save);
+		return () => onSaveReady?.(null);
+	}, [onSaveReady, save]);
 	useEffect(() => {
 		if (!active || !editing) return;
 		const shortcut = (event: KeyboardEvent) => { if (event.key.toLowerCase() === "s" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) { event.preventDefault(); if (hasUnsavedChanges) void save(); } };

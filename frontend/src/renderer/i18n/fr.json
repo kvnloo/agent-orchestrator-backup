@@ -6350,5 +6350,9 @@
 	"cloudError.rateLimited": "AO Cloud est occupé. Patientez un instant, puis réessayez.",
 	"cloudError.server": "AO Cloud a rencontré un problème. Réessayez dans un instant.",
 	"cloudError.details": "Détails",
-	"cloudError.restoreFailed": "Impossible de restaurer la session"
+	"cloudError.restoreFailed": "Impossible de restaurer la session",
+	"files.closeDirtyTitle": "Enregistrer avant de fermer ?",
+	"files.closeDirtyBody": "{{path}} contient des modifications non enregistrées.",
+	"files.discardChanges": "Ignorer",
+	"files.closeDirtySaveFailed": "Impossible d’enregistrer. Les modifications restent ouvertes. Réessayez ou annulez pour revenir au fichier."
 }

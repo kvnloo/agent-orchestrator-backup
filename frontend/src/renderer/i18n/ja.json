@@ -6157,5 +6157,9 @@
 	"cloudError.rateLimited": "AO Cloud が混み合っています。少し待ってから再試行してください。",
 	"cloudError.server": "AO Cloud で問題が発生しました。しばらくしてから再試行してください。",
 	"cloudError.details": "詳細",
-	"cloudError.restoreFailed": "セッションを復元できません"
+	"cloudError.restoreFailed": "セッションを復元できません",
+	"files.closeDirtyTitle": "閉じる前に変更を保存しますか？",
+	"files.closeDirtyBody": "{{path}} に未保存の変更があります。",
+	"files.discardChanges": "破棄",
+	"files.closeDirtySaveFailed": "保存できませんでした。変更は開いたままです。保存を再試行するか、キャンセルしてファイルに戻ってください。"
 }

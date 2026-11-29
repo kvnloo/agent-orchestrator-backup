@@ -6139,5 +6139,9 @@
 	"cloudError.rateLimited": "AO Cloud 正忙。请稍候再试。",
 	"cloudError.server": "AO Cloud 出现问题。请稍后重试。",
 	"cloudError.details": "详细信息",
-	"cloudError.restoreFailed": "无法恢复会话"
+	"cloudError.restoreFailed": "无法恢复会话",
+	"files.closeDirtyTitle": "关闭前保存更改？",
+	"files.closeDirtyBody": "{{path}} 有未保存的更改。",
+	"files.discardChanges": "放弃",
+	"files.closeDirtySaveFailed": "无法保存。更改仍保持打开。请重试保存，或取消以返回文件。"
 }

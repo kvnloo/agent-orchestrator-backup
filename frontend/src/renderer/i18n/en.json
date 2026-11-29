@@ -6137,5 +6137,9 @@
 	"cloudError.rateLimited": "AO Cloud is busy. Wait a moment, then retry.",
 	"cloudError.server": "AO Cloud ran into a problem. Retry in a moment.",
 	"cloudError.details": "Details",
-	"cloudError.restoreFailed": "Unable to restore session"
+	"cloudError.restoreFailed": "Unable to restore session",
+	"files.closeDirtyTitle": "Save changes before closing?",
+	"files.closeDirtyBody": "{{path}} has unsaved changes.",
+	"files.discardChanges": "Discard",
+	"files.closeDirtySaveFailed": "Could not save. Your changes are still open. Retry Save, or cancel to return to the file."
 }

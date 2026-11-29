@@ -6137,5 +6137,9 @@
 	"cloudError.rateLimited": "AO Cloud meşgul. Biraz bekleyip tekrar deneyin.",
 	"cloudError.server": "AO Cloud bir sorunla karşılaştı. Biraz sonra tekrar deneyin.",
 	"cloudError.details": "Ayrıntılar",
-	"cloudError.restoreFailed": "Oturum geri yüklenemiyor"
+	"cloudError.restoreFailed": "Oturum geri yüklenemiyor",
+	"files.closeDirtyTitle": "Kapatmadan önce değişiklikler kaydedilsin mi?",
+	"files.closeDirtyBody": "{{path}} kaydedilmemiş değişiklikler içeriyor.",
+	"files.discardChanges": "Vazgeç",
+	"files.closeDirtySaveFailed": "Kaydedilemedi. Değişiklikler açık kalıyor. Kaydetmeyi yeniden deneyin veya dosyaya dönmek için iptal edin."
 }

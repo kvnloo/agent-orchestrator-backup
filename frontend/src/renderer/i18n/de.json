@@ -6157,5 +6157,9 @@
 	"cloudError.rateLimited": "AO Cloud ist ausgelastet. Warten Sie kurz und versuchen Sie es erneut.",
 	"cloudError.server": "In AO Cloud ist ein Problem aufgetreten. Versuchen Sie es gleich noch einmal.",
 	"cloudError.details": "Details",
-	"cloudError.restoreFailed": "Sitzung kann nicht wiederhergestellt werden"
+	"cloudError.restoreFailed": "Sitzung kann nicht wiederhergestellt werden",
+	"files.closeDirtyTitle": "Änderungen vor dem Schließen speichern?",
+	"files.closeDirtyBody": "{{path}} hat ungespeicherte Änderungen.",
+	"files.discardChanges": "Verwerfen",
+	"files.closeDirtySaveFailed": "Speichern fehlgeschlagen. Ihre Änderungen bleiben geöffnet. Erneut speichern oder zum Zurückkehren abbrechen."
 }

@@ -6350,5 +6350,9 @@
 	"cloudError.rateLimited": "O AO Cloud está ocupado. Aguarde um momento e tente novamente.",
 	"cloudError.server": "O AO Cloud encontrou um problema. Tente novamente em instantes.",
 	"cloudError.details": "Detalhes",
-	"cloudError.restoreFailed": "Não foi possível restaurar a sessão"
+	"cloudError.restoreFailed": "Não foi possível restaurar a sessão",
+	"files.closeDirtyTitle": "Salvar alterações antes de fechar?",
+	"files.closeDirtyBody": "{{path}} tem alterações não salvas.",
+	"files.discardChanges": "Descartar",
+	"files.closeDirtySaveFailed": "Não foi possível salvar. As alterações continuam abertas. Tente salvar novamente ou cancele para voltar ao arquivo."
 }

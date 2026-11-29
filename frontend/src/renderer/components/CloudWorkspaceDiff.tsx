@@ -26,7 +26,7 @@ export function CloudWorkspaceDiff({ annotation, session, isMaximized = false, o
 	return <CloudWorkspaceExplorer annotation={annotation} isMaximized={isMaximized} onOpenFile={onOpenFile} onSplitChange={onSplitChange} onToggleMaximized={onToggleMaximized} session={session} split={split} />;
 }
 
-export function CloudFileContentPane({ active, annotation, annotationRange, commitSha, initialEditing, initialLine, initialMode, initialRequestKey, onDirtyChange, path, scope, session, source, split = false }: {
+export function CloudFileContentPane({ active, annotation, annotationRange, commitSha, initialEditing, initialLine, initialMode, initialRequestKey, onDirtyChange, onSaveReady, path, scope, session, source, split = false }: {
 	/** False while the view is kept mounted behind another tab. */
 	active?: boolean;
 	annotation: FileAnnotationModel;
@@ -38,6 +38,7 @@ export function CloudFileContentPane({ active, annotation, annotationRange, comm
 	initialMode?: CloudFileViewMode;
 	initialRequestKey?: number;
 	onDirtyChange?: (path: string, dirty: boolean) => void;
+	onSaveReady?: (path: string, save: (() => Promise<boolean>) | null) => void;
 	path: string;
 	scope?: CloudCpWorkspaceReviewScope;
 	session: WorkspaceSession;
@@ -57,6 +58,7 @@ export function CloudFileContentPane({ active, annotation, annotationRange, comm
 	// what was read before stays on screen meanwhile.
 	const ready = useCloudWorkspaceReady(session);
 	const handleDirtyChange = useCallback((dirty: boolean) => onDirtyChange?.(path, dirty), [onDirtyChange, path]);
+	const handleSaveReady = useCallback((save: (() => Promise<boolean>) | null) => onSaveReady?.(path, save), [onSaveReady, path]);
 	// A sibling repository's file is opened as ../<repository>/<path>; its
 	// calls and comments go to that repository.
 	const target = splitWorkspaceRepositoryPath(path);
@@ -64,7 +66,7 @@ export function CloudFileContentPane({ active, annotation, annotationRange, comm
 	const scopedAnnotation = useMemo(() => repositoryAnnotationModel(paneAnnotation, target.repository), [paneAnnotation, target.repository]);
 	return <section className="relative flex h-full min-h-0 flex-col bg-background">
 		<div className="board-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-			<CloudFileContent active={active} annotation={scopedAnnotation} annotationRange={annotationRange} baseUrl={baseUrl} chatReferences={target.repository === undefined} client={scopedClient} commitSha={commitSha} initialEditing={initialEditing} initialLine={initialLine} initialMode={initialMode} initialRequestKey={initialRequestKey} onDirtyChange={handleDirtyChange} orgId={orgId} path={target.path} ready={ready} scope={scope} sessionId={session.id} source={source} split={split} view={view} />
+			<CloudFileContent active={active} annotation={scopedAnnotation} annotationRange={annotationRange} baseUrl={baseUrl} chatReferences={target.repository === undefined} client={scopedClient} commitSha={commitSha} initialEditing={initialEditing} initialLine={initialLine} initialMode={initialMode} initialRequestKey={initialRequestKey} onDirtyChange={handleDirtyChange} onSaveReady={handleSaveReady} orgId={orgId} path={target.path} ready={ready} scope={scope} sessionId={session.id} source={source} split={split} view={view} />
 		</div>
 	</section>;
 }

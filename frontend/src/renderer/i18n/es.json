@@ -6350,5 +6350,9 @@
 	"cloudError.rateLimited": "AO Cloud está ocupado. Espera un momento y reinténtalo.",
 	"cloudError.server": "AO Cloud tuvo un problema. Reinténtalo en un momento.",
 	"cloudError.details": "Detalles",
-	"cloudError.restoreFailed": "No se puede restaurar la sesión"
+	"cloudError.restoreFailed": "No se puede restaurar la sesión",
+	"files.closeDirtyTitle": "¿Guardar los cambios antes de cerrar?",
+	"files.closeDirtyBody": "{{path}} tiene cambios sin guardar.",
+	"files.discardChanges": "Descartar",
+	"files.closeDirtySaveFailed": "No se pudo guardar. Los cambios siguen abiertos. Intenta guardar de nuevo o cancela para volver al archivo."
 }
