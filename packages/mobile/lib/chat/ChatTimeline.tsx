@@ -276,11 +276,12 @@ function Timeline({
 	// screen still in the frame a row resizes, and glides after output. A row of
 	// the last turn that shrank and grew back above the screen drew the
 	// conversation low until a follow from JS caught up, and the JS glide and a
-	// native hold undid each other's moves.
+	// native hold undid each other's moves. Under Reduce Motion it follows
+	// without gliding, as the JS follow does (`glides`, set below).
 	const [follow] = useState(() => {
 		const native = createNativeFollow(ChatScroll, () => findNodeHandle(listRef.current?.getNativeScrollRef() as Parameters<typeof findNodeHandle>[0] ?? null));
-		const sync = () => native.sync(state.followsTail.current && !state.dragging.current);
-		const state = { native, sync, followsTail: watchedRef(true, () => sync()), dragging: watchedRef(false, () => sync()) };
+		const sync = () => native.sync(state.followsTail.current && !state.dragging.current, state.glides);
+		const state = { native, sync, glides: true, followsTail: watchedRef(true, () => sync()), dragging: watchedRef(false, () => sync()) };
 		return state;
 	});
 	useEffect(() => () => follow.native.release(), [follow]);
@@ -298,6 +299,10 @@ function Timeline({
 	const glide = useFollowGlide(keyboardMoving, () => { followAfterKeyboard.current = true; });
 	const followRef = glide.scrollRef;
 	const reduceMotion = useReducedMotion();
+	useEffect(() => {
+		follow.glides = !reduceMotion;
+		follow.sync();
+	}, [follow, reduceMotion]);
 	// keyboard-controller's chat scroll view moves the content with the keyboard
 	// on the UI thread; a list that shrank and chased its end from JS jittered.
 	// "always": "whenAtEnd" read a cached content size that could be stale.

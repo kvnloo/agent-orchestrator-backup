@@ -41,7 +41,9 @@ import kotlin.math.sign
  * from offsets that scroll events, throttled, had not reported yet.
  *
  * Anything else that moves the list (a finger, the keyboard, a scroll of the
- * screen's own) stops the glide; JS turns the whole thing off for a drag.
+ * screen's own) stops the glide; JS turns the whole thing off for a drag. With
+ * Reduce Motion (`glides` off) it goes straight to the new end instead, as the
+ * JS follow does.
  */
 @OptIn(UnstableReactNativeAPI::class)
 internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManager) : UIManagerListener {
@@ -67,6 +69,13 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   private var paddingBottom = 0
 
   private val frame = Choreographer.FrameCallback { now -> step(now) }
+
+  // Off under Reduce Motion: output moves the list to its end at once.
+  var glides = true
+    set(value) {
+      field = value
+      if (!value) stopGlide()
+    }
 
   fun start() = uiManager.addUIManagerEventListener(this)
 
@@ -121,7 +130,9 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     // not taken in.
     if (gliding) position += scrollView.scrollY - scrollBefore
     // Output below the screen moved the end on: follow it.
-    if ((atEndBefore || gliding) && maxScrollY(scrollView) - scrollView.scrollY > END_SLOP_PX) startGlide(scrollView)
+    if ((atEndBefore || gliding) && maxScrollY(scrollView) - scrollView.scrollY > END_SLOP_PX) {
+      if (glides) startGlide(scrollView) else moveTo(scrollView, maxScrollY(scrollView))
+    }
   }
 
   private fun hold(scrollView: ScrollView, content: View, chain: List<Pair<WeakReference<View>, Int>>, clamped: Boolean) {

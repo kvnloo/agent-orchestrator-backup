@@ -3,7 +3,8 @@ import { createNativeFollow, watchedRef } from "./nativeFollow";
 
 function nativeFollow() {
 	const calls: Array<[number, boolean]> = [];
-	return { calls, module: { setFollowing: vi.fn(async (tag: number, following: boolean) => { calls.push([tag, following]); }) } };
+	const glides: boolean[] = [];
+	return { calls, glides, module: { setFollowing: vi.fn(async (tag: number, following: boolean, glide: boolean) => { calls.push([tag, following]); glides.push(glide); }) } };
 }
 
 describe("createNativeFollow", () => {
@@ -77,6 +78,19 @@ describe("createNativeFollow following()", () => {
 		follow.release();
 		expect(follow.following()).toBe(false);
 		expect(createNativeFollow(null, () => 4).following()).toBe(false);
+	});
+});
+
+describe("createNativeFollow glides", () => {
+	it("glides by default and passes Reduce Motion on, once per change", () => {
+		const native = nativeFollow();
+		const follow = createNativeFollow(native.module, () => 2);
+		follow.sync(true);
+		follow.sync(true, false);
+		follow.sync(true, false);
+		follow.sync(true, true);
+		expect(native.calls).toEqual([[2, true], [2, true], [2, true]]);
+		expect(native.glides).toEqual([true, false, true]);
 	});
 });
 
