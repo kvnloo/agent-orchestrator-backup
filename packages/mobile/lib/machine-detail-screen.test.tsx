@@ -23,7 +23,7 @@ const fixtures = vi.hoisted(() => ({
 	focused: { current: true },
 	copy: vi.fn(async () => true),
 	platform: { OS: "android", Version: 34 },
-	hostStates: [] as { hostId: string; connection: "closed" | "connecting" | "open"; loading: boolean; config: ServerConfig | null }[],
+	hostStates: [] as { hostId: string; reach: { phase: "unknown" | "connecting" | "connected" | "offline"; attempting: boolean }; connection: "closed" | "connecting" | "open"; loading: boolean; config: ServerConfig | null }[],
 	haptics: { select: vi.fn(), error: vi.fn(), warning: vi.fn(), success: vi.fn() },
 	theme: { accent: "accent", bgBase: "base", bgElevated: "card", green: "green", red: "red", textPrimary: "ink", textSecondary: "gray", textTertiary: "dim" },
 }));
@@ -132,7 +132,7 @@ beforeEach(() => {
 	fixtures.configForHost.mockReturnValue(null);
 	fixtures.ping.mockResolvedValue(undefined);
 	fixtures.reloadHostMetadata.mockResolvedValue(undefined);
-	fixtures.hostStates = [{ hostId: "a", connection: "open", loading: false, config: onTailscale }];
+	fixtures.hostStates = [{ hostId: "a", reach: { phase: "connected" as const, attempting: false }, connection: "open", loading: false, config: onTailscale }];
 	takeEnvironmentNotice();
 	const error = console.error;
 	vi.spyOn(console, "error").mockImplementation((...args) => {
