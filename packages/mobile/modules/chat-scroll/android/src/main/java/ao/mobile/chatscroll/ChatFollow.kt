@@ -42,8 +42,9 @@ import kotlin.math.sign
  * from offsets that scroll events, throttled, had not reported yet.
  *
  * Anything else that moves the list (a finger, the keyboard, a scroll of the
- * screen's own) stops the glide until the next layout change; JS turns the
- * whole thing off for a drag. Without `glides` (Reduce Motion, or a list still
+ * screen's own) stops the glide, and until the list is back at its end it is
+ * left where that put it (the screen still held through resizes). JS turns the
+ * whole thing off for a drag; this covers the frames before it does. Without `glides` (Reduce Motion, or a list still
  * opening) it goes straight to the end instead, as the JS follow does.
  */
 @OptIn(UnstableReactNativeAPI::class)
@@ -54,6 +55,10 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   // The hold: the view on screen and its ancestors, deepest first, with where each sat.
   private var anchors: List<Anchor> = emptyList()
   private var scrollBefore = 0
+  // Where this last left the list (-1 before it has), and whether something
+  // else has since moved it away from its end (see `noteMoves`).
+  private var lastKnown = -1
+  private var away = false
   // The lowest end the content reached during the batch (see `watchContent`), or -1 outside one.
   private var lowestEnd = -1
   private var watched: View? = null
@@ -79,7 +84,10 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
 
   fun start() {
     uiManager.addUIManagerEventListener(this)
-    scrollViewRef.get()?.let { catchUp(it) }
+    scrollViewRef.get()?.let {
+      lastKnown = it.scrollY
+      catchUp(it)
+    }
   }
 
   fun stop() {
@@ -105,6 +113,7 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     val visibleHeight = scrollView.height - scrollView.paddingTop - scrollView.paddingBottom
     if (visibleHeight <= 0) return
     watchContent(content)
+    noteMoves(scrollView, scrollView.scrollY != lastKnown && lastKnown >= 0)
     scrollBefore = scrollView.scrollY
     lowestEnd = maxScrollY(scrollView)
     val chain = ArrayList<Anchor>()
@@ -125,7 +134,10 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     anchors = emptyList()
     val clamped = lowestEnd in 0 until scrollBefore
     lowestEnd = -1
-    hold(scrollView, content, chain, clamped)
+    val held = hold(scrollView, content, chain, clamped)
+    // A scroll in the batch that no resize explains came from a command (a
+    // scroll of the screen's own, the JS glide): someone else moved the list.
+    noteMoves(scrollView, !held && !clamped && scrollView.scrollY != scrollBefore)
     // A glide under way takes in what the batch moved (the hold, the end's
     // clamp, React Native's own helper), so its next step does not read that
     // as someone else's scroll. A finger's move came before the batch and is
@@ -137,11 +149,12 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   // Short of the end (output below the screen, a list still opening): go there.
   private fun catchUp(scrollView: ScrollView) {
     val end = maxScrollY(scrollView)
-    if (end - scrollView.scrollY <= END_SLOP_PX) return
+    if (away || end - scrollView.scrollY <= END_SLOP_PX) return
     if (glides) startGlide(scrollView) else moveTo(scrollView, end)
   }
 
-  private fun hold(scrollView: ScrollView, content: View, chain: List<Anchor>, clamped: Boolean) {
+  // Whether a view on screen moved (and the scroll followed it, here or already).
+  private fun hold(scrollView: ScrollView, content: View, chain: List<Anchor>, clamped: Boolean): Boolean {
     // The deepest one the mount kept in the list: a row that drew again can
     // replace its inner views. Kept means the same view for the same tag:
     // Fabric recycles views, and one taken for another row elsewhere moved
@@ -155,13 +168,21 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
       break
     }
     // Nothing moved on screen, unless the end clamped the list during the batch.
-    if (shift == null || (shift == 0 && !clamped)) return
+    if (shift == null || (shift == 0 && !clamped)) return false
     // The screen as it was before the dispatch. A scroll the dispatch already
     // made for the same shift (the end's clamp, React Native's own helper)
     // counts toward it rather than adding to it.
     val target = (scrollBefore + shift).coerceIn(0, maxScrollY(scrollView))
-    if (target == scrollView.scrollY) return
-    moveTo(scrollView, target)
+    if (target != scrollView.scrollY) moveTo(scrollView, target)
+    return shift != 0
+  }
+
+  // Something other than this moved the list since it last did (`moved`): it
+  // is left there, away from its end, until it is at its end again.
+  private fun noteMoves(scrollView: ScrollView, moved: Boolean) {
+    if (moved) away = true
+    if (maxScrollY(scrollView) - scrollView.scrollY <= END_SLOP_PX) away = false
+    lastKnown = scrollView.scrollY
   }
 
   private fun startGlide(scrollView: ScrollView) {
@@ -184,7 +205,10 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     val scrollView = scrollViewRef.get() ?: return stopGlide()
     // Moved by something else since the last step (a finger, a scroll of the
     // screen's own), or the keyboard changing the list's room: it owns the list.
-    if (abs(scrollView.scrollY - position.roundToInt()) > 1 || scrollView.paddingBottom != paddingBottom) return stopGlide()
+    if (abs(scrollView.scrollY - position.roundToInt()) > 1 || scrollView.paddingBottom != paddingBottom) {
+      noteMoves(scrollView, true)
+      return stopGlide()
+    }
     val elapsedMs = if (lastFrameNanos == 0L) 16f else (nowNanos - lastFrameNanos) / 1_000_000f
     lastFrameNanos = nowNanos
     val target = maxScrollY(scrollView).toFloat()
@@ -213,6 +237,7 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     // (its end detection, the jump to the newest message) hears every move.
     (scrollView as? HasScrollEventThrottle)?.lastScrollDispatchTime = 0
     scrollView.scrollTo(scrollView.scrollX, y)
+    lastKnown = scrollView.scrollY
   }
 
   override fun willDispatchViewUpdates(uiManager: UIManager) = Unit
