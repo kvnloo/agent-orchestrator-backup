@@ -124,6 +124,24 @@ describe("createNativeFollow following()", () => {
 
 // A follow JS would have made, while native code follows: a drag released
 // within RESUME_SLOP of the end, a send's scroll that ended short of output.
+describe("createNativeFollow after release", () => {
+	// The conversation emptied and the list went; one drawn again is handed over anew.
+	it("hands a list drawn again over to native code", async () => {
+		const native = nativeFollow();
+		let tag = 4;
+		const follow = createNativeFollow(native.module, () => tag);
+		follow.sync(true);
+		await settled();
+		follow.release();
+		expect(follow.following()).toBe(false);
+		tag = 6;
+		follow.sync(true);
+		await settled();
+		expect(follow.following()).toBe(true);
+		expect(native.calls).toEqual([[4, true], [4, false], [6, true]]);
+	});
+});
+
 describe("createNativeFollow catchUp()", () => {
 	it("asks native code to bring the list to its end only while it follows", async () => {
 		const native = nativeFollow();

@@ -348,6 +348,8 @@ describe("jump to latest", () => {
 	it("hands the follow to native code without dropping it", () => {
 		expect(source).toContain("if (follow.native.following()) {\n\t\t\tfollow.native.catchUp();\n\t\t\treturn;\n\t\t}");
 		expect(source).toContain("const sync = () => native.sync(state.opened && state.followsTail.current && !state.dragging.current, state.glides);");
+		// An empty conversation draws no list, so native code lets go of it.
+		expect(source).toContain("if (!listShown) follow.native.release();");
 		// Whether to follow is final before the drag lets go of the list.
 		expect(source).toContain("followsTail.current = released ? resting : followsAfterRest(releasedAt.current, offset, resting);\n\t\t// Only once whether to follow is final: the native follow is handed the\n\t\t// list on this write, and an earlier one passed it a stale answer.\n\t\tdragging.current = false;");
 		// Floating above what sits over the list's end, so it never moves the

@@ -390,6 +390,12 @@ function Timeline({
 	// Keyed on the signature, not the set: a new set with the same keys keeps the old one.
 	const latestUpdates = useMemo(() => latestKeys, [latestSignature]);
 	const plan = useMemo(() => conversationTimelineRenderPlan(snapshot, items), [items, snapshot.turns]);
+	// An empty conversation draws no list: native code lets go of the one it
+	// had, and a list drawn again is handed over on its first layout.
+	const listShown = plan.kind !== "empty";
+	useEffect(() => {
+		if (!listShown) follow.native.release();
+	}, [follow, listShown]);
 	const groups = useStableGroups(plan.groups);
 	// iOS insets the list for the clear header itself (`contentInsetAdjustmentBehavior`);
 	// Android has no such inset, so its first message sat behind the header's frost.

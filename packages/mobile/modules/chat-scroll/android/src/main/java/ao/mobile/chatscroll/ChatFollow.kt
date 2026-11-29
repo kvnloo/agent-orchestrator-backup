@@ -63,7 +63,8 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   private var away = false
   // The lowest end the content reached during the batch (see `watchContent`), or -1 outside one.
   private var lowestEnd = -1
-  private var watched: View? = null
+  // Weakly: a list removed without JS letting go must not keep its content alive.
+  private var watched: WeakReference<View>? = null
   private val contentLayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
     val scrollView = scrollViewRef.get()
     if (lowestEnd >= 0 && scrollView != null) lowestEnd = minOf(lowestEnd, maxScrollY(scrollView))
@@ -104,17 +105,17 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   fun stop() {
     started = false
     uiManager.removeUIManagerEventListener(this)
-    watched?.removeOnLayoutChangeListener(contentLayout)
+    watched?.get()?.removeOnLayoutChangeListener(contentLayout)
     watched = null
     stopGlide()
   }
 
   // Listens to the content's layouts after ReactScrollView, whose own listener clamps the scroll.
   private fun watchContent(content: View) {
-    if (watched === content) return
-    watched?.removeOnLayoutChangeListener(contentLayout)
+    if (watched?.get() === content) return
+    watched?.get()?.removeOnLayoutChangeListener(contentLayout)
     content.addOnLayoutChangeListener(contentLayout)
-    watched = content
+    watched = WeakReference(content)
   }
 
   override fun willMountItems(uiManager: UIManager) {
