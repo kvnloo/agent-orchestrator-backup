@@ -276,8 +276,8 @@ function Timeline({
 	// screen still in the frame a row resizes, and glides after output. A row of
 	// the last turn that shrank and grew back above the screen drew the
 	// conversation low until a follow from JS caught up, and the JS glide and a
-	// native hold undid each other's moves. Under Reduce Motion it follows
-	// without gliding, as the JS follow does (`glides`, set below).
+	// native hold undid each other's moves. It glides when the JS follow would
+	// (`glides()`) and otherwise goes straight to the end (`glides`, set below).
 	const [follow] = useState(() => {
 		const native = createNativeFollow(ChatScroll, () => findNodeHandle(listRef.current?.getNativeScrollRef() as Parameters<typeof findNodeHandle>[0] ?? null));
 		const sync = () => native.sync(state.followsTail.current && !state.dragging.current, state.glides);
@@ -299,10 +299,6 @@ function Timeline({
 	const glide = useFollowGlide(keyboardMoving, () => { followAfterKeyboard.current = true; });
 	const followRef = glide.scrollRef;
 	const reduceMotion = useReducedMotion();
-	useEffect(() => {
-		follow.glides = !reduceMotion;
-		follow.sync();
-	}, [follow, reduceMotion]);
 	// keyboard-controller's chat scroll view moves the content with the keyboard
 	// on the UI thread; a list that shrank and chased its end from JS jittered.
 	// "always": "whenAtEnd" read a cached content size that could be stale.
@@ -476,6 +472,11 @@ function Timeline({
 	};
 	// A glide needs the chat's own scroll view, a list that has opened and measured, and motion.
 	const glides = () => keyboardOffset !== undefined && opened && !reduceMotion && viewportHeight.current > 0;
+	// The native follow glides when this one would: not while the list opens, under Reduce Motion, or without the chat's scroll view.
+	useEffect(() => {
+		follow.glides = keyboardOffset !== undefined && opened && !reduceMotion;
+		follow.sync();
+	}, [follow, keyboardOffset, opened, reduceMotion]);
 	// The ScrollView's own end, not FlatList's: FlatList measures to the last row
 	// and footer and leaves out the content's bottom padding, so it stopped short
 	// of the newest message by the composer's height.

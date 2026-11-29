@@ -34,16 +34,17 @@ import kotlin.math.sign
  * but the list's end clamped it in between, so a clamp seen during the batch
  * is undone too.
  *
- * And it follows output: when the end moves down past a list that was at it (or
- * already gliding to it), it glides there on the UI thread, as the JS follow
- * glide does (useFollowGlide, same curve), but from where the list really is
- * each frame. With the glide in JS a second mover, each undid the other's moves
+ * And it follows output: it is on only while the timeline follows the newest
+ * message, so whenever the list is short of its end (output came in below, the
+ * list is still opening, following was just turned on) it goes there, gliding
+ * on the UI thread as the JS follow glide does (useFollowGlide, same curve) but
+ * from where the list really is each frame. With the glide in JS a second mover, each undid the other's moves
  * from offsets that scroll events, throttled, had not reported yet.
  *
  * Anything else that moves the list (a finger, the keyboard, a scroll of the
- * screen's own) stops the glide; JS turns the whole thing off for a drag. With
- * Reduce Motion (`glides` off) it goes straight to the new end instead, as the
- * JS follow does.
+ * screen's own) stops the glide until the next layout change; JS turns the
+ * whole thing off for a drag. Without `glides` (Reduce Motion, or a list still
+ * opening) it goes straight to the end instead, as the JS follow does.
  */
 @OptIn(UnstableReactNativeAPI::class)
 internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManager) : UIManagerListener {
@@ -53,7 +54,6 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   // The hold: the view on screen and its ancestors, deepest first, with where each sat.
   private var anchors: List<Anchor> = emptyList()
   private var scrollBefore = 0
-  private var atEndBefore = false
   // The lowest end the content reached during the batch (see `watchContent`), or -1 outside one.
   private var lowestEnd = -1
   private var watched: View? = null
@@ -70,14 +70,17 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
 
   private val frame = Choreographer.FrameCallback { now -> step(now) }
 
-  // Off under Reduce Motion: output moves the list to its end at once.
+  // Off under Reduce Motion and while the list opens: the list goes to its end at once.
   var glides = true
     set(value) {
       field = value
       if (!value) stopGlide()
     }
 
-  fun start() = uiManager.addUIManagerEventListener(this)
+  fun start() {
+    uiManager.addUIManagerEventListener(this)
+    scrollViewRef.get()?.let { catchUp(it) }
+  }
 
   fun stop() {
     uiManager.removeUIManagerEventListener(this)
@@ -104,7 +107,6 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     watchContent(content)
     scrollBefore = scrollView.scrollY
     lowestEnd = maxScrollY(scrollView)
-    atEndBefore = scrollBefore >= lowestEnd - END_SLOP_PX
     val chain = ArrayList<Anchor>()
     var view: View? = deepestAt(content, scrollView.scrollY + visibleHeight * 2 / 3)
     while (view != null && view !== content) {
@@ -129,10 +131,14 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     // as someone else's scroll. A finger's move came before the batch and is
     // not taken in.
     if (gliding) position += scrollView.scrollY - scrollBefore
-    // Output below the screen moved the end on: follow it.
-    if ((atEndBefore || gliding) && maxScrollY(scrollView) - scrollView.scrollY > END_SLOP_PX) {
-      if (glides) startGlide(scrollView) else moveTo(scrollView, maxScrollY(scrollView))
-    }
+    catchUp(scrollView)
+  }
+
+  // Short of the end (output below the screen, a list still opening): go there.
+  private fun catchUp(scrollView: ScrollView) {
+    val end = maxScrollY(scrollView)
+    if (end - scrollView.scrollY <= END_SLOP_PX) return
+    if (glides) startGlide(scrollView) else moveTo(scrollView, end)
   }
 
   private fun hold(scrollView: ScrollView, content: View, chain: List<Anchor>, clamped: Boolean) {
