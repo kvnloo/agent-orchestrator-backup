@@ -13,6 +13,7 @@ import { UnreachableError } from "./connectionError";
 import type { AttentionLevel } from "./theme";
 import type { ApprovalMode } from "./spawnApproval";
 import type { ChatSkill } from "./chat/types";
+import { isAbortError, isTimeoutError, request } from "./request";
 
 // ---- Types (subset of AO's DashboardSession we use on the phone) ------------
 
@@ -450,18 +451,9 @@ export class ApiError extends Error {
 async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
 	const url = `${httpBase(cfg)}${path}`;
 	// Without a timeout a sleeping/unreachable host (common over Tailscale) hangs
-	// the call for the OS TCP timeout (~75-120s), freezing Kill/send and the poll.
-	const controller = new AbortController();
+	// the call for the OS TCP timeout (~75-120s), or forever on Android, freezing
+	// Kill/send and the poll. lib/request.ts bounds it and honours init.signal.
 	const abortError = () => Object.assign(new Error("Request cancelled"), { name: "AbortError" });
-	if (init?.signal?.aborted) throw abortError();
-	const cancel = () => controller.abort();
-	init?.signal?.addEventListener("abort", cancel);
-	let rejectAbort!: () => void;
-	const aborted = new Promise<never>((_resolve, reject) => {
-		rejectAbort = () => reject(abortError());
-		controller.signal.addEventListener("abort", rejectAbort);
-	});
-	const timer = setTimeout(cancel, timeoutMs);
 	let received: Response | undefined;
 	let bodyText = "";
 	// Time to the answer's headers, reported once the request's outcome is known.
@@ -471,24 +463,24 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 	try {
 		const installId = cachedInstallId();
 		const startedAt = Date.now();
-		await Promise.race([aborted, (async () => {
-			received = await fetch(url, {
-				...init,
-				signal: controller.signal,
-				headers: {
-					...authHeaders(cfg),
-					"Content-Type": "application/json",
-					...(installId ? { "X-AO-Install-Id": installId } : {}),
-					...(init?.headers ?? {}),
-				},
-			});
+		await request(url, {
+			...init,
+			timeoutMs,
+			headers: {
+				...authHeaders(cfg),
+				"Content-Type": "application/json",
+				...(installId ? { "X-AO-Install-Id": installId } : {}),
+				...(init?.headers ?? {}),
+			},
+		}, async (response) => {
+			received = response;
 			noteRequestAnswered(startedAt);
 			headersMs = Date.now() - startedAt;
 			// This boundary serves finite JSON responses, not SSE or downloads.
 			// Finish loading here so writes with no body consumer also release their
 			// timer, and /sessions cannot fan out while its body is still stalled.
-			bodyText = await received.text();
-		})()]);
+			bodyText = await response.text();
+		});
 	} catch (e) {
 		// Leaving a screen/host is not a connectivity failure. The poll owner
 		// invalidates its result before cancelling the shared request lifecycle.
@@ -496,7 +488,7 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 		if (received && !received.ok) {
 			// Headers already prove an auth/contract failure even if its optional
 			// error envelope stalls. Never turn a 401 into a retryable timeout.
-		} else if ((e as { name?: string })?.name === "AbortError") {
+		} else if (isTimeoutError(e) || isAbortError(e)) {
 			// Timed out reaching the host (commonly a sleeping Tailscale peer).
 			captureMobileApiError(apiOperation(init?.method, path), "timeout", undefined, undefined, undefined, cfg.hostId);
 			reportRequestTimed(null, transportOf(cfg.endpointKind), false, startedIn);
@@ -506,10 +498,6 @@ async function req(cfg: ServerConfig, path: string, init?: RequestInit, timeoutM
 			reportRequestTimed(null, transportOf(cfg.endpointKind), false, startedIn);
 			throw new UnreachableError("offline", { cause: e });
 		}
-	} finally {
-		clearTimeout(timer);
-		init?.signal?.removeEventListener("abort", cancel);
-		controller.signal.removeEventListener("abort", rejectAbort);
 	}
 	const res = received!;
 	// Once per answered request, by the kind of connection it went over. Timeouts
