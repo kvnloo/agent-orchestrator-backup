@@ -55,6 +55,8 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   // The hold: the view on screen and its ancestors, deepest first, with where each sat.
   private var anchors: List<Anchor> = emptyList()
   private var scrollBefore = 0
+  // Whether `willMountItems` noted the batch now mounting (an anchor or not).
+  private var inBatch = false
   // Where this last left the list (-1 before it has), and whether something
   // else has since moved it away from its end (see `noteMoves`).
   private var lastKnown = -1
@@ -108,14 +110,17 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   override fun willMountItems(uiManager: UIManager) {
     anchors = emptyList()
     lowestEnd = -1
+    inBatch = false
     val scrollView = scrollViewRef.get() ?: return
     val content = scrollView.getChildAt(0) as? ViewGroup ?: return
-    val visibleHeight = scrollView.height - scrollView.paddingTop - scrollView.paddingBottom
-    if (visibleHeight <= 0) return
     watchContent(content)
     noteMoves(scrollView, scrollView.scrollY != lastKnown && lastKnown >= 0)
     scrollBefore = scrollView.scrollY
     lowestEnd = maxScrollY(scrollView)
+    inBatch = true
+    // No view on screen to hold (content shorter than the screen, a list not laid out yet): only the follow runs.
+    val visibleHeight = scrollView.height - scrollView.paddingTop - scrollView.paddingBottom
+    if (visibleHeight <= 0) return
     val chain = ArrayList<Anchor>()
     var view: View? = deepestAt(content, scrollView.scrollY + visibleHeight * 2 / 3)
     while (view != null && view !== content) {
@@ -127,14 +132,15 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   }
 
   override fun didMountItems(uiManager: UIManager) {
-    if (anchors.isEmpty()) return
+    if (!inBatch) return
+    inBatch = false
     val scrollView = scrollViewRef.get() ?: return
     val content = scrollView.getChildAt(0) as? ViewGroup ?: return
     val chain = anchors
     anchors = emptyList()
     val clamped = lowestEnd in 0 until scrollBefore
     lowestEnd = -1
-    val held = hold(scrollView, content, chain, clamped)
+    val held = chain.isNotEmpty() && hold(scrollView, content, chain, clamped)
     // A scroll in the batch that no resize explains came from a command (a
     // scroll of the screen's own, the JS glide): someone else moved the list.
     noteMoves(scrollView, !held && !clamped && scrollView.scrollY != scrollBefore)
