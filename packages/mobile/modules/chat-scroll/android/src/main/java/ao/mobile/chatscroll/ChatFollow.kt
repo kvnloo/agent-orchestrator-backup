@@ -83,10 +83,12 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
       if (field == value) return
       field = value
       if (value || !started) return
-      // A glide under way finishes at once.
+      // A glide under way finishes at once, if it still owns the list.
       val wasGliding = gliding
       stopGlide()
-      if (wasGliding) scrollViewRef.get()?.let { catchUp(it) }
+      val scrollView = scrollViewRef.get() ?: return
+      if (!wasGliding) return
+      if (movedByOther(scrollView)) noteMoves(scrollView, true) else catchUp(scrollView)
     }
   private var started = false
 
@@ -227,9 +229,7 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
   private fun step(nowNanos: Long) {
     if (!gliding) return
     val scrollView = scrollViewRef.get() ?: return stopGlide()
-    // Moved by something else since the last step (a finger, a scroll of the
-    // screen's own), or the keyboard changing the list's room: it owns the list.
-    if (abs(scrollView.scrollY - position.roundToInt()) > 1 || scrollView.paddingBottom != paddingBottom) {
+    if (movedByOther(scrollView)) {
       noteMoves(scrollView, true)
       return stopGlide()
     }
@@ -243,6 +243,11 @@ internal class ChatFollow(scrollView: ScrollView, private val uiManager: UIManag
     moveTo(scrollView, next.roundToInt())
     Choreographer.getInstance().postFrameCallback(frame)
   }
+
+  // Moved by something else since the glide's last step (a finger, a scroll of
+  // the screen's own), or the keyboard changing the list's room: it owns the list.
+  private fun movedByOther(scrollView: ScrollView) =
+    abs(scrollView.scrollY - position.roundToInt()) > 1 || scrollView.paddingBottom != paddingBottom
 
   // useFollowGlide's step (timelineScroll.glideStep), in pixels.
   private fun glideStep(from: Float, to: Float, elapsedMs: Float, reach: Float): Float {
