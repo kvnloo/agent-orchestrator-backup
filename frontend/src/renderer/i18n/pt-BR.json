@@ -6337,5 +6337,8 @@
 	"artifactComments.local.below": "abaixo",
 	"artifactComments.local.pickOn": "Comentar uma parte deste arquivo",
 	"artifactComments.local.pickOff": "Parar de comentar",
-	"artifactComments.local.notSent": "Ainda não enviado"
+	"artifactComments.local.notSent": "Ainda não enviado",
+	"createProject.cloudProjectExistsTitle": "Projeto já adicionado",
+	"createProject.cloudProjectExistsBody": "Este repositório já tem um projeto na nuvem, então ele foi aberto.",
+	"createProject.cloudProjectExistsNotFound": "Este repositório já tem um projeto na nuvem. Abra-o pela barra lateral."
 }

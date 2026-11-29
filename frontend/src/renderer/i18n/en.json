@@ -6124,5 +6124,8 @@
 	"artifactComments.local.below": "below",
 	"artifactComments.local.pickOn": "Comment on part of this file",
 	"artifactComments.local.pickOff": "Stop commenting",
-	"artifactComments.local.notSent": "Not sent yet"
+	"artifactComments.local.notSent": "Not sent yet",
+	"createProject.cloudProjectExistsTitle": "Project already added",
+	"createProject.cloudProjectExistsBody": "This repository already has a cloud project, so it was opened instead.",
+	"createProject.cloudProjectExistsNotFound": "This repository already has a cloud project. Open it from the sidebar."
 }

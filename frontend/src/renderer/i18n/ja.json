@@ -6144,5 +6144,8 @@
 	"artifactComments.local.below": "下",
 	"artifactComments.local.pickOn": "このファイルの一部にコメント",
 	"artifactComments.local.pickOff": "コメントを終了",
-	"artifactComments.local.notSent": "未送信"
+	"artifactComments.local.notSent": "未送信",
+	"createProject.cloudProjectExistsTitle": "プロジェクトは追加済みです",
+	"createProject.cloudProjectExistsBody": "このリポジトリにはすでにクラウドプロジェクトがあるため、それを開きました。",
+	"createProject.cloudProjectExistsNotFound": "このリポジトリにはすでにクラウドプロジェクトがあります。サイドバーから開いてください。"
 }

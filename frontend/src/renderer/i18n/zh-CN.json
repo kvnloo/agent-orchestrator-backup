@@ -6126,5 +6126,8 @@
 	"artifactComments.local.below": "下方",
 	"artifactComments.local.pickOn": "评论此文件的某一部分",
 	"artifactComments.local.pickOff": "停止评论",
-	"artifactComments.local.notSent": "尚未发送"
+	"artifactComments.local.notSent": "尚未发送",
+	"createProject.cloudProjectExistsTitle": "项目已添加",
+	"createProject.cloudProjectExistsBody": "此仓库已有云端项目，已为你打开该项目。",
+	"createProject.cloudProjectExistsNotFound": "此仓库已有云端项目。请从侧边栏打开它。"
 }

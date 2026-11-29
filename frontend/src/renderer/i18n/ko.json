@@ -6144,5 +6144,8 @@
 	"artifactComments.local.below": "아래",
 	"artifactComments.local.pickOn": "이 파일의 일부에 댓글 달기",
 	"artifactComments.local.pickOff": "댓글 달기 끝내기",
-	"artifactComments.local.notSent": "아직 보내지 않음"
+	"artifactComments.local.notSent": "아직 보내지 않음",
+	"createProject.cloudProjectExistsTitle": "이미 추가된 프로젝트",
+	"createProject.cloudProjectExistsBody": "이 저장소에는 이미 클라우드 프로젝트가 있어서 그 프로젝트를 열었습니다.",
+	"createProject.cloudProjectExistsNotFound": "이 저장소에는 이미 클라우드 프로젝트가 있습니다. 사이드바에서 여세요."
 }

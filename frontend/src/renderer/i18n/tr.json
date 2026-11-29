@@ -6124,5 +6124,8 @@
 	"artifactComments.local.below": "aşağıda",
 	"artifactComments.local.pickOn": "Bu dosyanın bir bölümüne yorum yap",
 	"artifactComments.local.pickOff": "Yorum yapmayı bırak",
-	"artifactComments.local.notSent": "Henüz gönderilmedi"
+	"artifactComments.local.notSent": "Henüz gönderilmedi",
+	"createProject.cloudProjectExistsTitle": "Proje zaten eklendi",
+	"createProject.cloudProjectExistsBody": "Bu deponun zaten bir bulut projesi var, bu yüzden o açıldı.",
+	"createProject.cloudProjectExistsNotFound": "Bu deponun zaten bir bulut projesi var. Kenar çubuğundan açın."
 }

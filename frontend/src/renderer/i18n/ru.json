@@ -6519,5 +6519,8 @@
 	"artifactComments.local.below": "ниже",
 	"artifactComments.local.pickOn": "Прокомментировать часть файла",
 	"artifactComments.local.pickOff": "Закончить комментирование",
-	"artifactComments.local.notSent": "Ещё не отправлено"
+	"artifactComments.local.notSent": "Ещё не отправлено",
+	"createProject.cloudProjectExistsTitle": "Проект уже добавлен",
+	"createProject.cloudProjectExistsBody": "У этого репозитория уже есть облачный проект, поэтому открыт он.",
+	"createProject.cloudProjectExistsNotFound": "У этого репозитория уже есть облачный проект. Откройте его на боковой панели."
 }
