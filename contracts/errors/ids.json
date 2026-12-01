@@ -7121,7 +7121,7 @@
           "name": "DocsSite",
           "block": 100,
           "paths": [
-            "frontend/src/docs/**"
+            "website/**"
           ],
           "converted": false,
           "places": []
