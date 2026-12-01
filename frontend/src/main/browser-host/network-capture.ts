@@ -64,6 +64,10 @@ export async function startNetworkCapture(
   disposeNetworkCapture(entry, "restarted");
   await ensureDebugger(entry);
   await entry.view.webContents.debugger.sendCommand("Network.enable");
+  const activeAfterAwait = networkEntryFor(session);
+  if (activeAfterAwait.networkCapture?.active) {
+    return { ...networkCaptureStatus(activeAfterAwait), alreadyActive: true };
+  }
   const started = Date.now();
   const capture: BrowserNetworkCapture = {
     active: true,
@@ -76,6 +80,7 @@ export async function startNetworkCapture(
     byRequestId: new Map(),
   };
   capture.timer = setTimeout(() => {
+    if (entry.networkCapture !== capture) return;
     void stopNetworkCapture(entry, "expired").finally(() => onExpired?.());
   }, durationSeconds * 1_000);
   entry.networkCapture = capture;
