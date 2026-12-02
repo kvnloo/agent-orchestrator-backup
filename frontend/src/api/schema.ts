@@ -9245,6 +9245,8 @@ export interface components {
         };
         ControllersKillSessionRequest: {
             callerSessionId?: string;
+            /** @enum {string} */
+            children?: "reparent" | "archive";
             deleteArtifacts?: boolean;
         };
         ControllersListKeptArtifactsResponse: {
