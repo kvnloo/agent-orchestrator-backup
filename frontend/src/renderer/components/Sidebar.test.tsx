@@ -3232,6 +3232,7 @@ describe("Sidebar", () => {
 			["Fork session", "F"],
 			["Move to cloud…", null],
 			["Copy session link", null],
+			["Copy session ID", "I"],
 			["Archive session", "A"],
 		]);
 		expect(label(renameItem)).toBe("Rename");
