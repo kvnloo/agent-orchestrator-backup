@@ -281,6 +281,7 @@ func NewRootCommand(deps Deps) *cobra.Command {
 	root.AddCommand(newServiceCommand(ctx))
 	root.AddCommand(newSetupCommand(ctx))
 	root.AddCommand(newRemoteHostCommand(ctx))
+	root.AddCommand(newCloudCommand(ctx))
 	root.AddCommand(newDoctorCommand(ctx))
 	root.AddCommand(newTriageCommand(ctx))
 	root.AddCommand(newAgentCommand(ctx))

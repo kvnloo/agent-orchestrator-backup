@@ -51,24 +51,6 @@ type accountHostDirectory struct {
 // address; the tunnel may still come up.
 var errTunnelNotReady = errors.New("the tunnel address is not ready; run `ao remote-host status`")
 
-type workOSDeviceAuthorization struct {
-	DeviceCode              string `json:"device_code"`
-	UserCode                string `json:"user_code"`
-	VerificationURI         string `json:"verification_uri"`
-	VerificationURIComplete string `json:"verification_uri_complete"`
-	ExpiresIn               int    `json:"expires_in"`
-	Interval                int    `json:"interval"`
-}
-
-type workOSDeviceSession struct {
-	AccessToken string `json:"access_token"`
-	User        struct {
-		ID    string `json:"id"`
-		Email string `json:"email"`
-	} `json:"user"`
-	Error string `json:"error"`
-}
-
 // newRemoteHostLinkCommand links a machine with no desktop app, such as a VM,
 // to an AO account the way a signed-in desktop links itself: the user approves
 // a sign-in code on any device, and the machine then appears on all of the
@@ -111,7 +93,7 @@ func (c *commandContext) runRemoteHostLink(ctx context.Context, out io.Writer, l
 
 	// Nothing on this machine changes until the sign-in succeeds, so a
 	// declined or abandoned sign-in leaves remote access as it was.
-	session, err := c.signInWithDeviceCode(ctx, out, showQR)
+	session, err := c.signInWithDeviceCode(ctx, out, showQR, "link this machine to your Orchestrator account", "ao remote-host link")
 	if err != nil {
 		return err
 	}
@@ -259,106 +241,6 @@ func (c *commandContext) waitForTunnelAddress(ctx context.Context, fixed bool) (
 		}
 		c.deps.Sleep(2 * time.Second)
 	}
-}
-
-// signInWithDeviceCode runs WorkOS's device authorization flow: the user
-// approves the printed code on any signed-in browser or phone.
-func (c *commandContext) signInWithDeviceCode(ctx context.Context, out io.Writer, showQR bool) (workOSDeviceSession, error) {
-	clientID := strings.TrimSpace(os.Getenv("AO_WORKOS_CLIENT_ID"))
-	if clientID == "" {
-		clientID = defaultWorkOSClientID
-	}
-	client := &http.Client{Timeout: 30 * time.Second}
-	var device workOSDeviceAuthorization
-	body, _ := json.Marshal(map[string]string{"client_id": clientID})
-	if err := workOSPost(ctx, client, "/user_management/authorize/device", "application/json", bytes.NewReader(body), &device); err != nil {
-		return workOSDeviceSession{}, fmt.Errorf("start sign-in: %w", err)
-	}
-	link := device.VerificationURIComplete
-	if link == "" {
-		link = device.VerificationURI
-	}
-	if _, err := fmt.Fprintf(out, "\nTo link this machine to your Orchestrator account, open this link on any device and sign in:\n\n  %s\n\n", link); err != nil {
-		return workOSDeviceSession{}, err
-	}
-	if showQR {
-		if err := writeQR(out, link); err != nil {
-			return workOSDeviceSession{}, err
-		}
-		if _, err := fmt.Fprintln(out, "Or scan this code with your phone's camera."); err != nil {
-			return workOSDeviceSession{}, err
-		}
-	}
-	if _, err := fmt.Fprintf(out, "Check that the page shows the code %s.\n\nWaiting for you to sign in...\n", device.UserCode); err != nil {
-		return workOSDeviceSession{}, err
-	}
-
-	interval := 5 * time.Second
-	if device.Interval > 0 {
-		interval = time.Duration(device.Interval) * time.Second
-	}
-	expires := c.deps.Now().Add(time.Duration(max(device.ExpiresIn, 60)) * time.Second)
-	form := url.Values{
-		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
-		"device_code": {device.DeviceCode},
-		"client_id":   {clientID},
-	}.Encode()
-	for {
-		c.deps.Sleep(interval)
-		if err := ctx.Err(); err != nil {
-			return workOSDeviceSession{}, err
-		}
-		var session workOSDeviceSession
-		err := workOSPost(ctx, client, "/user_management/authenticate", "application/x-www-form-urlencoded", strings.NewReader(form), &session)
-		switch {
-		case err == nil && session.AccessToken != "":
-			if _, err := fmt.Fprintf(out, "Signed in as %s.\n", session.User.Email); err != nil {
-				return workOSDeviceSession{}, err
-			}
-			return session, nil
-		case session.Error == "authorization_pending":
-		case session.Error == "slow_down":
-			interval += 5 * time.Second
-		case session.Error == "access_denied":
-			return workOSDeviceSession{}, errors.New("sign-in was declined")
-		case session.Error == "expired_token":
-			return workOSDeviceSession{}, errors.New("the sign-in link expired; run `ao remote-host link` again")
-		case err != nil && session.Error == "":
-			// A dropped connection is retried until the code expires.
-		default:
-			return workOSDeviceSession{}, fmt.Errorf("sign-in failed: %s", session.Error)
-		}
-		if !c.deps.Now().Before(expires) {
-			return workOSDeviceSession{}, errors.New("the sign-in link expired; run `ao remote-host link` again")
-		}
-	}
-}
-
-// workOSPost decodes the body into out for any status, so a 400 still yields
-// its OAuth error field.
-func workOSPost(ctx context.Context, client *http.Client, path, contentType string, body io.Reader, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, workOSAPIBase+path, body)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Accept", "application/json")
-	res, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = res.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, out); err != nil && res.StatusCode < 300 {
-		return err
-	}
-	if res.StatusCode >= 300 {
-		return fmt.Errorf("WorkOS answered %d", res.StatusCode)
-	}
-	return nil
 }
 
 type cloudError struct {
