@@ -219,9 +219,6 @@ function PRTabSide({ detailsFailed, hostId, pr, session, sidebar = false }: { de
 						) : null}
 						{listed.complete ? null : <span className="min-h-6 pl-6 text-control leading-6 text-passive" data-testid="pr-tab-checks-failing-only">{t("pr.checks.failingOnly")}</span>}
 					</div>
-				) : session.cloud ? (
-					// A cloud PR's summary names only failing checks; none failing says nothing about the rest.
-					<SideEmpty>{t("pr.tab.checksUnavailable")}</SideEmpty>
 				) : loaded ? <SideEmpty>{t("pr.tab.noChecks")}</SideEmpty> : detailsFailed ? <SideEmpty>{t("pr.description.unavailable")}</SideEmpty> : <SideLoading />}
 			</SideGroup>
 			{merge ? (
