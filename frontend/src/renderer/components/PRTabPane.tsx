@@ -1,14 +1,14 @@
 import { useTelemetrySurface } from "../lib/ui-usage-telemetry";
 import { CheckStateGlyph, type PRCheckState } from "@aoagents/product-ui";
 import { ArrowRight, ArrowUpRight, Circle, CircleAlert, FileDiff, FileText, MessageSquare, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { usePRDetailsLoad } from "../hooks/usePRDetailsLoad";
 import { usePRNoChecksClock } from "../hooks/usePRNoChecksClock";
 import { usePRStack } from "../hooks/usePRStack";
 import { useSessionScmSummary, type SessionPRSummary } from "../hooks/useSessionScmSummary";
 import { formatTimeCompact } from "../lib/format-time";
-import { prBrowserUrl, prCanMerge, prChecksUrl, prHasNoChecks, prMergeQueueEntry, prMergeRoute, prReviewers, prSummaryBlockReason, sessionPRDisplaySummaries, type PRReviewer } from "../lib/pr-display";
+import { prBrowserUrl, prCanMerge, prHasNoChecks, prMergeQueueEntry, prMergeRoute, prReviewers, prSummaryBlockReason, sessionPRDisplaySummaries, type PRReviewer } from "../lib/pr-display";
 import { stackBlocker, stackLayersToLand } from "../lib/pr-stack";
 import type { PRTabSection } from "../lib/pr-tabs";
 import { cn } from "../lib/utils";
@@ -16,7 +16,7 @@ import type { WorkspaceSession } from "../types/workspace";
 import { GitHubIcon } from "./GitHubIcon";
 import { blockReasonLabel, PRActionButton, PRStateMenu, stackBlockReasonLabel } from "./PRActions";
 import { AppLink } from "./AppLink";
-import { checkTone, sortedChecks } from "./PRCardDetails";
+import { checkKey, checkTone, listedChecks, sortedChecks } from "./PRCardDetails";
 import { PRAvatar, PRComments, prCommentCount } from "./PRComments";
 import { PRDescriptionBody } from "./PRDescriptionBody";
 import { prStateIcon } from "./PRPills";
@@ -100,7 +100,7 @@ function SideMark({ className, icon: Icon, state }: { className?: string; icon?:
 		: <Circle aria-hidden="true" className={cn(markClass, className)} />;
 }
 
-/** Checks named in the side column; the rest are a link to the provider's checks page. */
+/** Checks named in the side column at first; the rest open in place. */
 const PR_TAB_CHECKS_SHOWN = 6;
 
 const failedChecks = (checks: SessionPRSummary["ci"]["checks"] = []) => checks.filter((check) => checkTone[check.status].key === "failed").length;
@@ -139,13 +139,18 @@ function PRTabSide({ detailsFailed, hostId, pr, session, sidebar = false }: { de
 	const stackSection = usePRStackSection(pr, session, stack);
 	const loaded = Boolean(pr.detailsObservedAt);
 	const reviewers = prReviewers(pr);
-	const checks = sortedChecks(pr.ci.checks ?? []);
+	const listed = listedChecks(pr);
+	const checks = sortedChecks(listed.checks);
+	// The tab is the full view: the rest of a long list opens here, not on the provider's site.
+	const [allChecksShown, setAllChecksShown] = useState(false);
 	const hiddenChecks = checks.length - PR_TAB_CHECKS_SHOWN;
-	const checksUrl = prChecksUrl(pr);
+	const shownChecks = allChecksShown ? checks : checks.slice(0, PR_TAB_CHECKS_SHOWN);
+	const checksListId = useId();
 	// Checks that were skipped have no say, so they don't count against the total.
 	const decidingChecks = checks.filter((check) => checkTone[check.status].key !== "skipped");
 	const passedChecks = decidingChecks.filter((check) => checkTone[check.status].key === "passed").length;
-	const checksNote = decidingChecks.length > 0 ? {
+	// Failures alone can't say how many passed.
+	const checksNote = listed.complete && decidingChecks.length > 0 ? {
 		label: t("pr.tab.checksPassed", { passed: passedChecks, total: decidingChecks.length }),
 		text: `${passedChecks}/${decidingChecks.length}`,
 	} : undefined;
@@ -188,23 +193,35 @@ function PRTabSide({ detailsFailed, hostId, pr, session, sidebar = false }: { de
 			</SideGroup>
 			<SideGroup label={t("pr.tab.checks")} note={checksNote}>
 				{checks.length > 0 ? (
-					<ul aria-label={t("pr.tab.checks")} className={sideListClass}>
-						{checks.slice(0, PR_TAB_CHECKS_SHOWN).map((check) => {
-							const tone = checkTone[check.status];
-							return (
-								<li className={sideRowClass} key={check.name}>
-									<CheckStateGlyph size="sm" state={tone.key} />
-									{check.url ? <AppLink className={sideLinkClass} href={check.url} noHoverPreview rel="noopener noreferrer" target="_blank">{check.name}</AppLink> : <span className="min-w-0 truncate">{check.name}</span>}
-									<span className="sr-only">{t(`pr.checks.status.${tone.key}`)}</span>
-								</li>
-							);
-						})}
+					<div className="flex min-w-0 flex-col @3xl:w-full">
+						<ul aria-label={t("pr.tab.checks")} className={sideListClass} id={checksListId}>
+							{shownChecks.map((check, index) => {
+								const tone = checkTone[check.status];
+								return (
+									<li className={sideRowClass} key={checkKey(check, index)}>
+										<CheckStateGlyph size="sm" state={tone.key} />
+										{check.url ? <AppLink className={sideLinkClass} href={check.url} noHoverPreview rel="noopener noreferrer" target="_blank">{check.name}</AppLink> : <span className="min-w-0 truncate">{check.name}</span>}
+										<span className="sr-only">{t(`pr.checks.status.${tone.key}`)}</span>
+									</li>
+								);
+							})}
+						</ul>
 						{hiddenChecks > 0 ? (
-							<li className={cn(sideRowClass, "pl-6 text-muted-foreground")}>
-								{checksUrl ? <AppLink className={sideLinkClass} href={checksUrl} noHoverPreview rel="noopener noreferrer" target="_blank">{t("pr.checks.more", { count: hiddenChecks })}</AppLink> : t("pr.checks.more", { count: hiddenChecks })}
-							</li>
+							<button
+								aria-controls={checksListId}
+								aria-expanded={allChecksShown}
+								className={cn(sideRowClass, "w-fit rounded-sm pl-6 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60")}
+								onClick={() => setAllChecksShown((shown) => !shown)}
+								type="button"
+							>
+								{allChecksShown ? t("pr.checks.showFewer") : t("pr.checks.more", { count: hiddenChecks })}
+							</button>
 						) : null}
-					</ul>
+						{listed.complete ? null : <span className="min-h-6 pl-6 text-control leading-6 text-passive" data-testid="pr-tab-checks-failing-only">{t("pr.checks.failingOnly")}</span>}
+					</div>
+				) : session.cloud ? (
+					// A cloud PR's summary names only failing checks; none failing says nothing about the rest.
+					<SideEmpty>{t("pr.tab.checksUnavailable")}</SideEmpty>
 				) : loaded ? <SideEmpty>{t("pr.tab.noChecks")}</SideEmpty> : detailsFailed ? <SideEmpty>{t("pr.description.unavailable")}</SideEmpty> : <SideLoading />}
 			</SideGroup>
 			{merge ? (
