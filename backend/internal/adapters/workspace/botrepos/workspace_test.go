@@ -752,3 +752,42 @@ func TestWriteReposFileRefusesAFolderOutsideTheRoot(t *testing.T) {
 		t.Fatal("WriteReposFile wrote outside the bots folder")
 	}
 }
+
+// Only regular files count as Orchestrator's bookkeeping: a folder the agent
+// made under a bookkeeping name is its work, so Destroy keeps the folder.
+func TestDestroyKeepsAnAgentFolderWithABookkeepingName(t *testing.T) {
+	ctx := context.Background()
+	w := New(filepath.Join(t.TempDir(), "bots"))
+	folder, _ := w.SessionDir("bot-1", "home")
+	if err := w.WriteReposFile(folder, []byte("# Repos\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{reposFileTemp + "notes", ReposFile + "-dir-check", SetupMarkerPrefix + "web"} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(folder, name)
+			if name == ReposFile+"-dir-check" {
+				// REPOS.md itself replaced by a folder.
+				if err := os.Remove(filepath.Join(folder, ReposFile)); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				dir = filepath.Join(folder, ReposFile)
+			}
+			if err := os.MkdirAll(dir, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			notes := filepath.Join(dir, "notes.md")
+			if err := os.WriteFile(notes, []byte("mine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Destroy(ctx, folder, false); !errors.Is(err, ErrDirty) {
+				t.Fatalf("Destroy with a %s folder: err = %v, want ErrDirty", name, err)
+			}
+			if _, err := os.Stat(notes); err != nil {
+				t.Fatalf("agent's notes removed: %v", err)
+			}
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

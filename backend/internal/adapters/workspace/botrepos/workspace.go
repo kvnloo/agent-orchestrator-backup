@@ -324,7 +324,7 @@ func (w *Workspace) ownedWorktrees(ctx context.Context, folder string, entries [
 		name := entry.Name()
 		dir := filepath.Join(folder, name)
 		switch {
-		case isBookkeeping(name):
+		case isBookkeeping(entry):
 		case owned.Repos[name]:
 			if !entry.IsDir() || !isWorktreeDir(dir) {
 				return nil, fmt.Errorf("%s is no longer the worktree Orchestrator placed: %w", dir, ErrDirty)

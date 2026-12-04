@@ -36,8 +36,15 @@ func isReposFile(name string) bool {
 }
 
 // isBookkeeping reports a top-level entry that is Orchestrator's own record
-// of the folder rather than something prepared for the agent.
-func isBookkeeping(name string) bool {
+// of the folder rather than something prepared for the agent. Only a regular
+// file qualifies: Orchestrator writes nothing else under these names, so a
+// folder or symlink that takes one is the agent's and is never removed as
+// bookkeeping.
+func isBookkeeping(entry os.DirEntry) bool {
+	if !entry.Type().IsRegular() {
+		return false
+	}
+	name := entry.Name()
 	return name == ownedFile || strings.HasPrefix(name, SetupMarkerPrefix) || isReposFile(name)
 }
 
@@ -194,7 +201,7 @@ func preparedPaths(folder string) (map[string]bool, error) {
 	paths := map[string]bool{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if isBookkeeping(name) {
+		if isBookkeeping(entry) {
 			continue
 		}
 		top := filepath.Join(folder, name)
