@@ -265,6 +265,9 @@ func (m *Manager) spawnBot(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 // placeBotFolder makes a new session's folder with a worktree per repo, and a
 // home session's REPOS.md.
 func (m *Manager) placeBotFolder(ctx context.Context, src SessionSource) error {
+	if err := src.checkReposFileName(); err != nil {
+		return err
+	}
 	if _, err := m.botWorkspace().Ensure(ctx, src.Folder, src.WorkRepos()); err != nil {
 		return err
 	}
@@ -277,7 +280,27 @@ func (m *Manager) writeBotReposFile(src SessionSource) error {
 	if src.Kind != domain.KindBot {
 		return nil
 	}
+	if err := src.checkReposFileName(); err != nil {
+		return err
+	}
 	return m.botWorkspace().WriteReposFile(src.Folder, []byte(src.reposFileText()))
+}
+
+// checkReposFileName refuses a home session with a repo named REPOS.md (in
+// any case, for case-insensitive disks): its copy would take the place of the
+// file. Names are refused when a repo is added, so only a repo added before
+// that rule has one. Removing it from the bot frees the name: the next sync
+// drops its copy before REPOS.md is written.
+func (s SessionSource) checkReposFileName() error {
+	if s.Kind != domain.KindBot {
+		return nil
+	}
+	for _, repo := range s.Repos {
+		if strings.EqualFold(repo.Name, domain.BotReposFileName) {
+			return fmt.Errorf("%w: repo %q has a name the bot's home folder reserves for its repo list; remove it from the bot and add it again under another name", domain.ErrInvalidBotRepo, repo.Name)
+		}
+	}
+	return nil
 }
 
 // botAgentConfig resolves a bot session's agent config: the bot's choice for

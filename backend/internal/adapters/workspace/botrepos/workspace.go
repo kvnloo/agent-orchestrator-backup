@@ -324,7 +324,7 @@ func (w *Workspace) ownedWorktrees(ctx context.Context, folder string, entries [
 		name := entry.Name()
 		dir := filepath.Join(folder, name)
 		switch {
-		case isBookkeeping(entry):
+		case owned.isBookkeeping(entry):
 		case owned.Repos[name]:
 			if !entry.IsDir() || !isWorktreeDir(dir) {
 				return nil, fmt.Errorf("%s is no longer the worktree Orchestrator placed: %w", dir, ErrDirty)
@@ -356,8 +356,8 @@ func (w *Workspace) ownedWorktrees(ctx context.Context, folder string, entries [
 	return worktrees, nil
 }
 
-// WriteReposFile writes content as folder's REPOS.md, replacing what is there
-// in one step: it is written to a temporary file beside it, then renamed over
+// WriteReposFile writes content as folder's REPOS.md, records in the folder's
+// record that Orchestrator owns it, and replaces what is there in one step: it is written to a temporary file beside it, then renamed over
 // it, so a reader never sees half a list. The folder is created if missing.
 func (w *Workspace) WriteReposFile(folder string, content []byte) error {
 	if err := w.inside(folder); err != nil {
@@ -365,6 +365,11 @@ func (w *Workspace) WriteReposFile(folder string, content []byte) error {
 	}
 	if err := os.MkdirAll(folder, 0o750); err != nil {
 		return fmt.Errorf("create session folder: %w", err)
+	}
+	// Claimed before the file appears, so a REPOS.md Orchestrator wrote is
+	// never left looking like the agent's.
+	if err := updateOwned(folder, func(o *owned) { o.ReposFile = true }); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(folder, reposFileTemp+"*")
 	if err != nil {

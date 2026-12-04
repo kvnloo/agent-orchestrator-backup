@@ -402,19 +402,22 @@ func (m *Manager) placeBotSession(ctx context.Context, rec domain.SessionRecord,
 		return SessionSource{}, err
 	}
 	if src.Kind == domain.KindBot {
-		// REPOS.md first, so it is current even when a copy below fails.
+		// Stale copies go first, so a removed repo's copy no longer sits
+		// where REPOS.md is written. A stale copy that cannot be removed
+		// cleanly is kept; Ensure then reports one that is in the way of a
+		// current repo.
+		reconcileErr := m.botWorkspace().Reconcile(ctx, src.Folder, src.WorkRepos())
+		// REPOS.md next, so it is current even when a stale copy was kept.
 		if err := m.writeBotReposFile(src); err != nil {
-			return SessionSource{}, err
+			return SessionSource{}, errors.Join(err, reconcileErr)
 		}
-		// A stale copy that cannot be removed cleanly is kept; Ensure then
-		// reports one that is in the way of a current repo.
-		if err := m.botWorkspace().Reconcile(ctx, src.Folder, src.WorkRepos()); err != nil {
+		if reconcileErr != nil {
 			if strictRefresh {
 				// A copy of a removed repo still in the folder (it has local
 				// changes, say) would let the bot read it as one of its repos.
-				return SessionSource{}, fmt.Errorf("remove stale repo copies: %w", err)
+				return SessionSource{}, fmt.Errorf("remove stale repo copies: %w", reconcileErr)
 			}
-			m.logger.Warn("bot home: stale repo copies kept", "sessionID", rec.ID, "error", err)
+			m.logger.Warn("bot home: stale repo copies kept", "sessionID", rec.ID, "error", reconcileErr)
 		}
 	}
 	if src.Kind != domain.KindBot {
@@ -745,6 +748,14 @@ func (m *Manager) rewriteStoppedBotReposFile(ctx context.Context, rec domain.Ses
 	}
 	if !samePathString(src.Folder, rec.Metadata.WorkspacePath) {
 		return fmt.Errorf("sync bot home %s: session folder %s is not where its bot keeps it", rec.ID, rec.Metadata.WorkspacePath)
+	}
+	if err := m.botWorkspace().CheckFolder(src.Folder); err != nil {
+		return fmt.Errorf("sync bot home %s: %w", rec.ID, err)
+	}
+	// A removed repo's copy is dropped first, as when the home is placed, so
+	// it never sits where REPOS.md is written. One that cannot go is kept.
+	if err := m.botWorkspace().Reconcile(ctx, src.Folder, src.WorkRepos()); err != nil {
+		m.logger.Warn("bot home: stale repo copies kept", "sessionID", rec.ID, "error", err)
 	}
 	if err := m.writeBotReposFile(src); err != nil {
 		return fmt.Errorf("sync bot home %s: %w", rec.ID, err)

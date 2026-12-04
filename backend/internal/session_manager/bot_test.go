@@ -1618,3 +1618,47 @@ func TestBotHomeTalksConciselyAndWorkersAreUnchanged(t *testing.T) {
 		t.Error("the worker prompt's How You Talk changed")
 	}
 }
+
+// A bot made before REPOS.md was reserved may hold a repo of that name, whose
+// copy sits where the file goes. Sync refuses it with an error that names the
+// repo; once the user removes it, the next sync drops the copy and writes
+// REPOS.md, for a running home and a stopped one alike.
+func TestBotHomeWithARepoNamedLikeTheReposFile(t *testing.T) {
+	for _, stopped := range []bool{false, true} {
+		f := newBotFixture(t)
+		ctx := context.Background()
+		home := f.spawnHome(t)
+		folder := f.folder(home.ID)
+		repos := f.st.repos["bot-1"]
+		legacy := domain.BotRepo{ID: "repo-legacy", BotID: "bot-1", Name: "repos.md", Path: f.web, DefaultBranch: "main"}
+		if err := os.Remove(filepath.Join(folder, domain.BotReposFileName)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.m.botWorkspace().Ensure(ctx, folder, []botrepos.Repo{{Name: legacy.Name, Path: legacy.Path, Ref: "main"}}); err != nil {
+			t.Fatalf("place the old copy: %v", err)
+		}
+		f.st.repos["bot-1"] = append(append([]domain.BotRepo{}, repos...), legacy)
+		if stopped {
+			if _, err := f.m.Kill(ctx, home.ID); err != nil {
+				t.Fatalf("kill home: %v", err)
+			}
+		}
+
+		err := f.m.SyncBotHome(ctx, home.ID)
+		if !errors.Is(err, domain.ErrInvalidBotRepo) || !strings.Contains(err.Error(), `"repos.md"`) || !strings.Contains(err.Error(), "remove it from the bot") {
+			t.Fatalf("stopped=%v: sync with a repo named repos.md: err = %v", stopped, err)
+		}
+
+		f.st.repos["bot-1"] = repos
+		if err := f.m.SyncBotHome(ctx, home.ID); err != nil {
+			t.Fatalf("stopped=%v: sync after removing it: %v", stopped, err)
+		}
+		info, err := os.Lstat(filepath.Join(folder, domain.BotReposFileName))
+		if err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("stopped=%v: REPOS.md after the old copy went: %v %v", stopped, info, err)
+		}
+		if got := readReposFile(t, folder); !strings.Contains(got, "- `web`") || !strings.Contains(got, "- `api`") {
+			t.Fatalf("stopped=%v: REPOS.md = %q", stopped, got)
+		}
+	}
+}

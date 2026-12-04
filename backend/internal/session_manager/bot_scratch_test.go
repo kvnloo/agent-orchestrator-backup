@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,8 +217,14 @@ func TestBotWithoutReposWorksAndTakesARepoLater(t *testing.T) {
 
 	home := f.spawnHome(t)
 	homeFolder := f.folder(home.ID)
-	if entries, err := os.ReadDir(homeFolder); err != nil || len(entries) != 1 || entries[0].Name() != domain.BotReposFileName {
-		t.Fatalf("repo-less home folder = %v, err %v; want only REPOS.md", entries, err)
+	entries, err := os.ReadDir(homeFolder)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	// REPOS.md and the folder's record that Orchestrator wrote it; no copies.
+	if err != nil || !slices.Equal(names, []string{".ao-owned.json", domain.BotReposFileName}) {
+		t.Fatalf("repo-less home folder = %v, err %v; want only REPOS.md and its record", names, err)
 	}
 	if got := readReposFile(t, homeFolder); !strings.Contains(got, "None yet") {
 		t.Fatalf("repo-less REPOS.md = %q", got)

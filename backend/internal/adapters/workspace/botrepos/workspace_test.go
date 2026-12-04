@@ -791,3 +791,30 @@ func TestDestroyKeepsAnAgentFolderWithABookkeepingName(t *testing.T) {
 		})
 	}
 }
+
+// REPOS.md is Orchestrator's only where it wrote it (a home folder). A
+// worker's own REPOS.md, or a file named like its temporary file, is the
+// agent's work: Destroy keeps the folder.
+func TestDestroyKeepsAReposFileOrchestratorDidNotWrite(t *testing.T) {
+	ctx := context.Background()
+	web := newRepo(t, "web")
+	w := New(filepath.Join(t.TempDir(), "bots"))
+	for _, name := range []string{ReposFile, reposFileTemp + "draft"} {
+		t.Run(name, func(t *testing.T) {
+			folder, _ := w.SessionDir("bot-1", "worker-"+strings.TrimPrefix(name, "."))
+			if _, err := w.Ensure(ctx, folder, []Repo{{Name: "web", Path: web, Ref: "main", Branch: "w-" + strings.TrimPrefix(name, ".")}}); err != nil {
+				t.Fatalf("Ensure: %v", err)
+			}
+			path := filepath.Join(folder, name)
+			if err := os.WriteFile(path, []byte("my notes\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Destroy(ctx, folder, false); !errors.Is(err, ErrDirty) {
+				t.Fatalf("Destroy with a worker's %s: err = %v, want ErrDirty", name, err)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != "my notes\n" {
+				t.Fatalf("worker's %s = %q, %v; want it kept", name, got, err)
+			}
+		})
+	}
+}
