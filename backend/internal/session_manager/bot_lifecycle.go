@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/adapters/workspace/botrepos"
@@ -708,6 +709,11 @@ func (m *Manager) SyncBotHome(ctx context.Context, id domain.SessionID) error {
 	if !ok || rec.Kind != domain.KindBot || !m.isBotSession(rec) {
 		return nil
 	}
+	// Two quick messages, or a message and an invocation, must not refresh
+	// the same copies (or write the same REPOS.md) at once.
+	lock, _ := m.botHomeSyncs.LoadOrStore(id, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	if rec.IsTerminated {
 		return m.rewriteStoppedBotReposFile(ctx, rec)
 	}
