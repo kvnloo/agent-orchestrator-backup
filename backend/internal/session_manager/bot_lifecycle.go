@@ -351,7 +351,7 @@ func (m *Manager) restoreBot(ctx context.Context, rec domain.SessionRecord) (Res
 	if rec.Metadata.WorkspacePath == "" || strings.TrimSpace(rec.Metadata.ProviderConversationID) == "" {
 		return RestoreResult{}, fmt.Errorf("restore %s: %w", id, ErrIncompleteHandle)
 	}
-	src, err := m.placeBotSession(ctx, rec, false)
+	src, err := m.placeBotSessionLocked(ctx, rec)
 	if err != nil {
 		return RestoreResult{}, fmt.Errorf("restore %s: workspace: %w", id, err)
 	}
@@ -369,7 +369,7 @@ func (m *Manager) resumeBotRecord(ctx context.Context, operation string, rec dom
 	} else if strings.TrimSpace(rec.Metadata.ProviderConversationID) == "" {
 		return RestoreResult{}, fmt.Errorf("%s %s: %w", operation, rec.ID, ErrIncompleteHandle)
 	}
-	src, err := m.placeBotSession(ctx, rec, false)
+	src, err := m.placeBotSessionLocked(ctx, rec)
 	if err != nil {
 		return RestoreResult{}, relaunchFailed("workspace", fmt.Errorf("%s %s: workspace: %w", operation, rec.ID, err))
 	}
@@ -461,6 +461,17 @@ func (m *Manager) placeBotSession(ctx context.Context, rec domain.SessionRecord,
 		}
 	}
 	return src, nil
+}
+
+// placeBotSessionLocked is placeBotSession for a start (restore, resume): a
+// home session is placed under its per-home lock, like SyncBotHome, so its
+// copies, REPOS.md and the folder's record are written by one caller at a
+// time.
+func (m *Manager) placeBotSessionLocked(ctx context.Context, rec domain.SessionRecord) (SessionSource, error) {
+	if rec.Kind == domain.KindBot {
+		defer m.lockBotHome(rec.ID)()
+	}
+	return m.placeBotSession(ctx, rec, false)
 }
 
 // botSetupMarker is the file that says a worker worktree still needs its

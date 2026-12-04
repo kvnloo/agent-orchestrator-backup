@@ -356,10 +356,16 @@ func (w *Workspace) ownedWorktrees(ctx context.Context, folder string, entries [
 	return worktrees, nil
 }
 
-// WriteReposFile writes content as folder's REPOS.md, records in the folder's
-// record that Orchestrator owns it, and replaces what is there in one step:
-// it is written to a temporary file beside it, then renamed over it, so a
-// reader never sees half a list. The folder is created if missing.
+// WriteReposFile writes content as folder's REPOS.md, replacing what is there
+// in one step: it is written to a temporary file beside it, then renamed over
+// it, so a reader never sees half a list. The folder is created if missing.
+//
+// Once the new file is in place, the folder's record notes that Orchestrator
+// wrote it, which is what makes Destroy treat it as Orchestrator's. The note
+// is only ever set, after a write that succeeded, and never cleared: a write
+// that fails or is cut short leaves it as it was, and concurrent writes can
+// only add it. A stop between the rename and the note errs on the safe side:
+// Destroy keeps the folder until the next write records it.
 func (w *Workspace) WriteReposFile(folder string, content []byte) error {
 	if err := w.inside(folder); err != nil {
 		return err
@@ -367,41 +373,29 @@ func (w *Workspace) WriteReposFile(folder string, content []byte) error {
 	if err := os.MkdirAll(folder, 0o750); err != nil {
 		return fmt.Errorf("create session folder: %w", err)
 	}
-	ledger, err := readOwned(folder)
-	if err != nil {
-		return err
-	}
-	// Claimed before the file appears, so a REPOS.md Orchestrator wrote is
-	// never left looking like the agent's. If the write fails, the claim is
-	// given back: the REPOS.md still there is not one Orchestrator wrote.
-	if !ledger.ReposFile {
-		if err := updateOwned(folder, func(o *owned) { o.ReposFile = true }); err != nil {
-			return err
-		}
-	}
-	fail := func(err error) error {
-		err = fmt.Errorf("write %s: %w", ReposFile, err)
-		if ledger.ReposFile {
-			return err
-		}
-		return errors.Join(err, updateOwned(folder, func(o *owned) { o.ReposFile = false }))
-	}
 	tmp, err := os.CreateTemp(folder, reposFileTemp+"*")
 	if err != nil {
-		return fail(err)
+		return fmt.Errorf("write %s: %w", ReposFile, err)
 	}
 	tmpPath := tmp.Name()
 	_, writeErr := tmp.Write(content)
 	closeErr := tmp.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		_ = os.Remove(tmpPath)
-		return fail(err)
+		return fmt.Errorf("write %s: %w", ReposFile, err)
 	}
 	if err := os.Rename(tmpPath, filepath.Join(folder, ReposFile)); err != nil {
 		_ = os.Remove(tmpPath)
-		return fail(err)
+		return fmt.Errorf("write %s: %w", ReposFile, err)
 	}
-	return nil
+	ledger, err := readOwned(folder)
+	if err != nil {
+		return err
+	}
+	if ledger.ReposFile {
+		return nil
+	}
+	return updateOwned(folder, func(o *owned) { o.ReposFile = true })
 }
 
 // Kept is a session folder DestroyBot left in place, and why.

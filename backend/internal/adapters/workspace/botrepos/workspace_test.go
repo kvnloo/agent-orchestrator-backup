@@ -819,7 +819,7 @@ func TestDestroyKeepsAReposFileOrchestratorDidNotWrite(t *testing.T) {
 	}
 }
 
-// A write that fails gives back its claim: a REPOS.md already there that
+// A write that fails claims nothing: a REPOS.md already there that
 // Orchestrator did not write stays the agent's, and Destroy keeps it.
 func TestWriteReposFileFailureKeepsTheAgentsFile(t *testing.T) {
 	ctx := context.Background()
@@ -852,12 +852,39 @@ func TestWriteReposFileFailureKeepsTheAgentsFile(t *testing.T) {
 		t.Skip("folder permissions do not stop writes here (running as root?)")
 	}
 	if o, err := readOwned(folder); err != nil || o.ReposFile {
-		t.Fatalf("after a failed write: reposFile=%v err=%v; want the claim given back", o.ReposFile, err)
+		t.Fatalf("after a failed write: reposFile=%v err=%v; want no claim", o.ReposFile, err)
 	}
 	if err := w.Destroy(ctx, folder, false); !errors.Is(err, ErrDirty) {
 		t.Fatalf("Destroy after a failed write: err = %v, want ErrDirty", err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "agent notes\n" {
 		t.Fatalf("agent's REPOS.md = %q", got)
+	}
+}
+
+// The claim is made only after a write succeeds and is never cleared by a
+// later write that fails, so a failed write cannot undo a claim another
+// write made.
+func TestWriteReposFileFailureKeepsAnEarlierClaim(t *testing.T) {
+	w := New(filepath.Join(t.TempDir(), "bots"))
+	folder, _ := w.SessionDir("bot-1", "home")
+	if err := w.WriteReposFile(folder, []byte("# Repos\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	err := w.WriteReposFile(folder, []byte("# Repos\n- web\n"))
+	if chmodErr := os.Chmod(folder, 0o750); chmodErr != nil {
+		t.Fatal(chmodErr)
+	}
+	if err == nil {
+		t.Skip("folder permissions do not stop writes here (running as root?)")
+	}
+	if o, err := readOwned(folder); err != nil || !o.ReposFile {
+		t.Fatalf("after a failed write: reposFile=%v err=%v; want the earlier claim kept", o.ReposFile, err)
+	}
+	if err := w.Destroy(context.Background(), folder, false); err != nil {
+		t.Fatalf("Destroy of the home folder: %v", err)
 	}
 }
