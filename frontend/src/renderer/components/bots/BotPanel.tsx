@@ -33,6 +33,8 @@ function Section({ id, title, action, hideTitle, children }: { id?: string; titl
 
 /** The rounded box each section's content sits in. */
 const CARD = "overflow-hidden rounded-xl border border-border bg-card";
+/** A card's "+ Add …" row (Add repo, Add an objective): muted until hovered or focused. */
+const ADD_ROW = "flex w-full items-center justify-start rounded-none px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60";
 
 function ErrorText({ error }: { error?: string }) {
 	return error ? <p role="alert" className="text-sm text-error">{error}</p> : null;
@@ -79,7 +81,13 @@ function ObjectiveSection({ bot }: { bot: Bot }) {
 			) : objective ? (
 				<p className="whitespace-pre-wrap text-sm text-foreground">{objective}</p>
 			) : (
-				<Button variant="link" size="sm" className="self-start px-0" onClick={start}>{t("bots.addObjective")}</Button>
+				// The same "+ Add" row in a card as Add repo above it.
+				<div className={CARD}>
+					<Button type="button" variant="ghost" size="none" className={cn(ADD_ROW, "min-h-10 gap-2.5")} onClick={start}>
+						<Plus aria-hidden="true" className="size-icon-md shrink-0" />
+						{t("bots.addObjective")}
+					</Button>
+				</div>
 			)}
 		</Section>
 	);
@@ -158,7 +166,7 @@ export function BotReposSection({ bot, hideTitle, grouped }: { bot: Bot; hideTit
 						existingPaths={bot.repos.map((repo) => repo.path)}
 						onAdd={adding.add}
 						trigger={
-							<Button type="button" variant="ghost" size="none" className={cn("flex w-full items-center justify-start rounded-none px-3 text-sm text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60", grouped ? "min-h-11.5 gap-3" : "min-h-10 gap-2.5")}>
+							<Button type="button" variant="ghost" size="none" className={cn(ADD_ROW, grouped ? "min-h-11.5 gap-3" : "min-h-10 gap-2.5")}>
 								<Plus aria-hidden="true" className="size-icon-md shrink-0" />
 								{t("bots.repos.add")}
 							</Button>

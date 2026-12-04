@@ -1,4 +1,4 @@
-import { render as renderRaw, screen } from "@testing-library/react";
+import { render as renderRaw, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -81,12 +81,14 @@ describe("BotPanel", () => {
 		expect(replace).toHaveBeenLastCalledWith({ botId: "b1", repos: [] });
 	});
 
-	it("shows the bot's objective, and offers to add one when there is none", () => {
+	it("shows the bot's objective, and offers to add one when there is none", async () => {
 		const { unmount } = render(<BotPanel bot={{ ...bot, objective: "Keep checkout fast" }} />);
 		expect(screen.getByRole("region", { name: "Objective" })).toHaveTextContent("Keep checkout fast");
 		unmount();
 		render(<BotPanel bot={bot} />);
-		expect(screen.getByRole("button", { name: "Add an objective" })).toBeInTheDocument();
+		const objective = screen.getByRole("region", { name: "Objective" });
+		await userEvent.click(within(objective).getByRole("button", { name: "Add an objective" }));
+		expect(within(objective).getByRole("textbox", { name: "Objective" })).toHaveFocus();
 	});
 
 	// The Agent card is off for now.
