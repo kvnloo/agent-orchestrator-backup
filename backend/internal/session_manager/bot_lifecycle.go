@@ -380,7 +380,8 @@ func (m *Manager) resumeBotRecord(ctx context.Context, operation string, rec dom
 }
 
 // placeBotSession rebuilds a bot session's source and makes sure its folder
-// and worktrees are there. A home session first drops copies of repos the bot
+// and worktrees are there. A home session's REPOS.md is written again from
+// the bot's repos. A home session first drops copies of repos the bot
 // no longer has under that name, then its copies move to their repo's default
 // branch. A worker worktree made again here gets its repo's setup, as at
 // spawn. A copy that cannot be moved (it holds changes, say) only warns when
@@ -400,6 +401,10 @@ func (m *Manager) placeBotSession(ctx context.Context, rec domain.SessionRecord,
 		return SessionSource{}, err
 	}
 	if src.Kind == domain.KindBot {
+		// REPOS.md first, so it is current even when a copy below fails.
+		if err := m.writeBotReposFile(src); err != nil {
+			return SessionSource{}, err
+		}
 		// A stale copy that cannot be removed cleanly is kept; Ensure then
 		// reports one that is in the way of a current repo.
 		if err := m.botWorkspace().Reconcile(ctx, src.Folder, src.WorkRepos()); err != nil {
@@ -491,10 +496,7 @@ func (m *Manager) resumeBot(ctx context.Context, operation string, rec domain.Se
 	}
 	defer releaseCodexAdmission()
 
-	systemPrompt, err := m.botSystemPrompt(ctx, src, rec.ID, rec.RequestedOutput, true)
-	if err != nil {
-		return RestoreResult{}, relaunchFailed("system prompt", fmt.Errorf("%s %s: system prompt: %w", operation, rec.ID, err))
-	}
+	systemPrompt := m.botSystemPrompt(ctx, src, rec.ID, rec.RequestedOutput, true)
 	env, err := m.botLaunchEnv(rec, src)
 	if err != nil {
 		return RestoreResult{}, relaunchFailed("launch environment", fmt.Errorf("%s %s: %w", operation, rec.ID, err))
@@ -692,21 +694,48 @@ func (m *Manager) botSessionRuntimeEnv(ctx context.Context, rec domain.SessionRe
 	return m.botLaunchEnv(rec, src)
 }
 
-// SyncBotHome makes a running home session's folder match its bot's repos: a
-// read-only copy of each repo at its default branch, and none of a repo the
-// bot no longer has. A copy that cannot be moved to its default branch is an
-// error, so a caller does not go on with stale copies. A home session that is
-// not running is left alone; it is placed the same way when it next starts.
+// SyncBotHome makes a running home session's folder match its bot's repos:
+// REPOS.md listing them, a read-only copy of each repo at its default branch,
+// and none of a repo the bot no longer has. A copy that cannot be moved to its
+// default branch is an error, so a caller does not go on with stale copies. A
+// home session that is not running only gets its REPOS.md rewritten, if its
+// folder is still there; the rest is placed when it next starts.
 func (m *Manager) SyncBotHome(ctx context.Context, id domain.SessionID) error {
 	rec, ok, err := m.store.GetSession(ctx, id)
 	if err != nil {
 		return err
 	}
-	if !ok || rec.IsTerminated || rec.Kind != domain.KindBot || !m.isBotSession(rec) {
+	if !ok || rec.Kind != domain.KindBot || !m.isBotSession(rec) {
 		return nil
+	}
+	if rec.IsTerminated {
+		return m.rewriteStoppedBotReposFile(ctx, rec)
 	}
 	if _, err := m.placeBotSession(ctx, rec, true); err != nil {
 		return fmt.Errorf("sync bot home %s: %w", id, err)
+	}
+	return nil
+}
+
+// rewriteStoppedBotReposFile rewrites a stopped home session's REPOS.md when
+// its folder is still there, so the file is never stale on disk. A missing
+// folder is left missing: the next start makes it.
+func (m *Manager) rewriteStoppedBotReposFile(ctx context.Context, rec domain.SessionRecord) error {
+	if rec.Metadata.WorkspacePath == "" {
+		return nil
+	}
+	if _, err := os.Stat(rec.Metadata.WorkspacePath); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	src, err := m.sessionSource(ctx, rec)
+	if err != nil {
+		return fmt.Errorf("sync bot home %s: %w", rec.ID, err)
+	}
+	if !samePathString(src.Folder, rec.Metadata.WorkspacePath) {
+		return fmt.Errorf("sync bot home %s: session folder %s is not where its bot keeps it", rec.ID, rec.Metadata.WorkspacePath)
+	}
+	if err := m.writeBotReposFile(src); err != nil {
+		return fmt.Errorf("sync bot home %s: %w", rec.ID, err)
 	}
 	return nil
 }

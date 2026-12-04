@@ -20,6 +20,27 @@ const ownedFile = ".ao-owned.json"
 // is still owed. Destroy treats these files as Orchestrator's.
 const SetupMarkerPrefix = ".setup-pending-"
 
+// ReposFile is the list of a bot's repos Orchestrator writes into its home
+// session's folder. It is always Orchestrator's: Destroy removes it, and an
+// edit the agent made to it is replaced on the next write. reposFileTemp
+// starts the name of the temporary file it is written through.
+const (
+	ReposFile     = "REPOS.md"
+	reposFileTemp = ".REPOS.md.tmp-"
+)
+
+// isReposFile reports the repos file, or a temporary file left by a write of
+// it that did not finish.
+func isReposFile(name string) bool {
+	return name == ReposFile || strings.HasPrefix(name, reposFileTemp)
+}
+
+// isBookkeeping reports a top-level entry that is Orchestrator's own record
+// of the folder rather than something prepared for the agent.
+func isBookkeeping(name string) bool {
+	return name == ownedFile || strings.HasPrefix(name, SetupMarkerPrefix) || isReposFile(name)
+}
+
 // attachmentsDir is where Orchestrator stages a session's attachments. They
 // are Orchestrator's even though Track does not record them: they arrive at
 // any time (with the spawn, and with each chat message), and the session
@@ -163,7 +184,7 @@ func (w *Workspace) Track(folder string, prepare func() error) error {
 
 // preparedPaths lists every path in folder that preparing an agent could have
 // made, relative and with forward slashes. Repos (any top-level folder with a
-// .git) and Orchestrator's own bookkeeping are skipped. Symlinks are listed,
+// .git) and Orchestrator's own bookkeeping (including REPOS.md) are skipped. Symlinks are listed,
 // not followed.
 func preparedPaths(folder string) (map[string]bool, error) {
 	entries, err := os.ReadDir(folder)
@@ -173,7 +194,7 @@ func preparedPaths(folder string) (map[string]bool, error) {
 	paths := map[string]bool{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if name == ownedFile || strings.HasPrefix(name, SetupMarkerPrefix) {
+		if isBookkeeping(name) {
 			continue
 		}
 		top := filepath.Join(folder, name)
