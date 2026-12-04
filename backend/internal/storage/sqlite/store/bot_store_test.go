@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -563,5 +564,50 @@ func TestBotSettingsIgnoreRetiredRules(t *testing.T) {
 	}
 	if strings.Contains(settings, "rules") {
 		t.Fatalf("settings after a save = %s, want no rules", settings)
+	}
+}
+
+// A worker's repos are recorded at spawn and read back on restore. A repo
+// removed from the bot drops out, and another bot's repo is refused.
+func TestSessionBotReposRecordedAndDroppedWithTheirRepo(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	if err := s.InsertBot(ctx, sampleBot("b-1", "Bot 1"), []domain.BotRepo{
+		sampleBotRepo("r-web", "web", "/src/web"), sampleBotRepo("r-api", "api", "/src/api"), sampleBotRepo("r-docs", "docs", "/src/docs"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertBot(ctx, sampleBot("b-2", "Bot 2"), []domain.BotRepo{sampleBotRepo("r-other", "other", "/src/other")}); err != nil {
+		t.Fatal(err)
+	}
+	worker, err := s.CreateSession(ctx, botSession("b-1", domain.KindWorker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSessionBotRepos(ctx, worker.ID, []domain.BotRepoID{"r-web", "r-api"}); err != nil {
+		t.Fatalf("record repos: %v", err)
+	}
+	if got, err := s.ListSessionBotRepoIDs(ctx, worker.ID); err != nil || !slices.Equal(got, []domain.BotRepoID{"r-api", "r-web"}) {
+		t.Fatalf("repos = %v, %v", got, err)
+	}
+	if err := s.SetSessionBotRepos(ctx, worker.ID, []domain.BotRepoID{"r-other"}); !errors.Is(err, domain.ErrBotRepoNotOwned) {
+		t.Fatalf("another bot's repo err = %v, want ErrBotRepoNotOwned", err)
+	}
+
+	repos, err := s.ListBotRepos(ctx, "b-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []domain.BotRepo
+	for _, repo := range repos {
+		if repo.ID != "r-api" {
+			kept = append(kept, repo)
+		}
+	}
+	if _, err := s.ReplaceBotRepos(ctx, "b-1", kept); err != nil {
+		t.Fatalf("remove api: %v", err)
+	}
+	if got, err := s.ListSessionBotRepoIDs(ctx, worker.ID); err != nil || !slices.Equal(got, []domain.BotRepoID{"r-web"}) {
+		t.Fatalf("repos after removing api = %v, %v", got, err)
 	}
 }

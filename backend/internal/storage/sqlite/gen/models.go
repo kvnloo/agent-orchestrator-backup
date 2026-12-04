@@ -937,6 +937,11 @@ type SessionArtifactVersion struct {
 	RestoredFrom int64
 }
 
+type SessionBotRepo struct {
+	SessionID domain.SessionID
+	BotRepoID domain.BotRepoID
+}
+
 type SessionCleanupFact struct {
 	SessionID            domain.SessionID
 	SessionGeneration    int64

@@ -9,8 +9,8 @@ import (
 // puts the column back, empty, with the trigger that watches it.
 func TestDropBotObjectiveUpAndDown(t *testing.T) {
 	const (
-		before = 20261203143023430
-		drop   = 20261204074425667
+		before = 20261204100000000
+		drop   = 20261204100002889
 	)
 	db := openMigratedDatabaseCopy(t, before)
 	mustExec(t, db, `INSERT INTO bots (id, name, color, objective, created_at, updated_at) VALUES ('bot-1', 'Ops', 'blue', 'Ship it', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
