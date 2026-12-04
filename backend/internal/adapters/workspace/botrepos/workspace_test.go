@@ -818,3 +818,46 @@ func TestDestroyKeepsAReposFileOrchestratorDidNotWrite(t *testing.T) {
 		})
 	}
 }
+
+// A write that fails gives back its claim: a REPOS.md already there that
+// Orchestrator did not write stays the agent's, and Destroy keeps it.
+func TestWriteReposFileFailureKeepsTheAgentsFile(t *testing.T) {
+	ctx := context.Background()
+	w := New(filepath.Join(t.TempDir(), "bots"))
+	folder, _ := w.SessionDir("bot-1", "home")
+	if err := os.MkdirAll(folder, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(folder, ReposFile)
+	if err := os.WriteFile(path, []byte("agent notes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A read-only folder makes the temporary file fail; the record is
+	// written first, so it is made writable only for that.
+	if err := updateOwned(folder, func(*owned) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(folder, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	ownedPath := filepath.Join(folder, ownedFile)
+	if err := os.Chmod(ownedPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := w.WriteReposFile(folder, []byte("# Repos\n"))
+	if chmodErr := os.Chmod(folder, 0o750); chmodErr != nil {
+		t.Fatal(chmodErr)
+	}
+	if err == nil {
+		t.Skip("folder permissions do not stop writes here (running as root?)")
+	}
+	if o, err := readOwned(folder); err != nil || o.ReposFile {
+		t.Fatalf("after a failed write: reposFile=%v err=%v; want the claim given back", o.ReposFile, err)
+	}
+	if err := w.Destroy(ctx, folder, false); !errors.Is(err, ErrDirty) {
+		t.Fatalf("Destroy after a failed write: err = %v, want ErrDirty", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "agent notes\n" {
+		t.Fatalf("agent's REPOS.md = %q", got)
+	}
+}

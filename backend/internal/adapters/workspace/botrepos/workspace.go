@@ -357,8 +357,9 @@ func (w *Workspace) ownedWorktrees(ctx context.Context, folder string, entries [
 }
 
 // WriteReposFile writes content as folder's REPOS.md, records in the folder's
-// record that Orchestrator owns it, and replaces what is there in one step: it is written to a temporary file beside it, then renamed over
-// it, so a reader never sees half a list. The folder is created if missing.
+// record that Orchestrator owns it, and replaces what is there in one step:
+// it is written to a temporary file beside it, then renamed over it, so a
+// reader never sees half a list. The folder is created if missing.
 func (w *Workspace) WriteReposFile(folder string, content []byte) error {
 	if err := w.inside(folder); err != nil {
 		return err
@@ -366,25 +367,39 @@ func (w *Workspace) WriteReposFile(folder string, content []byte) error {
 	if err := os.MkdirAll(folder, 0o750); err != nil {
 		return fmt.Errorf("create session folder: %w", err)
 	}
-	// Claimed before the file appears, so a REPOS.md Orchestrator wrote is
-	// never left looking like the agent's.
-	if err := updateOwned(folder, func(o *owned) { o.ReposFile = true }); err != nil {
+	ledger, err := readOwned(folder)
+	if err != nil {
 		return err
+	}
+	// Claimed before the file appears, so a REPOS.md Orchestrator wrote is
+	// never left looking like the agent's. If the write fails, the claim is
+	// given back: the REPOS.md still there is not one Orchestrator wrote.
+	if !ledger.ReposFile {
+		if err := updateOwned(folder, func(o *owned) { o.ReposFile = true }); err != nil {
+			return err
+		}
+	}
+	fail := func(err error) error {
+		err = fmt.Errorf("write %s: %w", ReposFile, err)
+		if ledger.ReposFile {
+			return err
+		}
+		return errors.Join(err, updateOwned(folder, func(o *owned) { o.ReposFile = false }))
 	}
 	tmp, err := os.CreateTemp(folder, reposFileTemp+"*")
 	if err != nil {
-		return fmt.Errorf("write %s: %w", ReposFile, err)
+		return fail(err)
 	}
 	tmpPath := tmp.Name()
 	_, writeErr := tmp.Write(content)
 	closeErr := tmp.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("write %s: %w", ReposFile, err)
+		return fail(err)
 	}
 	if err := os.Rename(tmpPath, filepath.Join(folder, ReposFile)); err != nil {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("write %s: %w", ReposFile, err)
+		return fail(err)
 	}
 	return nil
 }
