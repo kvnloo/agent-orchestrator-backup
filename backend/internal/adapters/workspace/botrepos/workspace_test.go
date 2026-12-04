@@ -700,3 +700,55 @@ func TestReleaseOwnedRemovesWhatTrackRecorded(t *testing.T) {
 		t.Fatalf("folder still holds %v", entries)
 	}
 }
+
+// REPOS.md is Orchestrator's: each write replaces it whole, an edit the
+// agent made is overwritten, and Destroy removes it (and a temporary file a
+// write left behind) without calling the folder dirty.
+func TestReposFileIsReplacedAndRemovedAsOrchestrators(t *testing.T) {
+	ctx := context.Background()
+	web := newRepo(t, "web")
+	w := New(filepath.Join(t.TempDir(), "bots"))
+	folder, _ := w.SessionDir("bot-1", "home")
+	if err := w.WriteReposFile(folder, []byte("# Repos\n- web\n")); err != nil {
+		t.Fatalf("WriteReposFile into a new folder: %v", err)
+	}
+	if _, err := w.Ensure(ctx, folder, []Repo{{Name: "web", Path: web, Ref: "main"}}); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	path := filepath.Join(folder, ReposFile)
+	if err := os.WriteFile(path, []byte("edited by the agent\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.WriteReposFile(folder, []byte("# Repos\n- web\n- api\n")); err != nil {
+		t.Fatalf("WriteReposFile again: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "# Repos\n- web\n- api\n" {
+		t.Fatalf("REPOS.md = %q after a rewrite", got)
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), reposFileTemp) {
+			t.Fatalf("temporary file %s left after a write", entry.Name())
+		}
+	}
+	// A write interrupted before its rename leaves a temporary file.
+	if err := os.WriteFile(filepath.Join(folder, reposFileTemp+"123"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Destroy(ctx, folder, false); err != nil {
+		t.Fatalf("Destroy with REPOS.md: %v", err)
+	}
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Fatalf("home folder still there: %v", err)
+	}
+}
+
+func TestWriteReposFileRefusesAFolderOutsideTheRoot(t *testing.T) {
+	w := New(filepath.Join(t.TempDir(), "bots"))
+	if err := w.WriteReposFile(t.TempDir(), []byte("x")); err == nil {
+		t.Fatal("WriteReposFile wrote outside the bots folder")
+	}
+}

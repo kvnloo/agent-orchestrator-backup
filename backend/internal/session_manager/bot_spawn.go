@@ -177,12 +177,7 @@ func (m *Manager) spawnBot(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 		return domain.SessionRecord{}, 0, 0, wrapSpawnStage(id, ErrWorkspaceCreate, err)
 	}
 	prompt := buildPrompt(cfg)
-	systemPrompt, err := m.botSystemPrompt(ctx, src, id, cfg.RequestedOutput, true)
-	if err != nil {
-		m.cleanupArtifactDir(id)
-		m.rollbackSpawnSeedRowAfterFailure(ctx, id)
-		return domain.SessionRecord{}, 0, 0, wrapSpawnStage(id, ErrSpawnPrompt, err)
-	}
+	systemPrompt := m.botSystemPrompt(ctx, src, id, cfg.RequestedOutput, true)
 	systemPromptFile, err := m.prepareSystemPromptFile(id, cfg.Harness, systemPrompt)
 	if err != nil {
 		m.cleanupArtifactDir(id)
@@ -212,7 +207,7 @@ func (m *Manager) spawnBot(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 	}
 
 	created := BeginSpawnStep(ctx, SpawnStepWorktree)
-	_, err = m.botWorkspace().Ensure(ctx, src.Folder, src.WorkRepos())
+	err = m.placeBotFolder(ctx, src)
 	created(err)
 	if err != nil {
 		m.rollbackBotSpawnWorkspace(ctx, src)
@@ -265,6 +260,24 @@ func (m *Manager) spawnBot(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 		}
 	}
 	return rec, len(prompt), len(systemPrompt), nil
+}
+
+// placeBotFolder makes a new session's folder with a worktree per repo, and a
+// home session's REPOS.md.
+func (m *Manager) placeBotFolder(ctx context.Context, src SessionSource) error {
+	if _, err := m.botWorkspace().Ensure(ctx, src.Folder, src.WorkRepos()); err != nil {
+		return err
+	}
+	return m.writeBotReposFile(src)
+}
+
+// writeBotReposFile writes a home session's REPOS.md from its repos. Workers
+// have none. Only Orchestrator writes it: an edit the agent made is replaced.
+func (m *Manager) writeBotReposFile(src SessionSource) error {
+	if src.Kind != domain.KindBot {
+		return nil
+	}
+	return m.botWorkspace().WriteReposFile(src.Folder, []byte(src.reposFileText()))
 }
 
 // botAgentConfig resolves a bot session's agent config: the bot's choice for
@@ -573,7 +586,7 @@ func (m *Manager) runBotStart(ctx context.Context, in botChatLaunch) error {
 		return wrapSpawnStage(id, ErrSpawnCreate, err)
 	}
 	created := BeginSpawnStep(ctx, SpawnStepWorktree)
-	_, err := m.botWorkspace().Ensure(ctx, in.src.Folder, in.src.WorkRepos())
+	err := m.placeBotFolder(ctx, in.src)
 	created(err)
 	if err != nil {
 		return wrapSpawnStage(id, ErrWorkspaceCreate, err)
@@ -604,8 +617,7 @@ func (m *Manager) runBotStart(ctx context.Context, in botChatLaunch) error {
 
 // finishBotStart delivers what was sent while the session was starting (the
 // chat service queues every send until the session is ready: the user's first
-// message with any pending bot context on it, and worker reports), then marks
-// it ready.
+// message, and worker reports), then marks it ready.
 func (m *Manager) finishBotStart(ctx context.Context, id domain.SessionID) error {
 	// Attachments sent while it was starting reached only durable storage;
 	// put them in the folder before the messages that name them go out.
@@ -681,11 +693,7 @@ func (m *Manager) retryFailedBotStart(ctx context.Context, rec domain.SessionRec
 		ready, err := m.getRecord(startCtx, id)
 		return RestoreResult{Session: ready, Mode: RestoreModeNative}, err
 	}
-	systemPrompt, err := m.botSystemPrompt(startCtx, src, id, rec.RequestedOutput, true)
-	if err != nil {
-		m.failAsyncChatSpawn(startCtx, id, wrapSpawnStage(id, ErrSpawnPrompt, err))
-		return RestoreResult{}, err
-	}
+	systemPrompt := m.botSystemPrompt(startCtx, src, id, rec.RequestedOutput, true)
 	systemPromptFile, err := m.prepareSystemPromptFile(id, rec.Harness, systemPrompt)
 	if err != nil {
 		m.failAsyncChatSpawn(startCtx, id, wrapSpawnStage(id, ErrSpawnSystemPrompt, err))
