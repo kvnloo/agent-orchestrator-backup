@@ -940,6 +940,7 @@ type SessionArtifactVersion struct {
 type SessionBotRepo struct {
 	SessionID domain.SessionID
 	BotRepoID domain.BotRepoID
+	Position  int64
 }
 
 type SessionCleanupFact struct {
