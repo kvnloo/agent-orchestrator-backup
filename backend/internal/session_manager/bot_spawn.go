@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/agentlaunch"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -207,7 +208,7 @@ func (m *Manager) spawnBot(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 	}
 
 	created := BeginSpawnStep(ctx, SpawnStepWorktree)
-	err = m.placeBotFolder(ctx, src)
+	placed, err := m.placeBotFolder(ctx, id, src)
 	created(err)
 	if err != nil {
 		m.rollbackBotSpawnWorkspace(ctx, src)
@@ -215,6 +216,7 @@ func (m *Manager) spawnBot(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 		m.rollbackSpawnSeedRowAfterFailure(ctx, id)
 		return domain.SessionRecord{}, 0, 0, wrapSpawnStage(id, ErrWorkspaceCreate, err)
 	}
+	src = placed
 	provisioned := BeginSpawnStep(ctx, SpawnStepSetup)
 	// Like a project spawn, setup gets time beyond the request's deadline for
 	// every repo's post-create commands.
@@ -263,15 +265,41 @@ func (m *Manager) spawnBot(ctx context.Context, cfg ports.SpawnConfig) (domain.S
 }
 
 // placeBotFolder makes a new session's folder with a worktree per repo, and a
-// home session's REPOS.md.
-func (m *Manager) placeBotFolder(ctx context.Context, src SessionSource) error {
+// home session's REPOS.md, and returns the source it placed. A home session
+// is placed under the same per-home lock as SyncBotHome, from the bot's repos
+// read under it: a repo change made while the home was starting is never
+// overwritten by the list the start began with.
+func (m *Manager) placeBotFolder(ctx context.Context, id domain.SessionID, src SessionSource) (SessionSource, error) {
+	if src.Kind == domain.KindBot {
+		defer m.lockBotHome(id)()
+		bots, ok := m.botStore()
+		if !ok {
+			return SessionSource{}, ErrBotsUnavailable
+		}
+		repos, err := bots.ListBotRepos(ctx, src.Bot.ID)
+		if err != nil {
+			return SessionSource{}, fmt.Errorf("load repos of bot %s: %w", src.Bot.ID, err)
+		}
+		if src, err = m.newSessionSource(src.Bot, src.Kind, id, repos, ""); err != nil {
+			return SessionSource{}, err
+		}
+	}
 	if err := src.checkReposFileName(); err != nil {
-		return err
+		return SessionSource{}, err
 	}
 	if _, err := m.botWorkspace().Ensure(ctx, src.Folder, src.WorkRepos()); err != nil {
-		return err
+		return SessionSource{}, err
 	}
-	return m.writeBotReposFile(src)
+	return src, m.writeBotReposFile(src)
+}
+
+// lockBotHome serializes everything that places a home session's copies or
+// writes its REPOS.md. It returns the unlock.
+func (m *Manager) lockBotHome(id domain.SessionID) func() {
+	held, _ := m.botHomeSyncs.LoadOrStore(id, &sync.Mutex{})
+	lock, _ := held.(*sync.Mutex)
+	lock.Lock()
+	return lock.Unlock
 }
 
 // writeBotReposFile writes a home session's REPOS.md from its repos. Workers
@@ -609,11 +637,12 @@ func (m *Manager) runBotStart(ctx context.Context, in botChatLaunch) error {
 		return wrapSpawnStage(id, ErrSpawnCreate, err)
 	}
 	created := BeginSpawnStep(ctx, SpawnStepWorktree)
-	err := m.placeBotFolder(ctx, in.src)
+	placed, err := m.placeBotFolder(ctx, id, in.src)
 	created(err)
 	if err != nil {
 		return wrapSpawnStage(id, ErrWorkspaceCreate, err)
 	}
+	in.src = placed
 	if err := ctx.Err(); err != nil {
 		return wrapSpawnStage(id, ErrSpawnCreate, err)
 	}

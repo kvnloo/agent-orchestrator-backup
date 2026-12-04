@@ -1662,3 +1662,45 @@ func TestBotHomeWithARepoNamedLikeTheReposFile(t *testing.T) {
 		}
 	}
 }
+
+// A home start places its folder from the bot's repos as they are when it
+// holds the home lock, not from the list it began with: a repo removed while
+// it waited behind a sync is neither copied nor listed in REPOS.md.
+func TestBotHomeStartPlacesTheReposCurrentUnderTheLock(t *testing.T) {
+	f := newBotFixture(t)
+	ctx := context.Background()
+	bot := f.st.bots["bot-1"]
+	all := f.st.repos["bot-1"]
+	const id = domain.SessionID("home-race")
+	stale, err := f.m.newSessionSource(bot, domain.KindBot, id, all, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	unlock := f.m.lockBotHome(id) // a repo sync is running
+	type result struct {
+		src SessionSource
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		src, err := f.m.placeBotFolder(ctx, id, stale)
+		done <- result{src, err}
+	}()
+	f.st.repos["bot-1"] = all[:1] // the sync removed api
+	unlock()
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("place home: %v", got.err)
+	}
+	if len(got.src.Repos) != 1 || got.src.Repos[0].Name != "web" {
+		t.Fatalf("placed repos = %+v, want only web", got.src.Repos)
+	}
+	folder := stale.Folder
+	if text := readReposFile(t, folder); !strings.Contains(text, "- `web`") || strings.Contains(text, "`api`") {
+		t.Fatalf("REPOS.md = %q, want only web", text)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "api")); !os.IsNotExist(err) {
+		t.Fatalf("removed repo was copied: %v", err)
+	}
+}
