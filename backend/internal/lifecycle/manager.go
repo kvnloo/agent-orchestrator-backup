@@ -278,8 +278,6 @@ type Manager struct {
 	window time.Duration
 	clock  func() time.Time
 	react  reactionState
-	// followUpResumes bounds SweepPRFollowUps' restarts of stopped agents.
-	followUpResumes followUpResumes
 	// followUpPlans is SweepPRFollowUps' plan per PR URL from its last pass.
 	followUpPlans struct {
 		sync.Mutex
