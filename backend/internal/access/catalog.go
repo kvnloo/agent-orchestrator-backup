@@ -69,6 +69,7 @@ var catalog = []Action{
 	everyProject("session.search", LevelRead, http.MethodGet, "/api/v1/search/sessions"),
 	everyProject("orchestrator.list", LevelRead, http.MethodGet, "/api/v1/orchestrators"),
 	everyProject("notification.list", LevelRead, http.MethodGet, "/api/v1/notifications"),
+	everyProject("notification.mark-read", LevelOperate, http.MethodPatch, "/api/v1/notifications/{id}"),
 	{ID: "report.list", Level: LevelRead, Method: http.MethodGet, Path: "/api/v1/reports", Project: ProjectQuery, Key: "projectId"},
 
 	{ID: "session.spawn", Level: LevelOperate, Method: http.MethodPost, Path: "/api/v1/sessions", Project: ProjectBody, Key: "projectId"},
@@ -79,6 +80,8 @@ var catalog = []Action{
 	onSession("session.interrupt", LevelOperate, http.MethodPost, "/stop-turn"),
 	onSession("session.restore", LevelOperate, http.MethodPost, "/restore"),
 	onSession("session.rename", LevelOperate, http.MethodPatch, ""),
+	// ao session set-parent and set-children; checked on the session that gets the parent.
+	onSession("session.set-parent", LevelOperate, http.MethodPatch, "/parent"),
 	onSession("session.kill", LevelOperate, http.MethodPost, "/kill"),
 	onSession("session.exit-agent", LevelOperate, http.MethodPost, "/exit-agent"),
 	onSession("session.resume-agent", LevelOperate, http.MethodPost, "/resume-agent"),
@@ -140,6 +143,11 @@ var catalog = []Action{
 	everyProject("settings.session-retention", LevelManage, http.MethodPatch, "/api/v1/settings/session-retention"),
 	everyProject("settings.account-handoff", LevelManage, http.MethodPatch, "/api/v1/settings/account-handoff"),
 	everyProject("settings.version-refresh", LevelManage, http.MethodPatch, "/api/v1/settings/version-refresh"),
+
+	machine("webhook.get", LevelRead, http.MethodGet, "/api/v1/webhook"),
+	machine("webhook.test", LevelOperate, http.MethodPost, "/api/v1/webhook/test"),
+	everyProject("webhook.set", LevelManage, http.MethodPut, "/api/v1/webhook"),
+	everyProject("webhook.delete", LevelManage, http.MethodDelete, "/api/v1/webhook"),
 }
 
 // Catalog returns every action a grant can reach, in catalog order.

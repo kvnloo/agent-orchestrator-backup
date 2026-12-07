@@ -32,6 +32,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/internal/lifecycle"
 	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite"
+	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/sqlitetest"
 )
 
 var ctx = context.Background()
@@ -1967,6 +1968,71 @@ func TestSpawn_IgnoresNonOrchestratorParent(t *testing.T) {
 	}
 }
 
+// An orchestrator is the root of its project's tree, so a spawn from inside
+// another session records no parent for it.
+func TestSeedRecordGivesAnOrchestratorNoParent(t *testing.T) {
+	now := time.Now()
+	if got := seedRecord(ports.SpawnConfig{Kind: domain.KindOrchestrator, ParentSessionID: "mer-3"}, domain.ProjectConfig{}, now).ParentSessionID; got != "" {
+		t.Fatalf("orchestrator parent = %q, want none", got)
+	}
+	if got := seedRecord(ports.SpawnConfig{Kind: domain.KindWorker, ParentSessionID: "mer-3"}, domain.ProjectConfig{}, now).ParentSessionID; got != "mer-3" {
+		t.Fatalf("worker parent = %q, want mer-3", got)
+	}
+}
+
+// `ao spawn` inside a session sends AO_SESSION_ID as the parent. The child's
+// row records it, unless it is an orchestrator; an id this daemon does not
+// know is dropped, not rejected.
+func TestSpawn_PersistsParentSessionID(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	st, err := sqlite.Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	now := time.Now().UTC()
+	if err := st.UpsertProject(ctx, domain.ProjectRecord{ID: "mer", Path: t.TempDir(), RegisteredAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	orchestrator, err := st.CreateSession(ctx, domain.SessionRecord{ProjectID: "mer", Kind: domain.KindOrchestrator, Harness: domain.HarnessClaudeCode, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent, err := st.CreateSession(ctx, domain.SessionRecord{ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode, CreatedAt: now, UpdatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(Deps{
+		Runtime: &fakeRuntime{}, Agents: singleAgent{agent: &recordingAgent{}}, Workspace: &fakeWorkspace{path: t.TempDir()},
+		Store: st, Messenger: &fakeMessenger{}, Lifecycle: lifecycle.New(st, nil), DataDir: dataDir,
+		LookPath: func(string) (string, error) { return "/bin/true", nil },
+	})
+	for _, tc := range []struct {
+		name         string
+		parent, want domain.SessionID
+	}{
+		{name: "known parent", parent: parent.ID, want: parent.ID},
+		// An orchestrator stands for its project: what it starts has no parent.
+		{name: "orchestrator parent", parent: orchestrator.ID, want: ""},
+		{name: "unknown parent", parent: "elsewhere-9", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			child, _, _, err := m.Spawn(ctx, ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessClaudeCode, ParentSessionID: tc.parent, Prompt: "go"})
+			if err != nil {
+				t.Fatalf("spawn: %v", err)
+			}
+			got, ok, err := st.GetSession(ctx, child.ID)
+			if err != nil || !ok {
+				t.Fatalf("read child: ok=%v err=%v", ok, err)
+			}
+			if got.ParentSessionID != tc.want {
+				t.Fatalf("parent_session_id = %q, want %q", got.ParentSessionID, tc.want)
+			}
+		})
+	}
+}
+
 // The orchestrator's approval mode fills in only what the project leaves
 // unset: an explicit project permission for the role is the user's choice and
 // wins over it. A stricter permission named by the spawn is still allowed (#5954).
@@ -2393,6 +2459,9 @@ func TestSpawnOMPEffortInheritanceAndExplicitValidation(t *testing.T) {
 		Messenger: &fakeMessenger{}, Lifecycle: &fakeLCM{store: st}, LookPath: func(string) (string, error) { return binary, nil },
 		Executable: func() (string, error) { return binary, nil }, NewLaunchID: func() string { return "omp-launch" },
 	})
+	m.SetModelCatalog(tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
+		{ID: "omp-model", IsDefault: true, Efforts: []string{"high"}},
+	}}})
 	rec, _, _, err := m.Spawn(t.Context(), ports.SpawnConfig{ProjectID: "mer", Kind: domain.KindWorker, RequestedMode: domain.SessionModeTUI, Prompt: "do the work"})
 	if err != nil {
 		t.Fatal(err)
@@ -2412,18 +2481,26 @@ func TestSpawnOMPEffortInheritanceAndExplicitValidation(t *testing.T) {
 	if rec.Metadata.Effort != "high" || initialEffort != "high" {
 		t.Fatalf("OMP effort final=%q initial=%q, want high in both", rec.Metadata.Effort, initialEffort)
 	}
-	for _, effort := range []string{"high", "bogus"} {
-		beforeRows, beforeLaunches := len(st.createdRows), rt.created
-		_, _, _, err := m.Spawn(t.Context(), ports.SpawnConfig{
-			ProjectID: "mer", Kind: domain.KindWorker, RequestedMode: domain.SessionModeTUI,
-			AgentConfig: ports.AgentConfig{Effort: effort}, EffortOverride: true, Prompt: "do the work",
-		})
-		if !errors.Is(err, ports.ErrUnsupportedEffort) {
-			t.Fatalf("explicit OMP effort %q error = %v, want unsupported effort", effort, err)
-		}
-		if len(st.createdRows) != beforeRows || rt.created != beforeLaunches {
-			t.Fatalf("explicit OMP effort %q created session row or runtime", effort)
-		}
+	explicitRec, _, _, err := m.Spawn(t.Context(), ports.SpawnConfig{
+		ProjectID: "mer", Kind: domain.KindWorker, RequestedMode: domain.SessionModeTUI,
+		AgentConfig: ports.AgentConfig{Effort: "high"}, EffortOverride: true, Prompt: "do the work",
+	})
+	if err != nil {
+		t.Fatalf("explicit OMP effort high: %v", err)
+	}
+	if explicitRec.Metadata.Effort != "high" {
+		t.Fatalf("explicit OMP effort final=%q, want high", explicitRec.Metadata.Effort)
+	}
+	beforeRows, beforeLaunches := len(st.createdRows), rt.created
+	_, _, _, err = m.Spawn(t.Context(), ports.SpawnConfig{
+		ProjectID: "mer", Kind: domain.KindWorker, RequestedMode: domain.SessionModeTUI,
+		AgentConfig: ports.AgentConfig{Effort: "bogus"}, EffortOverride: true, Prompt: "do the work",
+	})
+	if !errors.Is(err, ports.ErrUnsupportedEffort) {
+		t.Fatalf("explicit OMP effort bogus error = %v, want unsupported effort", err)
+	}
+	if len(st.createdRows) != beforeRows || rt.created != beforeLaunches {
+		t.Fatal("explicit OMP bogus effort created session row or runtime")
 	}
 }
 
@@ -7395,14 +7472,16 @@ func TestSpawnOrchestrator_UsesCoordinatorPrompt(t *testing.T) {
 	}
 	chatPointer := m.aoSkillPointer(true)
 	for _, want := range []string{
-		"When a chart, table, diagram, or mockup is clearer than text, call `html_preview`, then `html_render`. If you cannot see them, search your tools for them. If you find nothing, read `",
-		"` and use `ao render`. Do not use a built-in visualize skill.",
+		"For charts, tables, diagrams, mockups, or UI/styling options, render directly in chat instead of asking text questions: " +
+			"call `html_preview` then `html_render` (search tools if hidden; else read `",
+		"` and run `ao render`). Do not use a built-in visualize skill.",
+		"To post a photo or video inline, call `media_post` (or run `ao media <file>`; see `",
 	} {
 		if !strings.Contains(chatPointer, want) {
 			t.Fatalf("chat pointer missing %q:\n%s", want, chatPointer)
 		}
 	}
-	if words := len(strings.Fields(chatPointer)); words > 260 {
+	if words := len(strings.Fields(chatPointer)); words > 280 {
 		t.Fatalf("always-on AO skill pointer grew to %d words; keep details in routed command guides:\n%s", words, chatPointer)
 	}
 	if strings.Contains(agent.lastLaunch.Prompt, "You are the human-facing orchestrator") {
@@ -9119,11 +9198,11 @@ func TestSpawn_TUICodexEffortIsResolvedAndPersisted(t *testing.T) {
 	}
 }
 
-// TestSpawn_TUIInheritedEffortIsValidated asserts a Pi, Prime Agent, or Open Interpreter TUI
+// TestSpawn_TUIInheritedEffortIsValidated asserts a Pi, Prime Agent, OMP, or Open Interpreter TUI
 // spawn validates an effort inherited from role settings: a level the model
 // advertises reaches the adapter, and a stale one is cleared before --thinking.
 func TestSpawn_TUIInheritedEffortIsValidated(t *testing.T) {
-	for _, harness := range []domain.AgentHarness{domain.HarnessPi, domain.HarnessPrimeAgent, domain.HarnessOpenInterpreter} {
+	for _, harness := range []domain.AgentHarness{domain.HarnessPi, domain.HarnessPrimeAgent, domain.HarnessOMP, domain.HarnessOpenInterpreter} {
 		for _, tc := range []struct {
 			inherited string
 			efforts   []string
@@ -9157,6 +9236,48 @@ func TestSpawn_TUIInheritedEffortIsValidated(t *testing.T) {
 				t.Fatalf("harness %q inherited %q saved effort = %q, want %q", harness, tc.inherited, got, tc.want)
 			}
 		}
+	}
+}
+
+// TestSpawn_ChatOMPInheritedEffortIsCleared asserts that an OMP Chat spawn
+// clears an inherited effort that the selected model does not advertise.
+// When the model does advertise it, the effort is forwarded to the ACP driver's
+// session options (option id "thinking"). Chat clears only unsupported inherited
+// levels; it never silently fails the spawn.
+func TestSpawn_ChatOMPInheritedEffortIsCleared(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		efforts []string
+		want    string
+	}{
+		{name: "supported effort is forwarded", efforts: []string{"low", "high"}, want: "high"},
+		{name: "unsupported inherited effort is cleared", efforts: []string{"low"}},
+		{name: "no catalog listing clears inherited", efforts: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, st, _, _ := newManager()
+			m.chat = &recordingLauncher{}
+			m.SetModelCatalog(tuningCatalog{catalog: ports.AgentModelCatalog{Models: []ports.AgentModelInfo{
+				{ID: "openai/gpt-6.1-sol", IsDefault: true, Efforts: tc.efforts},
+			}}})
+			project := st.projects["mer"]
+			project.Config.Worker = domain.RoleOverride{
+				Harness:     domain.HarnessOMP,
+				AgentConfig: domain.AgentConfig{Model: "openai/gpt-6.1-sol", Effort: "high"},
+			}
+			st.projects["mer"] = project
+
+			rec, _, _, err := m.Spawn(ctx, ports.SpawnConfig{
+				ProjectID: "mer", Kind: domain.KindWorker, Harness: domain.HarnessOMP,
+				RequestedMode: domain.SessionModeChat, Prompt: "do the work",
+			})
+			if err != nil {
+				t.Fatalf("OMP Chat spawn: %v", err)
+			}
+			if got := st.sessions[rec.ID].Metadata.Effort; got != tc.want {
+				t.Fatalf("OMP Chat inherited effort = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -12624,7 +12745,7 @@ func TestSend_PaneFallbackCannotPairLostPromptHookWithPriorTrustedAssistant(t *t
 	dataDir := t.TempDir()
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	st, err := sqlite.Open(dataDir)
+	st, err := sqlitetest.Open(dataDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -12767,7 +12888,7 @@ func TestActivitySignal_CASRetryPreservesCorrelatedPermissionPost(t *testing.T) 
 	dataDir := t.TempDir()
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	baseStore, err := sqlite.Open(dataDir)
+	baseStore, err := sqlitetest.Open(dataDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -12866,7 +12987,7 @@ func TestSend_PaneFallbackWinsAgainstStaleLifecycleProjection(t *testing.T) {
 	dataDir := t.TempDir()
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	baseStore, err := sqlite.Open(dataDir)
+	baseStore, err := sqlitetest.Open(dataDir)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}

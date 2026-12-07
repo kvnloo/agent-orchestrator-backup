@@ -103,6 +103,37 @@ ID       NAME       GRANT    PROJECTS   EXPIRES           LAST USED
 tok_...  notes-bot  operate  notes-app  2026-12-12 04:58  2026-12-05 04:58
 ```
 
+### Orchestrator Cloud API keys
+
+`ao token create|ls|revoke --host cloud` makes, lists and revokes your API
+keys for Orchestrator Cloud, in the organization `--org` names (default: the
+desktop app's). A key lets a script, CI job or bot run `--host cloud` commands
+without `ao login`: set `AO_API_KEY` to it.
+
+```console
+$ ao token create ci-deploy --host cloud
+Made API key ci-deploy (...): operate on Orchestrator Cloud, expires 2027-01-05 02:30.
+
+  AO_API_KEY=aok_...
+
+This is the only time the secret is shown. Use it with --host cloud. Revoke it with `ao token revoke <id> --host cloud --org <org>`.
+
+$ AO_API_KEY=aok_... ao session ls --host cloud
+```
+
+- `--level` defaults to `operate` on Cloud. The levels mean what they mean
+  locally, and the key never does more than you may.
+- `--expires` takes `1d` to `365d`, or `never`. It defaults to `30d`.
+- `--project` is refused: a key works in its whole organization.
+- A key stops working when it is revoked, when it expires, and when you leave
+  the organization.
+- An `AO_API_KEY` that is set but empty is refused (exit `2`); it never falls
+  back to your `ao login`.
+- A call the key's level does not allow exits `5` with `SERVICE_KEY_FORBIDDEN`,
+  and `ao task` commands also print it as a failed task.
+- What a key sends is marked `[via <key name>]`.
+- With Developer mode on, Settings › API keys in the desktop app does the same.
+
 ### Pass the token
 
 Set `AO_TOKEN` in the caller's environment. The CLI sends it to the daemon on
@@ -259,10 +290,11 @@ this grant is read, and session.send needs operate
 | `5` | Refused by the grant or the token. Do not retry; tell the person what was refused. |
 
 `ao task start`, `status` and `wait` print a refused call or a bad token as a
-failed task, with `GRANT_REFUSED`, `AGENT_TOKEN_INVALID` or
-`AO_TOKEN is not an agent token` in `reason`, and exit `5`. When the output has
-a `taskId` (always for `status` and `wait`; for `start` when the refusal came
-after the task was submitted), the task was submitted and may still be running.
+failed task, with `GRANT_REFUSED`, `AGENT_TOKEN_INVALID`,
+`SERVICE_KEY_FORBIDDEN` or `AO_TOKEN is not an agent token` in `reason`, and
+exit `5`. When the output has a `taskId` (always for `status` and `wait`; for
+`start` when the refusal came after the task was submitted), the task was
+submitted and may still be running.
 A refused `ao task start --dry-run` prints the `Refused.` verdict shown in
 [`--dry-run`](#check-before-you-act---dry-run) instead, also with exit `5`.
 
@@ -535,7 +567,8 @@ its traffic.
 [Other machines](#other-machines).
 
 `--host cloud` runs a command on Orchestrator Cloud with the account `ao
-login` signed in to, in the organization the desktop app opens. It covers
+login` signed in to, in the organization the desktop app opens, or with the
+API key in `AO_API_KEY` (see [Orchestrator Cloud API keys](#orchestrator-cloud-api-keys)). It covers
 `ao session ls|get|history|wait` (and `get --transcript`), `ao send` (not
 `--steer`), `ao task start|status|wait`, `ao project ls|get`, and `ao artifact
 ls|get`; any other command says it is not available on Orchestrator Cloud yet.
@@ -610,6 +643,9 @@ the report. Re-running skips rows that already exist.
 | `ao session delete <id>`            | `DELETE /api/v1/sessions/{id}?keepArtifacts=true`; artifact files stay, view only, on the Artifacts page. `--delete-artifacts` drops `keepArtifacts` so they are deleted too. |
 | `ao session history [<id>]`        | `GET /api/v1/sessions/{id}/history`; turns newest first, defaulting to the current session. |
 | `ao session top`                    | `GET /api/v1/sessions` and `GET /api/v1/usage/sessions/memory`; memory per live session. |
+| `ao session tree`                   | `GET /api/v1/sessions`; sessions nested by their recorded parent links, terminated ones included. A link starts as the session that spawned it and changes with `set-parent`, or when archiving its parent moves it up (`kill --children reparent`). |
+| `ao session set-parent <id> <parent-id>` / `ao session set-parent <id> --clear` | `PATCH /api/v1/sessions/{id}/parent`; records which session started `<id>`, for sessions from before spawns recorded it. The `--clear` form takes only `<id>` and removes the link. |
+| `ao session set-children <parent-id> <child-id>...` | `PATCH /api/v1/sessions/{child}/parent` for each child; set-parent for many sessions at once, reporting any it refuses. |
 | `ao session claim-pr [<id>] <pr-ref>` | `POST /api/v1/sessions/{id}/pr/claim`        |
 | `ao session fork <id> [--check]` | `POST /api/v1/sessions/{id}/fork`             |
 | `ao session switch <id> [agent]` / `--from <agent> [agent]` `[--model <m>] [--effort <e>] [--permission <p>] [--force] [-m <text>]` | `--from` lists via `GET /api/v1/sessions?active=true`; each switch is `POST /api/v1/sessions/{id}/provider-switch`, then `POST /api/v1/sessions/{id}/send` for `-m` |

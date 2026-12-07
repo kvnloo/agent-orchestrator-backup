@@ -7,7 +7,7 @@
 // that tests and styles can target without depending on the library.
 //
 // Generated from the lucide names the app used; add new icons by hand.
-import { forwardRef, useId, type ForwardRefExoticComponent, type ReactNode, type RefAttributes, type SVGProps } from "react";
+import { forwardRef, useId, type ForwardRefExoticComponent, type HTMLAttributes, type ReactNode, type RefAttributes, type SVGProps } from "react";
 import { EDITORIAL_STROKE, EDITORIAL_VIEWBOX, editorialIcons } from "./icons/editorial";
 import {
 	At as MynaAt,
@@ -118,6 +118,8 @@ import {
 	FolderTree as LucideFolderTree,
 	Folders as LucideFolders,
 	GitFork as LucideGitFork,
+	ChartGantt as LucideChartGantt,
+	ListTree as LucideListTree,
 	GitPullRequestClosed as LucideGitPullRequestClosed,
 	GitPullRequestDraft as LucideGitPullRequestDraft,
 	Import as LucideImport,
@@ -326,6 +328,8 @@ export const GitBranch = fromEditorial(editorialIcons.GitBranch, "git-branch");
 export const GitCommitHorizontal = fromEditorial(editorialIcons.GitCommitHorizontal, "git-commit-horizontal");
 export const GitCompareArrows = fromMyna(MynaGitDiff, "git-compare-arrows");
 export const GitFork = fromLucide(LucideGitFork, "git-fork");
+export const ChartGantt = fromLucide(LucideChartGantt, "chart-gantt");
+export const ListTree = fromLucide(LucideListTree, "list-tree");
 export const GitMerge = fromEditorial(editorialIcons.GitMerge, "git-merge");
 export const GitPullRequest = fromEditorial(editorialIcons.GitPullRequest, "git-pull-request");
 export const GitPullRequestArrow = fromMyna(MynaGitPullRequest, "git-pull-request-arrow");
@@ -554,3 +558,31 @@ export const EllipsisVertical = fromMyna(MynaDotsVertical, "ellipsis-vertical");
 export const Cog = fromMyna(MynaCog, "cog");
 export const Layers = fromEditorial(editorialIcons.Layers, "layers");
 export const SquarePen = fromMyna(MynaEdit, "square-pen");
+
+/**
+ * A spinning icon whose spin runs on the compositor. Chromium cannot composite
+ * an animation on an SVG element, so `animate-spin` on the icon itself restyles
+ * and repaints it on the main thread every frame: about a fifth of a core per
+ * spinner on a 120 Hz display, for as long as an agent works. Here a span takes
+ * the icon's box and every class (size, margin, colour, `animate-spin`,
+ * `motion-reduce:*`) and spins; the icon fills it. `block align-middle` is what
+ * Tailwind's preflight gives an <svg>, so the box lays out as the icon did.
+ * Use it for spinners that stay up while work runs; the icon must be sized by
+ * `className`, not by a parent's `[&_svg]` rule.
+ */
+export function SpinningIcon({ icon: Icon, className, iconProps, ...rest }: {
+	icon: AppIcon;
+	className?: string;
+	iconProps?: AppIconProps;
+} & Omit<HTMLAttributes<HTMLSpanElement>, "children"> & Record<`data-${string}`, string | undefined>) {
+	return (
+		<span
+			role={rest["aria-label"] || rest["aria-labelledby"] ? "img" : undefined}
+			{...rest}
+			className={cn("block align-middle", className)}
+			data-spinning-icon=""
+		>
+			<Icon aria-hidden="true" {...iconProps} className="size-full" />
+		</span>
+	);
+}

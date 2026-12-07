@@ -186,10 +186,10 @@ export function SessionTopbarActions({
 					key={archiveTarget.id}
 					session={archiveTarget}
 					orchestratorId={orchestrator?.id}
-					onKilled={(workspaceId) => {
+					onKilled={(workspaceId, _orchestratorId, children) => {
 						const workspaces = queryClient.getQueryData<WorkspaceSummary[]>(workspaceQueryKeyForHost(hostId)) ?? [];
 						const fullWorkspace = workspaces.find((w: WorkspaceSummary) => w.id === workspaceId);
-						const nextRoute = resolveNextNavigationAfterSessionKill(fullWorkspace, archiveTarget.id);
+						const nextRoute = resolveNextNavigationAfterSessionKill(fullWorkspace, archiveTarget.id, undefined, children === "archive");
 						if (nextRoute.target === "session") {
 							void navigate(sessionNavigateTarget(workspaceId, nextRoute.sessionId, hostId));
 							return;
@@ -208,6 +208,7 @@ export function SessionTopbarActions({
 						<TooltipTrigger asChild>
 							<Button type="button" size="sm"
 								data-telemetry-id="topbar.open_board"
+								data-ao-target="board"
 								aria-label={t("shell.board")}
 								data-priority="secondary"
 								disabled={startingOrchestrator}
@@ -226,6 +227,7 @@ export function SessionTopbarActions({
 							<span className="inline-flex" style={noDragStyle}>
 								<Button type="button" size="sm"
 									data-telemetry-id="topbar.new_task"
+									data-ao-target="new-chat"
 									aria-label={t("shell.newTask")}
 									data-priority="primary"
 									disabled={startingOrchestrator || isProjectRestarting || isProvisioning}
@@ -313,17 +315,17 @@ export function SessionArchiveShortcut({
 }: {
 	session: WorkspaceSession;
 	orchestratorId?: string;
-	onKilled: (workspaceId: string, orchestratorId?: string) => void;
+	onKilled: (workspaceId: string, orchestratorId?: string, children?: SessionArchiveChoice["children"]) => void;
 }) {
 	const [confirmOpen, setConfirmOpen] = useState(false);
 	const queryClient = useQueryClient();
 	const kill = useTerminateSession();
 	const { error, isPending } = useTerminateSessionState(session.id, session.hostId);
 
-	const confirmKill = ({ deleteArtifacts }: SessionArchiveChoice) => {
+	const confirmKill = ({ deleteArtifacts, children }: SessionArchiveChoice) => {
 		setConfirmOpen(false);
-		kill.mutate({ ...session, deleteArtifacts });
-		onKilled(session.workspaceId, orchestratorId);
+		kill.mutate({ ...session, deleteArtifacts, children });
+		onKilled(session.workspaceId, orchestratorId, children);
 	};
 	useSessionShortcut("archive-session", () => {
 		if (isPending) return;

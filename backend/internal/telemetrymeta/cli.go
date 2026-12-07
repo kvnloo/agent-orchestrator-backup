@@ -24,6 +24,7 @@ var routineInternalCLICommands = []string{
 	"ao status",
 	"ao session ls",
 	"ao session top",
+	"ao session tree",
 	"ao session get",
 	"ao session history",
 	"ao project ls",
@@ -77,6 +78,9 @@ var legacyActorlessSystemCLICommands = map[string]struct{}{
 }
 
 var legacyActorlessUserCLICommands = map[string]struct{}{
+	"ao app":           {},
+	"ao app highlight": {},
+
 	"ao account":                                {},
 	"ao account default":                        {},
 	"ao account ls":                             {},
@@ -216,6 +220,7 @@ var legacyActorlessUserCLICommands = map[string]struct{}{
 	"ao remote-host devices":                    {},
 	"ao remote-host devices revoke":             {},
 	"ao remote-host require-device-credentials": {},
+	"ao media":                                  {},
 	"ao render":                                 {},
 	"ao review":                                 {},
 	"ao review cancel":                          {},
@@ -238,6 +243,8 @@ var legacyActorlessUserCLICommands = map[string]struct{}{
 	"ao session rename":       {},
 	"ao session resume-agent": {},
 	"ao session restore":      {},
+	"ao session set-children": {},
+	"ao session set-parent":   {},
 	"ao session switch":       {},
 	"ao session wait":         {},
 	"ao setup":                {},

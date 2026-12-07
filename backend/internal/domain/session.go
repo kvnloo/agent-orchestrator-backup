@@ -97,9 +97,15 @@ type RequestedOutput string
 // artifact directory instead of a pull request.
 const RequestedOutputArtifact RequestedOutput = "artifact"
 
+// RequestedOutputOnboarding marks the standalone chat a new user starts by
+// typing in the desktop's first-run chat. Its deliverable is an answer about
+// Orchestrator and, at most, a first project: the worker prompt is replaced by
+// the onboarding guide (session_manager/onboarding_prompt.go).
+const RequestedOutputOnboarding RequestedOutput = "onboarding"
+
 // Valid reports whether k is empty or a known output kind.
 func (k RequestedOutput) Valid() bool {
-	return k == "" || k == RequestedOutputArtifact
+	return k == "" || k == RequestedOutputArtifact || k == RequestedOutputOnboarding
 }
 
 // HasPR reports whether a session's output includes a claimed/observed PR.
@@ -444,7 +450,8 @@ type SessionRecord struct {
 	// BotRepoID is which of the bot's repos the session works in. Empty for
 	// the home session, a scratch session, or after the repo was removed.
 	BotRepoID BotRepoID `json:"-"`
-	// ParentSessionID is the session that started this one.
+	// ParentSessionID is the session that started this one. Empty for a
+	// session a person started, or after the parent was deleted.
 	ParentSessionID SessionID `json:"parentSessionId,omitempty"`
 	// ClientRequestID binds one manual task creation attempt to its durable row.
 	// A retry may return this row only after ClientRequestCommitted is set.
@@ -505,7 +512,7 @@ type SessionRecord struct {
 	OutputType         SessionOutputType `json:"outputType" enum:"none,pr,artifact,pr_artifact"`
 	// RequestedOutput is the deliverable requested at spawn. It is fixed after
 	// insertion so restore and agent switching rebuild the same worker prompt.
-	RequestedOutput RequestedOutput `json:"requestedOutput,omitempty" enum:"artifact"`
+	RequestedOutput RequestedOutput `json:"requestedOutput,omitempty" enum:"artifact,onboarding"`
 	Metadata        SessionMetadata `json:"-"`
 	// CleanupGeneration is a monotonic counter bumped each time the session is
 	// un-terminated (spawn/restore). The terminal-resource reconciler stamps its
