@@ -105,6 +105,10 @@ type ReportOutput struct {
 	Label     string
 }
 
+// ReportBatchKeyPrefix starts every report batch's delivery key, which is the
+// client message ID of the Chat message that delivers it.
+const ReportBatchKeyPrefix = "report-batch:"
+
 // ReportDeliveryState is the durable outbox lifecycle of a report.
 type ReportDeliveryState string
 
