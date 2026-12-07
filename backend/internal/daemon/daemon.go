@@ -105,6 +105,7 @@ import (
 	shelltermsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/shellterm"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/systemcheck"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/systeminstall"
+	tasksvc "github.com/aoagents/agent-orchestrator/backend/internal/service/task"
 	"github.com/aoagents/agent-orchestrator/backend/internal/service/terminaltitle"
 	usagesvc "github.com/aoagents/agent-orchestrator/backend/internal/service/usage"
 	sessionmanager "github.com/aoagents/agent-orchestrator/backend/internal/session_manager"
@@ -1535,6 +1536,7 @@ func Run(buildVersion string) (retErr error) {
 		GitHubRepos:        githubRepos,
 		Conversations:      sessionConversationService{Service: chatSvc, sessions: sessMgr},
 		ConversationSearch: store,
+		Tasks:              tasksvc.New(store, chatSvc),
 		Settings:           settingsSvc,
 		CDC:                store,
 		Events:             cdcPipe.Broadcaster,
@@ -1975,7 +1977,7 @@ func telemetryAppVersion(configured, buildVersion string) string {
 }
 
 type reportSemanticSession interface {
-	SendSemantic(context.Context, domain.SessionID, string, string) error
+	SendSemantic(context.Context, domain.SessionID, string, string) (string, error)
 	InterruptTUI(context.Context, domain.SessionID) error
 }
 
@@ -2018,18 +2020,18 @@ type reportSemanticDelivery struct {
 	}
 }
 
-func (d reportSemanticDelivery) Submit(ctx context.Context, id domain.SessionID, message, idempotencyKey string) error {
+func (d reportSemanticDelivery) Submit(ctx context.Context, id domain.SessionID, message, idempotencyKey string) (string, error) {
 	if d.sessions == nil {
-		return reportsvc.ErrReportDeliveryModeUnsupported
+		return "", reportsvc.ErrReportDeliveryModeUnsupported
 	}
-	err := d.sessions.SendSemantic(ctx, id, message, idempotencyKey)
+	turnID, err := d.sessions.SendSemantic(ctx, id, message, idempotencyKey)
 	if errors.Is(err, sessionmanager.ErrComposerBusy) {
-		return errors.Errorf("%w: %w", reportsvc.ErrOrchestratorBusy, err)
+		return "", errors.Errorf("%w: %w", reportsvc.ErrOrchestratorBusy, err)
 	}
 	if errors.Is(err, sessionmanager.ErrPromptSubmissionUnobserved) || (err != nil && strings.Contains(err.Error(), "prompt submission was not observed")) {
-		return errors.Errorf("%w: %w", reportsvc.ErrUnacknowledgedDelivery, err)
+		return "", errors.Errorf("%w: %w", reportsvc.ErrUnacknowledgedDelivery, err)
 	}
-	return err
+	return turnID, err
 }
 
 func (d reportSemanticDelivery) Interrupt(ctx context.Context, id domain.SessionID) error {
