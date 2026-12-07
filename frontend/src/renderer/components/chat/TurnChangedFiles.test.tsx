@@ -640,22 +640,26 @@ describe("ActivityRow command labels", () => {
 		expect(screen.queryByText(/sed -n/)).not.toBeInTheDocument();
 	});
 
-	it.each(["", "-- "])("shows and copies the script from a shell wrapper (%j)", async (terminator) => {
+	it.each([
+		{ detail: { command: "/bin/zsh -lc 'go test ./...'" }, script: "go test ./..." },
+		{ detail: { command: '-- "printf ok"', rawCommand: 'bash -c -- "printf ok"' }, script: "printf ok" },
+		{ detail: { command: "pwd", rawCommand: "/bin/zsh -lc pwd" }, script: "pwd" },
+	])("shows and copies the script from a shell wrapper ($script)", async ({ detail, script }) => {
 		const user = userEvent.setup();
 		const clipboard = vi.spyOn(aoBridge.clipboard, "writeText");
 		const { container } = render(
 			<ActivityRow
-				activity={commandActivity({ command: `/bin/zsh -lc ${terminator}'go test ./...'`, output: "ok" }, "completed")}
+				activity={commandActivity({ ...detail, output: "ok" }, "completed")}
 			/>,
 		);
 		// The login-shell wrapper goes; no "Ran tests" stands in for what ran.
-		expect(container.querySelector("[data-command-title]")).toHaveTextContent(/^go test \.\/\.\.\.$/);
+		expect(container.querySelector("[data-command-title]")?.textContent).toBe(script);
 		expect(screen.queryByText("Ran tests")).not.toBeInTheDocument();
 
 		await user.click(container.querySelector(".activity-row-toggle")!);
 		expect(screen.getByText("ok")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Copy command" }));
-		expect(clipboard).toHaveBeenCalledWith("go test ./...");
+		expect(clipboard).toHaveBeenCalledWith(script);
 		clipboard.mockRestore();
 	});
 
