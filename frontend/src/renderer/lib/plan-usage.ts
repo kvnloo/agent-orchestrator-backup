@@ -5,6 +5,7 @@
 
 import type { TFunction } from "i18next";
 import type { CloudCpBillingSummary, CloudCpBillingUsage, CloudCpPlanLimits } from "./cloud-cp/types";
+import { runsOnCredits } from "./nudges/rules";
 
 /** From this share of a limit on, a meter turns amber. */
 export const WARN_FRACTION = 0.8;
@@ -15,6 +16,8 @@ export const WARN_FRACTION = 0.8;
  * - weeklyReached: the week's hours are used up, and sessions are paused until it resets;
  * - windowReached: the rolling window's hours are used up, until it resets;
  * - slotsFull: every running or total session slot is taken.
+ * While sessions run on credits past the plan's limits, a used-up week or
+ * window pauses nothing, so neither reached banner applies.
  * Nearing a limit has no banner here: the near-limit nudge above the page says it.
  */
 export type PlanUsageBanner =
@@ -65,8 +68,9 @@ export function planUsageBanner(summary: CloudCpBillingSummary): PlanUsageBanner
 	if (!usage || !limits) return null;
 	const weekly = meterTone(usage.weeklyUsedMinutes, usage.weeklyLimitMinutes);
 	const window = meterTone(usage.windowUsedMinutes, usage.windowLimitMinutes);
-	if (weekly === "full") return { kind: "weeklyReached" };
-	if (window === "full") return { kind: "windowReached" };
+	const onCredits = runsOnCredits(summary);
+	if (weekly === "full" && !onCredits) return { kind: "weeklyReached" };
+	if (window === "full" && !onCredits) return { kind: "windowReached" };
 	const total = usage.activeOrchestrators + usage.activeWorkers;
 	if (limits.maxActiveSandboxes > 0 && total >= limits.maxActiveSandboxes) return { kind: "slotsFull", slots: limits.maxActiveSandboxes };
 	const running = usage.runningOrchestrators + usage.runningWorkers;
