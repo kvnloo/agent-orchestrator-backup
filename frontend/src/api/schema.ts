@@ -9614,28 +9614,6 @@ export interface components {
             method?: "browser" | "console" | "sso" | "setup_token" | "device_code" | "api_key" | "access_token" | "cloud_project";
             secret?: string;
         };
-        ControllersTaskStatusResponse: {
-            failureCode?: string;
-            /** @enum {string} */
-            phase?: "provisioning" | "queued" | "awaiting_turn" | "turn_missing";
-            reason: string;
-            reply: string;
-            sessionId: string;
-            /** @enum {string} */
-            status: "queued" | "starting" | "running" | "needs_input" | "failed" | "done";
-            turnId?: string;
-            /** @description Sessions whose session events can change this reading. */
-            watch: string[];
-            workers: components["schemas"]["ControllersTaskWorkerResponse"][];
-        };
-        ControllersTaskWorkerResponse: {
-            /** @description The worker waits on an approval or a question. */
-            asks?: boolean;
-            reason: string;
-            sessionId: string;
-            /** @enum {string} */
-            status: "queued" | "starting" | "running" | "needs_input" | "failed" | "done";
-        };
         ControllersUsageCloudHour: {
             /** Format: int64 */
             cacheCreationInputTokens: number;
@@ -12792,6 +12770,28 @@ export interface components {
             ready: boolean;
             /** @description Individual checks in stable order for the selected probe. */
             requirements: components["schemas"]["SystemRequirement"][];
+        };
+        TaskStatusResponse: {
+            failureCode?: string;
+            /** @enum {string} */
+            phase?: "provisioning" | "queued" | "awaiting_turn" | "turn_missing";
+            reason: string;
+            reply: string;
+            sessionId: string;
+            /** @enum {string} */
+            status: "queued" | "starting" | "running" | "needs_input" | "failed" | "done";
+            turnId?: string;
+            /** @description Sessions whose session events can change this reading. */
+            watch: string[];
+            workers: components["schemas"]["TaskWorkerResponse"][];
+        };
+        TaskWorkerResponse: {
+            /** @description The worker waits on an approval or a question. */
+            asks?: boolean;
+            reason: string;
+            sessionId: string;
+            /** @enum {string} */
+            status: "queued" | "starting" | "running" | "needs_input" | "failed" | "done";
         };
         TelemetryIdentityResponse: {
             cloudUserId?: string;
@@ -37105,7 +37105,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ControllersTaskStatusResponse"];
+                    "application/json": components["schemas"]["TaskStatusResponse"];
                 };
             };
             /** @description Not Found */
