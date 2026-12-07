@@ -12774,6 +12774,8 @@ export interface components {
         TaskStatusResponse: {
             /** @description The session itself waits on an approval or a question. */
             asks?: boolean;
+            /** @description The worker whose failure failed the task. */
+            failedWorker?: string;
             failureCode?: string;
             /** @enum {string} */
             phase?: "provisioning" | "queued" | "awaiting_turn" | "turn_missing";
