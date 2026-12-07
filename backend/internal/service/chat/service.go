@@ -1666,7 +1666,7 @@ func (s *Service) Send(
 	}
 	restarting, writerErr := s.checkOtherWriter(ctx, record)
 	if writerErr != nil {
-		if found, err := s.sentMessageRetry(ctx, id, msg); found || err != nil {
+		if _, found, err := s.sentMessageRetry(ctx, id, msg); found || err != nil {
 			return domain.ConversationTurn{}, err
 		}
 		return domain.ConversationTurn{}, writerErr
@@ -1684,7 +1684,7 @@ func (s *Service) Send(
 		}
 	}
 	if sharedClaudeImport && record.HibernatedAt != nil {
-		if found, err := s.sentMessageRetry(ctx, id, msg); found || err != nil {
+		if _, found, err := s.sentMessageRetry(ctx, id, msg); found || err != nil {
 			return domain.ConversationTurn{}, err
 		}
 		// Native history must be projected before this prompt gets a sequence.
@@ -1727,7 +1727,7 @@ func (s *Service) Send(
 		// acknowledged as it is, with its payload checked, before a refresh
 		// that could fail and report a delivered message as not sent.
 		// A session with no conversation yet has recorded nothing to retry.
-		if found, err := s.sentMessageRetry(ctx, id, msg); found || (err != nil && !errors.Is(err, domain.ErrNoConversation)) {
+		if _, found, err := s.sentMessageRetry(ctx, id, msg); found || (err != nil && !errors.Is(err, domain.ErrNoConversation)) {
 			return domain.ConversationTurn{}, err
 		}
 		if err := s.syncBotHome(ctx, record); err != nil {
@@ -3420,8 +3420,8 @@ func (s *Service) relayChatTurn(
 		}
 		restarting, writerErr := s.checkOtherWriter(ctx, record)
 		if writerErr != nil {
-			if found, err := s.sentMessageRetry(ctx, id, msg); found || err != nil {
-				return "", err
+			if turn, found, err := s.sentMessageRetry(ctx, id, msg); found || err != nil {
+				return turn.ID, err
 			}
 			return "", writerErr
 		}
@@ -3453,6 +3453,9 @@ func (s *Service) relayChatTurn(
 		}
 		turn, err := controller.Send(ctx, msg)
 		release()
+		if err == nil && turn.ID == "" {
+			turn, _, err = s.sentMessageRetry(ctx, id, msg)
+		}
 		if err != nil {
 			return "", err
 		}
