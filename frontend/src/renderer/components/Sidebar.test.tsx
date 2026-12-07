@@ -3683,7 +3683,7 @@ describe("Sidebar", () => {
 
 		expect(glyph("working task")).toHaveAttribute("data-kanban-glyph", "building");
 		expect(glyph("working task")).toHaveClass("text-status-working");
-		expect(glyph("working task")?.querySelector("svg")).toHaveClass("animate-spin");
+		expect(glyph("working task")?.querySelector(".animate-spin")).not.toBeNull();
 		expect(glyph("ci failed task")).toHaveAttribute("data-kanban-glyph", "building");
 		expect(glyph("validating task")).toHaveAttribute("data-kanban-glyph", "validating");
 		expect(glyph("validating task")).toHaveAttribute("title", "Validating · Follow-up due 11:16 (reminded 1 of 3)");
@@ -3693,7 +3693,7 @@ describe("Sidebar", () => {
 		expect(glyph("ready task")).toHaveAttribute("data-kanban-glyph", "ready");
 		expect(glyph("ready task")).toHaveClass("text-status-ready");
 		expect(glyph("merged task")).toHaveAttribute("data-kanban-glyph", "finished");
-		expect(glyph("merged task")?.querySelector("svg")).not.toHaveClass("animate-spin");
+		expect(glyph("merged task")?.querySelector(".animate-spin")).toBeNull();
 	});
 
 	// A session waiting on its person sits in its lane like any other; the
@@ -4165,7 +4165,7 @@ describe("Sidebar", () => {
 		});
 		const glyph = screen.getByLabelText("Open idle task receiving work").querySelector<HTMLElement>("[data-kanban-glyph]");
 		expect(glyph).toHaveAttribute("data-kanban-glyph", "building");
-		expect(glyph?.querySelector("svg")).toHaveClass("animate-spin");
+		expect(glyph?.querySelector(".animate-spin")).not.toBeNull();
 	});
 
 	it("never spins an idle row, whatever its lane", () => {
@@ -4182,7 +4182,7 @@ describe("Sidebar", () => {
 		for (const title of ["idle activity task", "idle draft task"]) {
 			const glyph = screen.getByLabelText(`Open ${title}`).querySelector("[data-kanban-glyph]");
 			expect(glyph).toHaveAttribute("data-kanban-glyph", "needs_attention");
-			expect(glyph?.querySelector("svg")).not.toHaveClass("animate-spin");
+			expect(glyph?.querySelector(".animate-spin")).toBeNull();
 		}
 	});
 
