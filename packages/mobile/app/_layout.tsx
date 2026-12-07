@@ -27,6 +27,7 @@ import { pillHeaderOptions } from "../lib/headerPill";
 import { GLASS_HEADER_OPTIONS, stackScreenOptions } from "../lib/stackScreenOptions";
 import { AppProvider } from "../lib/store";
 import { CloudProvider } from "../lib/cloud/CloudProvider";
+import { CloudRenderAccessRoot } from "../lib/cloud/renderAccess";
 import { appFonts } from "../lib/appFonts";
 import { symbolFonts } from "../lib/symbolFonts";
 import { ThemeProvider, useTheme, useThemeState } from "../lib/ThemeProvider";
@@ -145,9 +146,11 @@ export default function RootLayout() {
 					<ThemeProvider initial={themeSettings}>
 						{/* Orchestrator Cloud outside the machines' store: the store lists cloud rows beside each machine's. */}
 						<CloudProvider>
+						<CloudRenderAccessRoot>
 						<AppProvider>
 							<Shell />
 						</AppProvider>
+						</CloudRenderAccessRoot>
 						</CloudProvider>
 					</ThemeProvider>
 				</SafeAreaProvider>
