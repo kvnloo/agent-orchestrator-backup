@@ -2833,6 +2833,7 @@ func (m *Manager) createSessionWorkspaceAt(ctx context.Context, project domain.P
 			BaseRef:      wt.BaseRef,
 			CreationSHA:  wt.CreationSHA,
 			WorktreePath: wt.Path,
+			RepoPath:     wt.RepoPath,
 			State:        "active",
 		}); storeErr != nil {
 			if cfg.TaskPreparation != "" {
@@ -5106,6 +5107,7 @@ func (m *Manager) saveAndTeardownOne(ctx context.Context, rec domain.SessionReco
 		RepoName:     domain.RootWorkspaceRepoName,
 		Branch:       rec.Metadata.Branch,
 		WorktreePath: rec.Metadata.WorkspacePath,
+		RepoPath:     rec.Metadata.WorkspaceRepoPath,
 		PreservedRef: ref,
 		State:        "removed",
 	}
@@ -6021,11 +6023,27 @@ func (m *Manager) sessionWorktreeRowsToRepoInfos(ctx context.Context, project do
 		repoPaths[repo.Name] = repo.SourcePathUnder(project.Path)
 		relPaths[repo.Name] = repo.RelativePath
 	}
+	var rootWorktree string
+	for _, row := range rows {
+		if row.RepoName == domain.RootWorkspaceRepoName {
+			rootWorktree = row.WorktreePath
+		}
+	}
 	out := make([]ports.WorkspaceRepoInfo, 0, len(rows))
 	for _, row := range rows {
-		repoPath := repoPaths[row.RepoName]
+		// The source the row recorded wins: a repo removed from the project
+		// since stays restorable for the sessions that have it.
+		repoPath := row.RepoPath
+		if repoPath == "" {
+			repoPath = repoPaths[row.RepoName]
+		}
 		if repoPath == "" {
 			return nil, errors.Errorf("session worktree row %q no longer matches workspace registry", row.RepoName)
+		}
+		if _, ok := relPaths[row.RepoName]; !ok && rootWorktree != "" && row.RepoName != domain.RootWorkspaceRepoName {
+			if rel, err := filepath.Rel(rootWorktree, row.WorktreePath); err == nil {
+				relPaths[row.RepoName] = filepath.ToSlash(rel)
+			}
 		}
 		out = append(out, ports.WorkspaceRepoInfo{
 			RepoName:     row.RepoName,
@@ -6072,6 +6090,7 @@ func (m *Manager) saveAndTeardownWorkspaceProject(ctx context.Context, rec domai
 			BaseRef:      row.BaseRef,
 			CreationSHA:  row.CreationSHA,
 			WorktreePath: row.Path,
+			RepoPath:     row.RepoPath,
 			PreservedRef: ref,
 			State:        "removed",
 		}); err != nil {
@@ -6156,6 +6175,7 @@ func (m *Manager) upsertWorkspaceProjectRowState(ctx context.Context, row ports.
 		BaseRef:      row.BaseRef,
 		CreationSHA:  row.CreationSHA,
 		WorktreePath: row.Path,
+		RepoPath:     row.RepoPath,
 		State:        state,
 	})
 }
