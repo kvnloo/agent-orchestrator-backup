@@ -68,6 +68,7 @@ const {
 		acknowledgeAcceptedTurn: vi.fn(),
 		echoBeforeSend: vi.fn(),
 		dropEcho: vi.fn(),
+		rollback: vi.fn(),
 	},
 	conversationState: {
 		models: [] as ChatModel[],
@@ -110,6 +111,7 @@ const sideMocks = vi.hoisted(() => ({
 	stageAttachments: undefined as unknown,
 	settingsReady: undefined as boolean | undefined,
 	connectorRestart: undefined as ConnectorRestart | undefined,
+	rollback: undefined as unknown,
 	workspaceSend: undefined as
 		| undefined
 		| ((text: string, attachments: undefined, clientMessageId: string) => Promise<unknown>),
@@ -210,9 +212,11 @@ vi.mock("./ChatWorkspace", async () => {
 			findRequest,
 			onFindRequestHandled,
 			welcomeHeading,
+			onRollback,
 		}: {
 			connectorDock?: ReactElement<{ restart?: ConnectorRestart }>;
 			welcomeHeading?: string;
+			onRollback?: unknown;
 			importBlock?: string;
 			onSend: typeof sideMocks.workspaceSend;
 			onStageAttachments?: unknown;
@@ -247,6 +251,7 @@ vi.mock("./ChatWorkspace", async () => {
 			sideMocks.attach = onAddToSideChat;
 			sideMocks.agentSwitch = agentSwitch;
 			sideMocks.retryControl = retryControl;
+			sideMocks.rollback = onRollback;
 			const [mountedSessionId] = useState(snapshot.sessionId);
 			return (
 				<div>
@@ -421,6 +426,22 @@ describe("SessionChatSurface recovery", () => {
 		};
 		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={session} /></Wrapper>);
 		expect(conversationCommandArgs.at(-1)).toEqual([session.id, undefined, false, true, "turn-1"]);
+	});
+});
+
+describe("SessionChatSurface rollback", () => {
+	// The undo control is drawn only when ChatWorkspace gets a callback, so an
+	// agent that cannot discard history must not get one.
+	it("offers no undo for an agent that cannot discard history", () => {
+		conversationState.snapshot = { ...snapshotFor(session.id), harness: "agy", capabilities: ["streaming"] };
+		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={session} /></Wrapper>);
+		expect(sideMocks.rollback).toBeUndefined();
+	});
+
+	it("offers the undo when the agent advertises rollback", () => {
+		conversationState.snapshot = { ...snapshotFor(session.id), capabilities: ["rollback"] };
+		render(<Wrapper client={new QueryClient()}><SessionChatSurface session={session} /></Wrapper>);
+		expect(sideMocks.rollback).toBe(conversationCommandState.rollback);
 	});
 });
 
