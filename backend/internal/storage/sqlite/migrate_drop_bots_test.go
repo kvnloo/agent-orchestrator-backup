@@ -12,7 +12,7 @@ import (
 // repo and its events go, 'bot' leaves the vocabulary, and the bot's sessions
 // stay as standalone workers so no conversation is lost.
 func TestDropBotsRemovesBotDataAndVocabulary(t *testing.T) {
-	const before, version = 20261208144840232, 20261208163509922
+	const before, version = 20261208214058723, 20261208214059924
 	db := openMigratedDatabaseCopy(t, before)
 	mustExec(t, db, `INSERT INTO projects (id, path, registered_at) VALUES ('web', '/tmp/web', CURRENT_TIMESTAMP)`)
 	mustExec(t, db, `INSERT INTO bots (id, name, color, created_at, updated_at) VALUES ('bot-1', 'Ops', 'blue', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
@@ -61,7 +61,7 @@ func TestDropBotsRemovesBotDataAndVocabulary(t *testing.T) {
 // The drop runs in one transaction: a failure part way leaves the bot schema
 // as it was, and the next start runs it again cleanly.
 func TestDropBotsRollsBackAndRetriesAfterAFailure(t *testing.T) {
-	const before, version = 20261208144840232, 20261208163509922
+	const before, version = 20261208214058723, 20261208214059924
 	db := openMigratedDatabaseCopy(t, before)
 	// An index on bot_repo_id makes dropping that column fail after
 	// parent_session_id was already dropped.
