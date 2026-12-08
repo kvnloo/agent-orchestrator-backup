@@ -1,4 +1,3 @@
--- +goose NO TRANSACTION
 -- +goose Up
 -- Bots are retired: Orchestrator V2 shows projects as bots instead. Bots and
 -- their repos are not carried over; none are expected, since bots were never

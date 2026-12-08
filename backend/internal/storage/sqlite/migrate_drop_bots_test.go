@@ -4,6 +4,8 @@ package sqlite
 
 import (
 	"testing"
+
+	"github.com/pressly/goose/v3"
 )
 
 // An install that turned bots on and made one upgrades cleanly: the bot, its
@@ -54,4 +56,31 @@ func TestDropBotsRemovesBotDataAndVocabulary(t *testing.T) {
 	if err := db.QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
 		t.Fatalf("integrity after drop = %q, %v", integrity, err)
 	}
+}
+
+// The drop runs in one transaction: a failure part way leaves the bot schema
+// as it was, and the next start runs it again cleanly.
+func TestDropBotsRollsBackAndRetriesAfterAFailure(t *testing.T) {
+	const before, version = 20261208144840232, 20261208163509922
+	db := openMigratedDatabaseCopy(t, before)
+	// An index on bot_repo_id makes dropping that column fail after
+	// parent_session_id was already dropped.
+	mustExec(t, db, `CREATE INDEX block_bot_repo_drop ON sessions (bot_repo_id, id)`)
+	gooseMu.Lock()
+	err := goose.UpTo(db, "migrations", version)
+	gooseMu.Unlock()
+	if err == nil {
+		t.Fatal("the drop went through despite the blocking index")
+	}
+	var tables, columns int
+	if err := db.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('bots', 'bot_repos', 'session_bot_repos')),
+		(SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name IN ('bot_id', 'bot_repo_id', 'parent_session_id'))`).Scan(&tables, &columns); err != nil {
+		t.Fatal(err)
+	}
+	if tables != 3 || columns != 3 {
+		t.Fatalf("after a failed drop: bot tables=%d bot columns=%d, want the schema untouched", tables, columns)
+	}
+	mustExec(t, db, `DROP INDEX block_bot_repo_drop`)
+	upTo(t, db, version)
 }

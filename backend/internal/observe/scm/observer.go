@@ -1347,6 +1347,19 @@ func (o *Observer) discoverSubjects(ctx context.Context) (map[string]*subject, [
 		if branch == "" {
 			continue
 		}
+		if sess.ProjectID == "" {
+			// A standalone session has no project repo to discover new PRs in,
+			// but PRs it already tracks (a preserved bot worker's, say) keep
+			// refreshing from the repo each one records.
+			repos, err := o.trackedPRRepos(ctx, sess)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := o.addTrackedSubjects(ctx, out, sess, branch, repos); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		proj, ok := projects[sess.ProjectID]
 		if !ok {
 			p, found, err := o.store.GetProject(ctx, string(sess.ProjectID))
@@ -1418,6 +1431,25 @@ func (o *Observer) addTrackedSubjects(ctx context.Context, out map[string]*subje
 		out[key] = &subject{session: sess, repo: prRepo, branch: branch, known: pr, hasPR: true}
 	}
 	return nil
+}
+
+// trackedPRRepos are the repos of the PRs a session tracks that record their
+// own provider, host and repo.
+func (o *Observer) trackedPRRepos(ctx context.Context, sess domain.SessionRecord) ([]ports.SCMRepo, error) {
+	prs, err := o.store.ListPRsBySession(ctx, sess.ID)
+	if err != nil {
+		return nil, err
+	}
+	var repos []ports.SCMRepo
+	for _, pr := range trackedPRsForSession(sess, prs) {
+		if pr.Provider == "" || pr.Host == "" || pr.Repo == "" {
+			continue
+		}
+		if repo, ok := repoForTrackedPR(pr, nil); ok {
+			repos = append(repos, repo)
+		}
+	}
+	return repos, nil
 }
 
 // The stored origin remains usable when the checkout is temporarily unavailable.
