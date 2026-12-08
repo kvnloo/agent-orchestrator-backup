@@ -25,6 +25,10 @@ const ReportInterruptWindow = 3 * time.Minute
 // waits before its next delivery attempt.
 const OrchestratorBusyRetry = 30 * time.Second
 
+// NoOrchestratorRetry is how long a project's reports wait, still pending,
+// before AO looks again for an orchestrator to deliver them to.
+const NoOrchestratorRetry = time.Minute
+
 // DefaultMaxDeliveryAttempts is the upper bound on delivery attempts for a
 // report batch before transitioning it to a terminal failed state.
 const DefaultMaxDeliveryAttempts = 10
@@ -360,12 +364,15 @@ func (c *Coordinator) deliverProject(ctx context.Context, projectID domain.Proje
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return errors.Errorf("project %s has no active orchestrator", projectID)
-	}
 	batch, err := c.claim(ctx, projectID)
 	if err != nil || len(batch.Reports) == 0 {
 		return err
+	}
+	if !ok {
+		// Its reports stay pending, but not first in line: a project with no
+		// orchestrator once held every other project's reports back for weeks.
+		_, deferErr := c.store.DeferReportBatch(ctx, batch.ProjectID, batch.Token, c.now().UTC().Add(NoOrchestratorRetry), "project has no active orchestrator")
+		return deferErr
 	}
 	// Terminal orchestrators queue typed input during a turn, and a Ctrl-C
 	// there cancels the running turn or a prompt that was just submitted, so
@@ -680,6 +687,12 @@ func (b PreparedBatch) Render() string {
 		if text != "" {
 			out.WriteString("\n")
 			out.WriteString(text)
+		}
+		switch report.Audience {
+		case domain.ReportForOrchestrator:
+			fmt.Fprintf(&out, "\nThis asks you. Answer it with `ao send --session %s`, or if only the user can decide, hand it to them with `ao session escalate %s`. Unanswered for 30 minutes, it becomes the user's question.", report.SessionID, report.SessionID)
+		case domain.ReportForUser:
+			out.WriteString("\nThis asks the user, and shows as their question.")
 		}
 		for _, output := range report.Outputs {
 			fmt.Fprintf(&out, "\n%s: %s", output.Kind, output.Reference)

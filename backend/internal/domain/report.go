@@ -80,6 +80,16 @@ const (
 	ReportDone       ReportState = "done"
 )
 
+// ReportAudience is who a question or stuck report asks.
+type ReportAudience string
+
+// Report audiences. A report with none asks the user, as every report did
+// before audiences.
+const (
+	ReportForUser         ReportAudience = "user"
+	ReportForOrchestrator ReportAudience = "orchestrator"
+)
+
 // Valid reports whether s is a supported structured state.
 func (s ReportState) Valid() bool {
 	switch s {
@@ -153,6 +163,12 @@ type ReportRecord struct {
 	AcknowledgedAt     time.Time
 	LastError          string
 	DeliveryBatchID    string
+	// Audience is who a question or stuck report asks, and AudienceSessionID
+	// the orchestrator asked. EscalatedAt is when that orchestrator handed
+	// the question on to the user.
+	Audience          ReportAudience
+	AudienceSessionID SessionID
+	EscalatedAt       time.Time
 }
 
 // ErrInvalidReport reports an invalid report or delivery transition input.

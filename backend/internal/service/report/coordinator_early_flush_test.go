@@ -227,8 +227,13 @@ func TestCoordinatorEarlyFlushWithoutOrchestratorKeepsDeadline(t *testing.T) {
 		t.Fatalf("state = %s, want pending", h.store.reports[0].DeliveryState)
 	}
 	h.now = start.Add(domain.ReportSettlementWindow)
-	if delay, err := h.c.RunDue(context.Background()); err == nil || delay != time.Second {
-		t.Fatalf("due without orchestrator delay = %v, err = %v; want today's retry", delay, err)
+	// Due with no orchestrator: still pending, looked at again in a minute,
+	// and not first in line meanwhile.
+	if delay, err := h.c.RunDue(context.Background()); err != nil || delay != NoOrchestratorRetry {
+		t.Fatalf("due without orchestrator delay = %v, err = %v; want %v", delay, err, NoOrchestratorRetry)
+	}
+	if h.store.reports[0].DeliveryState != domain.ReportPending {
+		t.Fatalf("state = %s, want pending", h.store.reports[0].DeliveryState)
 	}
 }
 

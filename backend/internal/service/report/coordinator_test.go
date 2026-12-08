@@ -52,12 +52,13 @@ func TestCoordinatorRoutesAtAttemptAndLeavesPendingWithoutOrchestrator(t *testin
 	store.add(reportAt("need", "worker", now, now, "decision"))
 	delivery := &coordinatorDelivery{}
 	c := NewCoordinator(CoordinatorDeps{Store: store, Delivery: delivery, Now: func() time.Time { return now }, RetryDelay: time.Second})
-	if delay, err := c.RunDue(context.Background()); err == nil || delay != time.Second {
+	if delay, err := c.RunDue(context.Background()); err != nil || delay != NoOrchestratorRetry {
 		t.Fatalf("no orchestrator delay = %v, err = %v", delay, err)
 	}
-	if store.reports[0].DeliveryState != domain.ReportPending {
-		t.Fatalf("state = %s, want pending", store.reports[0].DeliveryState)
+	if store.reports[0].DeliveryState != domain.ReportPending || !store.reports[0].AvailableAt.Equal(now.Add(NoOrchestratorRetry)) {
+		t.Fatalf("state = %s available %s, want pending at %s", store.reports[0].DeliveryState, store.reports[0].AvailableAt, now.Add(NoOrchestratorRetry))
 	}
+	now = now.Add(NoOrchestratorRetry)
 	store.sessions = []domain.SessionRecord{
 		{ID: "old", ProjectID: "p", Kind: domain.KindOrchestrator, Mode: domain.SessionModeChat, IsTerminated: true, CreatedAt: now},
 		{ID: "replacement", ProjectID: "p", Kind: domain.KindOrchestrator, Mode: domain.SessionModeChat, CreatedAt: now.Add(time.Second)},
@@ -101,6 +102,32 @@ func TestCoordinatorStuckInterruptRateLimitAndCoalescing(t *testing.T) {
 	}
 	if len(delivery.submissions) != 1 {
 		t.Fatalf("throttled repeat created an extra wakeup: %#v", delivery.submissions)
+	}
+}
+
+// nodeterm's reports from Oct 28 had no orchestrator to go to, and every
+// later report of every project waited behind them: immybot's orchestrator
+// saw none of 71 reports, questions among them, for half a day. A project with
+// no orchestrator waits, and the others' reports go out.
+func TestCoordinatorProjectWithoutOrchestratorDoesNotHoldUpOtherProjects(t *testing.T) {
+	now := time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)
+	store := newCoordinatorStore(now)
+	store.sessions = []domain.SessionRecord{{ID: "immybot-434", ProjectID: "q", Kind: domain.KindOrchestrator, Mode: domain.SessionModeChat}}
+	question := reportAt("q-1", "worker-q", now, now, "A or B?")
+	question.ProjectID, question.State = "q", domain.ReportNeedsInput
+	store.add(reportAt("p-1", "worker-p", now.Add(-24*time.Hour), now.Add(-24*time.Hour), "p finished"), question)
+	delivery := &coordinatorDelivery{}
+	c := NewCoordinator(CoordinatorDeps{Store: store, Delivery: delivery, Now: func() time.Time { return now }, NewToken: func() string { return "claim" }})
+	if _, err := c.RunDue(context.Background()); err != nil {
+		t.Fatalf("RunDue: %v", err)
+	}
+	if len(delivery.submissions) != 1 || delivery.submissions[0].target != "immybot-434" {
+		t.Fatalf("submissions = %#v, want q's question delivered past p's orphaned reports", delivery.submissions)
+	}
+	for _, rec := range store.reports {
+		if rec.ID == "p-1" && rec.DeliveryState != domain.ReportPending {
+			t.Fatalf("p's report = %s, want it left pending", rec.DeliveryState)
+		}
 	}
 }
 
@@ -1132,4 +1159,19 @@ func (d *coordinatorDelivery) submitted() []coordinatorSubmission {
 func (d *coordinatorDelivery) Interrupt(_ context.Context, target domain.SessionID) error {
 	d.interrupts = append(d.interrupts, target)
 	return nil
+}
+
+// The orchestrator sees which questions ask it, and how to answer or hand one
+// on; a question for the user says so.
+func TestRenderTellsTheOrchestratorWhichQuestionsAskIt(t *testing.T) {
+	batch := PreparedBatch{Reports: []domain.ReportRecord{
+		{ID: "a", SessionID: "immybot-470", ProjectID: "immybot", State: domain.ReportNeedsInput, Note: "Wait for master's fix?", RepeatCount: 1, Audience: domain.ReportForOrchestrator, AudienceSessionID: "immybot-434"},
+		{ID: "b", SessionID: "immybot-268", ProjectID: "immybot", State: domain.ReportNeedsInput, Note: "Darren, A, B, or C?", RepeatCount: 1, Audience: domain.ReportForUser},
+	}}
+	got := batch.Render()
+	for _, want := range []string{"This asks you.", "ao send --session immybot-470", "ao session escalate immybot-470", "This asks the user"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("render = %q, want %q", got, want)
+		}
+	}
 }
