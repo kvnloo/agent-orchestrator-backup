@@ -2921,6 +2921,12 @@ func TestReviewThreadSideRoundTrips(t *testing.T) {
 	}
 }
 
+func TestAppSettingsErrorsCarryOriginStack(t *testing.T) {
+	s := newTestStore(t)
+	err := s.SetDefaultSessionMode(context.Background(), "bogus", time.Now())
+	errorstest.RequireOriginStack(t, err, "storage/sqlite/store")
+}
+
 func TestSetSessionParentRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
@@ -2977,10 +2983,4 @@ func TestListPRFactsCarriesThePolledPRSize(t *testing.T) {
 	if got := facts[r.ID]; len(got) != 1 || got[0].Additions != 120 || got[0].Deletions != 30 {
 		t.Fatalf("PR facts = %+v, want the polled size +120 -30", got)
 	}
-}
-
-func TestAppSettingsErrorsCarryOriginStack(t *testing.T) {
-	s := newTestStore(t)
-	err := s.SetDefaultSessionMode(context.Background(), "bogus", time.Now())
-	errorstest.RequireOriginStack(t, err, "storage/sqlite/store")
 }
