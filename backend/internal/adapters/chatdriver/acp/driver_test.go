@@ -7811,3 +7811,24 @@ func TestOMPACPThinkingRejectionSurfacesAsError(t *testing.T) {
 		t.Fatal("applyTurnSettings: want error when OMP rejects thinking level, got nil")
 	}
 }
+
+func TestPersistentHostLaunchAuthRejectionIsNotDriverUnavailable(t *testing.T) {
+	for _, authErr := range []error{ports.ErrAgentAuthRequired, ports.ErrChatAuthRequired} {
+		driver := New(Config{
+			Harness: domain.HarnessClaudeCode,
+			Launch: func(context.Context, LaunchConfig) (Launch, error) {
+				return Launch{}, authErr
+			},
+		}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		driver.connectHost = func(ctx context.Context, cfg persistenthost.Config) (*persistenthost.Transport, error) {
+			_, err := cfg.Prepare(ctx)
+			return nil, err
+		}
+		_, err := driver.Start(context.Background(), ports.ChatStartConfig{
+			SessionID: "auth-rejected", DataDir: t.TempDir(), WorkspacePath: t.TempDir(), ProviderScopeID: "scope",
+		})
+		if !errors.Is(err, authErr) || errors.Is(err, ports.ErrChatDriverUnavailable) {
+			t.Fatalf("Start error = %v, want %v without %v", err, authErr, ports.ErrChatDriverUnavailable)
+		}
+	}
+}
