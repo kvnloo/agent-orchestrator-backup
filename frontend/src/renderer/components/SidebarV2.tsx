@@ -193,7 +193,6 @@ import { BotMascot } from "./bots/BotMascot";
 import { BotsSidebarRail, BotsSidebarSection } from "./bots/BotsSidebarSection";
 import { isProjectBotWorkspace } from "./projectbots/ProjectBotsSidebar";
 import { useOrchestratorMode } from "../hooks/useOrchestratorMode";
-import { isBotSession } from "../lib/bots";
 import { isMacPlatform } from "../lib/platform";
 import { useCloudSession } from "../lib/cloud-session";
 import type { RemoteHost } from "../hooks/useRemoteHosts";
@@ -1102,7 +1101,7 @@ export const SidebarV2 = memo(function SidebarV2({
 		const add = (workspace: WorkspaceSummary, routeOf: (session: WorkspaceSession) => string) => {
 			for (const session of workerSessions(workspace.sessions)) {
 				// The Bots section lists a bot's home, as in the grouped view and the keyboard order.
-				if (session.isTerminated === true || isBotSession(session)) continue;
+				if (session.isTerminated === true) continue;
 				const hostId = session.hostId ?? workspace.hostId;
 				const key = sessionUiKey(session.id, hostId);
 				if (seen.has(key)) continue;
@@ -2670,12 +2669,12 @@ const ProjectItem = memo(function ProjectItem({
 
 /** Whether the Scratchpad section lists the session: a worker that is not archived. */
 function scratchpadListsSession(session: WorkspaceSession): boolean {
-	return !isOrchestratorSession(session) && !isBotSession(session) && session.isTerminated !== true;
+	return !isOrchestratorSession(session) && session.isTerminated !== true;
 }
 
 /** Whether the session is in the Scratchpad's archive (the /sessions page). */
 function scratchpadArchivesSession(session: WorkspaceSession): boolean {
-	return !isOrchestratorSession(session) && !isBotSession(session) && isArchivedSession(session);
+	return !isOrchestratorSession(session) && isArchivedSession(session);
 }
 
 /** The Scratchpad section's own fields, for when it holds Cloud standalone agents alone. */

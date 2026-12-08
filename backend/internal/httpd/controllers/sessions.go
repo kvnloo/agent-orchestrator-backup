@@ -3197,9 +3197,7 @@ func orchestratorID(r *http.Request) domain.SessionID {
 func parseSessionListFilter(r *http.Request) (sessionsvc.ListFilter, error) {
 	q := r.URL.Query()
 	filter := sessionsvc.ListFilter{
-		ProjectID:       domain.ProjectID(q.Get("project")),
-		BotID:           domain.BotID(q.Get("botId")),
-		ParentSessionID: domain.SessionID(q.Get("parentSessionId")),
+		ProjectID: domain.ProjectID(q.Get("project")),
 	}
 	if raw := q.Get("active"); raw != "" {
 		active, err := strconv.ParseBool(raw)

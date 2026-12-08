@@ -28,9 +28,9 @@ type UpdateRepoInput struct {
 	Setup domain.WorkspaceRepoSetup `json:"setup"`
 }
 
-// ProjectFilesWriter rewrites the files Orchestrator keeps in a project's live
+// FilesWriter rewrites the files Orchestrator keeps in a project's live
 // orchestrator folders (REPOS.md, OBJECTIVE.md) after the project changes.
-type ProjectFilesWriter interface {
+type FilesWriter interface {
 	WriteProjectFiles(ctx context.Context, projectID domain.ProjectID) error
 }
 
@@ -434,7 +434,7 @@ func (m *Service) addRepos(ctx context.Context, row domain.ProjectRecord, existi
 			return row, apierr.Invalid("PROJECT_PATH_MISSING", "The project folder is missing on disk", map[string]any{"path": row.Path})
 		}
 		converted, cfg := convertedRepos(row, existing)
-		repos := append(converted, added...)
+		repos := slices.Concat(converted, added)
 		root, err := m.buildOwnedRoot(ctx, domain.ProjectID(row.ID), repos)
 		if err != nil {
 			return row, err
@@ -484,7 +484,8 @@ func convertedRepos(row domain.ProjectRecord, existing []domain.WorkspaceRepoRec
 		},
 	}
 	cfg.DefaultBranch, cfg.Symlinks, cfg.PostCreate, cfg.PreRemove = "", nil, nil, nil
-	repos := []domain.WorkspaceRepoRecord{original}
+	repos := make([]domain.WorkspaceRepoRecord, 0, 1+len(existing))
+	repos = append(repos, original)
 	for _, child := range existing {
 		child.SourcePath = child.SourcePathUnder(row.Path)
 		child.RelativePath = rootName + "/" + child.RelativePath
@@ -504,7 +505,7 @@ func (m *Service) buildOwnedRoot(ctx context.Context, id domain.ProjectID, repos
 
 func (m *Service) buildOwnedRootAt(ctx context.Context, root string, names []string) (string, error) {
 	parent := filepath.Dir(root)
-	if err := os.MkdirAll(parent, 0o755); err != nil {
+	if err := os.MkdirAll(parent, 0o750); err != nil {
 		return "", apierr.Internal("PROJECT_ROOT_CREATE_FAILED", "Failed to create the project root")
 	}
 	tmp, err := os.MkdirTemp(parent, "."+filepath.Base(root)+"-")

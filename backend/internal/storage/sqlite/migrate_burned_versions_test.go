@@ -331,6 +331,7 @@ var shippedMigrations = map[int64]string{
 	20261205130000000: "20261205130000000_usage_browser_tool_switch.sql",
 	20261206130229175: "20261206130229175_sessions_cdc_preserved_updated_at.sql",
 	20261208144840232: "20261208144840232_project_repos_columns.sql",
+	20261208163509922: "20261208163509922_drop_bots.sql",
 	20261208165929682: "20261208165929682_queued_turn_provider_switch.sql",
 }
 
