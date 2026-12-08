@@ -18,7 +18,6 @@ import { Button } from "../ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import { useResolvedTheme, useUiStore } from "../../stores/ui-store";
 import { BayerVortex } from "./BayerVortex";
-import { CreditsSection } from "./CreditsSection";
 import { SettingsSection } from "./SettingsSection";
 import { SettingsUpgradeNudge, useUpgradeNudge } from "../nudges/Nudges";
 
@@ -172,177 +171,173 @@ function BillingSectionInner({ titleHidden }: { titleHidden?: boolean }) {
 	const spinner = <Loader2 className="size-icon-sm animate-spin" aria-hidden="true" />;
 
 	return (
-		<>
-			<SettingsSection title={title} sectionId="billing" titleHidden={titleHidden}>
-				<SettingsUpgradeNudge shown={upgradeNudge} />
-				{summary.exempt ? <p className="settings-row-bar text-sm text-settings-muted">{t("settings.billing.exempt")}</p> : null}
-				{endsAt ? (
-					<div className="settings-row-bar">
-						<p className="min-w-0 text-pretty text-xs text-settings-muted">
-							{t("settings.billing.cancelNotice", { plan: planName(currentPlan), date: endsAt })}
-						</p>
-						{manage ? (
-							<Button size="sm" variant="quiet" disabled={pending !== null} onClick={() => void openPortal()}>
-								{pending === "portal" ? spinner : <ExternalLink className="size-icon-sm" aria-hidden="true" />}
-								{t("settings.billing.keepPlan", { plan: planName(currentPlan) })}
-							</Button>
-						) : null}
-					</div>
-				) : null}
-				{planEnded ? (
-					<p className="settings-row-bar text-pretty text-xs text-settings-muted">{t("settings.billing.planEnded")}</p>
-				) : null}
-				{trialing ? (
-					<div className="settings-row-bar">
-						<p className="min-w-0 text-pretty text-xs text-settings-muted">
-							{trialEnds
-								? t("settings.billing.trialNotice", { plan: planName(currentPlan), date: trialEnds })
-								: t("settings.billing.trialNoticeNoDate", { plan: planName(currentPlan) })}
-						</p>
-						{manage ? (
-							<Button size="sm" variant="quiet" disabled={pending !== null} onClick={() => void openPortal()}>
-								{pending === "portal" && portalFor === "" ? spinner : <ExternalLink className="size-icon-sm" aria-hidden="true" />}
-								{t("settings.billing.manageBilling")}
-							</Button>
-						) : null}
-					</div>
-				) : null}
-				{renewsAt ? (
-					<p className="settings-row-bar text-pretty text-xs text-settings-muted">
-						{t(summary.billingInterval === "year" ? "settings.billing.renewsYearly" : "settings.billing.renewsMonthly", { plan: planName(currentPlan), date: renewsAt })}
+		<SettingsSection title={title} sectionId="billing" titleHidden={titleHidden}>
+			<SettingsUpgradeNudge shown={upgradeNudge} />
+			{summary.exempt ? <p className="settings-row-bar text-sm text-settings-muted">{t("settings.billing.exempt")}</p> : null}
+			{endsAt ? (
+				<div className="settings-row-bar">
+					<p className="min-w-0 text-pretty text-xs text-settings-muted">
+						{t("settings.billing.cancelNotice", { plan: planName(currentPlan), date: endsAt })}
 					</p>
-				) : null}
-				{lapsed && manage ? (
-					<div role="alert" className="settings-row-bar">
-						<p className="min-w-0 text-pretty text-xs text-error">{t("settings.billing.paymentFailed")}</p>
-						<Button size="sm" disabled={pending !== null} onClick={() => void openPortal()}>
+					{manage ? (
+						<Button size="sm" variant="quiet" disabled={pending !== null} onClick={() => void openPortal()}>
 							{pending === "portal" ? spinner : <ExternalLink className="size-icon-sm" aria-hidden="true" />}
-							{t("settings.billing.updatePayment")}
+							{t("settings.billing.keepPlan", { plan: planName(currentPlan) })}
 						</Button>
-					</div>
-				) : null}
-				{yearlyOffered ? (
-					<Tabs value={interval} onValueChange={(value) => setChosen({ orgId, interval: value === "year" ? "year" : "month" })}>
-						<TabsList aria-label={t("settings.billing.billingPeriod")}>
-							<TabsTrigger value="month">{t("settings.billing.monthly")}</TabsTrigger>
-							<TabsTrigger value="year">
-								{t("settings.billing.yearly")}
-								{savings.percent > 0 ? (
-									<span className="text-xs font-normal text-settings-muted">
-										{t(savings.uniform ? "settings.billing.yearlySavings" : "settings.billing.yearlySavingsUpTo", { percent: savings.percent })}
-									</span>
-								) : null}
-							</TabsTrigger>
-						</TabsList>
-					</Tabs>
-				) : null}
-				<div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-					<PlanCard
-						plan="free"
-						name={t("settings.billing.planFree")}
-						amount="$0"
-						interval={t(interval === "year" ? "settings.billing.intervalYear" : "settings.billing.intervalMonth")}
-						features={[
-							t("settings.billing.freeLocal"),
-							t("settings.billing.freeAgents"),
-							t("settings.billing.freeOrchestrator"),
-							t("settings.billing.freeDevices"),
-							t("settings.billing.freeNetwork"),
-							// Free includes the free hour in Orchestrator Cloud while it is left.
-							...(freeMinutesLeft > 0 ? [t("cloudFree.planFeature", { minutes: freeMinutesLeft })] : []),
-						]}
-						excluded={freeMinutesLeft > 0 ? [] : [t("settings.billing.freeNoCloud")]}
-						current={currentPlan === "free"}
-						action={endsAt ? (
-							<span className="text-control text-settings-muted">{t("settings.billing.freeStarts", { date: endsAt })}</span>
-						) : subscribed && manage ? (
-							<Button size="sm" variant="secondary" className="w-full" disabled={pending !== null} onClick={() => void openCancel()}>
-								{pending === "portal:cancel" ? spinner : null}
-								{t("settings.billing.downgrade")}
-							</Button>
-						) : null}
-						t={t}
-					/>
-					{offers.map((offer) => {
-						// A plan not sold yearly keeps its monthly price, and says so, in the yearly view.
-						const shown = interval === "year" && offer.yearly ? offer.yearly : offer;
-						const shownInterval: CloudCpBillingInterval = shown === offer ? "month" : "year";
-						const onPlan = currentPlan === offer.name;
-						// The org's plan at the period it pays. A plan no longer sold yearly has only its
-						// monthly price to show, so a yearly subscription to it is still current there.
-						const isCurrent = onPlan && (shownInterval === subscribedInterval || !offer.yearly);
-						const recommended = upgradeNudge ? offer.name === upgradeNudge.nudge.next.name : !subscribed && offer.name === RECOMMENDED_PLAN;
-						const busy = pending === `checkout:${offer.name}` || (pending === "portal" && portalFor === offer.name);
-						const openPlanPortal = () => {
-							setPortalFor(offer.name);
-							void openPortal();
-						};
-						// The control plane sets trialDays only when this org can still start a free trial.
-						const trialDays = shown.trialDays ?? 0;
-						let label = trialDays > 0 ? t("settings.billing.startTrial", { count: trialDays }) : t("settings.billing.upgrade");
-						let onClick: () => void = () => void openCheckout(offer.name, shownInterval);
-						if (isCurrent) {
-							label = t("settings.billing.manage");
-							onClick = openPlanPortal;
-						} else if (onPlan) {
-							// The same plan at the other billing period: a subscription changes in the Portal.
-							label = t(shownInterval === "year" ? "settings.billing.switchToYearly" : "settings.billing.switchToMonthly");
-							onClick = openPlanPortal;
-						} else if (subscribed) {
-							label = t("settings.billing.switchPlan");
-							onClick = openPlanPortal;
-						}
-						return (
-							<PlanCard
-								key={offer.name}
-								plan={offer.name}
-								name={planName(offer.name)}
-								{...offerPrice(shown, t)}
-								{...(offer.limits ? planFeatures(offer.name, offer.limits, t) : { features: [] })}
-								current={isCurrent}
-								trial={isCurrent && onTrial}
-								recommended={recommended}
-								action={manage ? (
-									<Button size="sm" variant={recommended ? "primary" : "secondary"}
-										className="w-full" disabled={pending !== null} onClick={onClick}>
-										{busy ? spinner : isCurrent ? <ExternalLink className="size-icon-sm" aria-hidden="true" /> : null}
-										{label}
-									</Button>
-								) : null}
-								t={t}
-							/>
-						);
-					})}
-					<PlanCard
-						plan="enterprise"
-						name={t("settings.billing.planEnterprise")}
-						amount={t("settings.billing.enterprisePrice")}
-						features={[
-							t("settings.billing.enterpriseCollaborate"),
-							t("settings.billing.enterpriseSso"),
-							t("settings.billing.enterpriseSupport"),
-						]}
-						cloudLimits={[
-							t("settings.billing.enterpriseProjects"),
-							t("settings.billing.enterpriseAgents"),
-							t("settings.billing.enterpriseHours"),
-						]}
-						current={false}
-						action={(
-							<Button size="sm" variant="secondary" className="w-full" onClick={() => void aoBridge.app.openExternal(ENTERPRISE_BOOKING_URL)}>
-								<ExternalLink className="size-icon-sm" aria-hidden="true" />
-								{t("settings.billing.talkToFounder")}
-							</Button>
-						)}
-						t={t}
-					/>
+					) : null}
 				</div>
-				{manage ? null : <p className="px-1 text-xs text-muted-foreground">{t("settings.billing.adminOnly")}</p>}
-				{actionError ? <p role="alert" className="px-1 text-xs text-destructive">{actionError}</p> : null}
-			</SettingsSection>
-			{/* Running on credits is the owners' and admins' to change; a role the renderer does not know leaves it to the control plane. */}
-			<CreditsSection orgId={orgId} summary={summary} canChangeOverflow={offering.org?.role === undefined || manage} onCheckoutOpened={() => setPollUntil(Date.now() + POLL_WINDOW_MS)} />
-		</>
+			) : null}
+			{planEnded ? (
+				<p className="settings-row-bar text-pretty text-xs text-settings-muted">{t("settings.billing.planEnded")}</p>
+			) : null}
+			{trialing ? (
+				<div className="settings-row-bar">
+					<p className="min-w-0 text-pretty text-xs text-settings-muted">
+						{trialEnds
+							? t("settings.billing.trialNotice", { plan: planName(currentPlan), date: trialEnds })
+							: t("settings.billing.trialNoticeNoDate", { plan: planName(currentPlan) })}
+					</p>
+					{manage ? (
+						<Button size="sm" variant="quiet" disabled={pending !== null} onClick={() => void openPortal()}>
+							{pending === "portal" && portalFor === "" ? spinner : <ExternalLink className="size-icon-sm" aria-hidden="true" />}
+							{t("settings.billing.manageBilling")}
+						</Button>
+					) : null}
+				</div>
+			) : null}
+			{renewsAt ? (
+				<p className="settings-row-bar text-pretty text-xs text-settings-muted">
+					{t(summary.billingInterval === "year" ? "settings.billing.renewsYearly" : "settings.billing.renewsMonthly", { plan: planName(currentPlan), date: renewsAt })}
+				</p>
+			) : null}
+			{lapsed && manage ? (
+				<div role="alert" className="settings-row-bar">
+					<p className="min-w-0 text-pretty text-xs text-error">{t("settings.billing.paymentFailed")}</p>
+					<Button size="sm" disabled={pending !== null} onClick={() => void openPortal()}>
+						{pending === "portal" ? spinner : <ExternalLink className="size-icon-sm" aria-hidden="true" />}
+						{t("settings.billing.updatePayment")}
+					</Button>
+				</div>
+			) : null}
+			{yearlyOffered ? (
+				<Tabs value={interval} onValueChange={(value) => setChosen({ orgId, interval: value === "year" ? "year" : "month" })}>
+					<TabsList aria-label={t("settings.billing.billingPeriod")}>
+						<TabsTrigger value="month">{t("settings.billing.monthly")}</TabsTrigger>
+						<TabsTrigger value="year">
+							{t("settings.billing.yearly")}
+							{savings.percent > 0 ? (
+								<span className="text-xs font-normal text-settings-muted">
+									{t(savings.uniform ? "settings.billing.yearlySavings" : "settings.billing.yearlySavingsUpTo", { percent: savings.percent })}
+								</span>
+							) : null}
+						</TabsTrigger>
+					</TabsList>
+				</Tabs>
+			) : null}
+			<div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+				<PlanCard
+					plan="free"
+					name={t("settings.billing.planFree")}
+					amount="$0"
+					interval={t(interval === "year" ? "settings.billing.intervalYear" : "settings.billing.intervalMonth")}
+					features={[
+						t("settings.billing.freeLocal"),
+						t("settings.billing.freeAgents"),
+						t("settings.billing.freeOrchestrator"),
+						t("settings.billing.freeDevices"),
+						t("settings.billing.freeNetwork"),
+						// Free includes the free hour in Orchestrator Cloud while it is left.
+						...(freeMinutesLeft > 0 ? [t("cloudFree.planFeature", { minutes: freeMinutesLeft })] : []),
+					]}
+					excluded={freeMinutesLeft > 0 ? [] : [t("settings.billing.freeNoCloud")]}
+					current={currentPlan === "free"}
+					action={endsAt ? (
+						<span className="text-control text-settings-muted">{t("settings.billing.freeStarts", { date: endsAt })}</span>
+					) : subscribed && manage ? (
+						<Button size="sm" variant="secondary" className="w-full" disabled={pending !== null} onClick={() => void openCancel()}>
+							{pending === "portal:cancel" ? spinner : null}
+							{t("settings.billing.downgrade")}
+						</Button>
+					) : null}
+					t={t}
+				/>
+				{offers.map((offer) => {
+					// A plan not sold yearly keeps its monthly price, and says so, in the yearly view.
+					const shown = interval === "year" && offer.yearly ? offer.yearly : offer;
+					const shownInterval: CloudCpBillingInterval = shown === offer ? "month" : "year";
+					const onPlan = currentPlan === offer.name;
+					// The org's plan at the period it pays. A plan no longer sold yearly has only its
+					// monthly price to show, so a yearly subscription to it is still current there.
+					const isCurrent = onPlan && (shownInterval === subscribedInterval || !offer.yearly);
+					const recommended = upgradeNudge ? offer.name === upgradeNudge.nudge.next.name : !subscribed && offer.name === RECOMMENDED_PLAN;
+					const busy = pending === `checkout:${offer.name}` || (pending === "portal" && portalFor === offer.name);
+					const openPlanPortal = () => {
+						setPortalFor(offer.name);
+						void openPortal();
+					};
+					// The control plane sets trialDays only when this org can still start a free trial.
+					const trialDays = shown.trialDays ?? 0;
+					let label = trialDays > 0 ? t("settings.billing.startTrial", { count: trialDays }) : t("settings.billing.upgrade");
+					let onClick: () => void = () => void openCheckout(offer.name, shownInterval);
+					if (isCurrent) {
+						label = t("settings.billing.manage");
+						onClick = openPlanPortal;
+					} else if (onPlan) {
+						// The same plan at the other billing period: a subscription changes in the Portal.
+						label = t(shownInterval === "year" ? "settings.billing.switchToYearly" : "settings.billing.switchToMonthly");
+						onClick = openPlanPortal;
+					} else if (subscribed) {
+						label = t("settings.billing.switchPlan");
+						onClick = openPlanPortal;
+					}
+					return (
+						<PlanCard
+							key={offer.name}
+							plan={offer.name}
+							name={planName(offer.name)}
+							{...offerPrice(shown, t)}
+							{...(offer.limits ? planFeatures(offer.name, offer.limits, t) : { features: [] })}
+							current={isCurrent}
+							trial={isCurrent && onTrial}
+							recommended={recommended}
+							action={manage ? (
+								<Button size="sm" variant={recommended ? "primary" : "secondary"}
+									className="w-full" disabled={pending !== null} onClick={onClick}>
+									{busy ? spinner : isCurrent ? <ExternalLink className="size-icon-sm" aria-hidden="true" /> : null}
+									{label}
+								</Button>
+							) : null}
+							t={t}
+						/>
+					);
+				})}
+				<PlanCard
+					plan="enterprise"
+					name={t("settings.billing.planEnterprise")}
+					amount={t("settings.billing.enterprisePrice")}
+					features={[
+						t("settings.billing.enterpriseCollaborate"),
+						t("settings.billing.enterpriseSso"),
+						t("settings.billing.enterpriseSupport"),
+					]}
+					cloudLimits={[
+						t("settings.billing.enterpriseProjects"),
+						t("settings.billing.enterpriseAgents"),
+						t("settings.billing.enterpriseHours"),
+					]}
+					current={false}
+					action={(
+						<Button size="sm" variant="secondary" className="w-full" onClick={() => void aoBridge.app.openExternal(ENTERPRISE_BOOKING_URL)}>
+							<ExternalLink className="size-icon-sm" aria-hidden="true" />
+							{t("settings.billing.talkToFounder")}
+						</Button>
+					)}
+					t={t}
+				/>
+			</div>
+			{manage ? null : <p className="px-1 text-xs text-muted-foreground">{t("settings.billing.adminOnly")}</p>}
+			{actionError ? <p role="alert" className="px-1 text-xs text-destructive">{actionError}</p> : null}
+		</SettingsSection>
 	);
 }
 
