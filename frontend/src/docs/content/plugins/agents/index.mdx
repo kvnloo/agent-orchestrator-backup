@@ -27,39 +27,43 @@ The current daemon registers the following capabilities. Availability still depe
 | `grok` | Yes | Yes | Yes |
 | `cursor` | Yes | Yes | Yes |
 | `qwen` | Yes | Yes | — |
-| `gemini` | Yes | — | — |
-| `copilot` | Yes | — | Yes |
+| `gemini` | Yes | Yes | — |
+| `copilot` | Yes | Yes | Yes |
 | `kimi` | Yes | Yes | Yes |
-| `muse` | Yes | — | Yes |
+| `muse` | Yes | Yes | Yes |
 | `droid` | Yes | Yes | Yes |
-| `amp` | Yes | — | Yes |
-| `agy` | Yes | — | Yes |
-| `crush` | Yes | — | Yes |
-| `aider` | Yes | — | Yes |
-| `goose` | Yes | — | — |
-| `auggie` | Yes | — | Yes |
-| `continue` | Yes | — | — |
-| `devin` | Yes | — | Yes |
+| `amp` | Yes | Yes | Yes |
+| `agy` | Yes | Yes | Yes |
+| `crush` | Yes | Yes | Yes |
+| `aider` | Yes | Yes | Yes |
+| `goose` | Yes | Yes | — |
+| `auggie` | Yes | Yes | Yes |
+| `continue` | Yes | Yes | — |
+| `devin` | Yes | Yes | Yes |
 | `omp` | Yes | Yes | — |
 | `hermes` | Yes | Yes | — |
-| `cline` | Yes | — | Yes |
-| `kiro` | Yes | — | Yes |
-| `kilocode` | Yes | — | Yes |
-| `vibe` | Yes | — | — |
+| `cline` | Yes | Yes | Yes |
+| `kiro` | Yes | Yes | Yes |
+| `kilocode` | Yes | Yes | Yes |
+| `vibe` | Yes | Yes | — |
 | `pi` | Yes | Yes | Yes |
 | `kimchi` | Yes | Yes | Yes |
-| `prime-agent` | Yes | — | — |
-| `autohand` | Yes | — | Yes |
-| `fx` | Yes | — | — |
+| `prime-agent` | Yes | Yes | — |
+| `autohand` | Yes | Yes | Yes |
+| `fx` | Yes | Yes | — |
 | `unreal-agent` | No | Yes | — |
 | `docker-agent` | No | Yes | — |
-| `mimo-code` | Yes | — | — |
+| `mimo-code` | Yes | Yes | — |
 | `deepseek-harness` | Yes | Yes | — |
-| `openhands` | Yes | — | — |
+| `openhands` | Yes | Yes | — |
 | `command-code` | Yes | Yes | — |
-| `mastra-code` | Yes | — | — |
-| `open-interpreter` | Yes | — | — |
-| `stakpak` | Yes | — | — |
+| `mastra-code` | Yes | Yes | — |
+| `open-interpreter` | Yes | Yes | — |
+| `stakpak` | Yes | Yes | — |
+| `minimax-code` | Yes | Yes | — |
+| `codewhale` | Yes | Yes | — |
+| `memcode` | Yes | Yes | — |
+| `tau` | Yes | Yes | — |
 
 The table shows shipped capabilities, not whether an agent is ready on your machine. Run the catalog for current readiness or when scripting:
 
@@ -73,8 +77,7 @@ The readiness probe reports whether a harness is supported, installed, and authe
 ### fx (experimental)
 
 Install fx from Settings → Agents on macOS or Linux (expected at
-`~/.local/bin/fx`; on Windows use WSL), then spawn it in Terminal UI mode.
-fx Chat is not supported.
+`~/.local/bin/fx`; on Windows use WSL), then spawn it in Terminal UI or Chat mode. Chat uses `fx acp`.
 
 ```bash
 ao spawn --name fx-task --agent fx --mode tui
@@ -82,7 +85,7 @@ ao spawn --name fx-task --agent fx --mode tui
 
 ## Chat versus Terminal UI
 
-Unreal Agent is Chat-only; the other worker adapters provide a terminal interface. These harnesses have structured Chat drivers:
+Unreal Agent and Docker Agent are Chat-only; the other worker adapters provide a terminal interface. Every harness has a Chat driver:
 
 | Harness | Chat transport |
 | --- | --- |
@@ -103,10 +106,30 @@ Unreal Agent is Chat-only; the other worker adapters provide a terminal interfac
 | `docker-agent` | [Docker Agent standalone binary](https://github.com/docker/docker-agent/releases), v1.150.0 or newer; optional native config |
 | `deepseek-harness` | Native ACP (`dsh --profile acp`) |
 | `command-code` | Native ACP (`cmd acp`) |
+| `copilot` | Native ACP (`copilot --acp`) |
+| `agy` | Native ACP (Antigravity) |
+| `auggie` | Native ACP (`auggie --acp`) |
+| `autohand` | ACP adapter (`autohand-acp`) |
+| `cline` | Native ACP (`cline --acp`) |
+| `goose` | Native ACP (`goose acp`) |
+| `kilocode` | Native ACP (`kilocode acp`) |
+| `kiro` | Native ACP (`kiro-cli acp`) |
+| `vibe` | Native ACP (`vibe-acp`) |
+| `gemini` | Native ACP (`gemini --acp`) |
+| `minimax-code` | Native ACP (`mcode acp`) |
+| `mimo-code` | Native ACP (`mimo acp`) |
+| `devin` | Native ACP (`devin acp`) |
+| `muse` | Native ACP (`muse acp`) |
+| `fx` | Native ACP (`fx acp`) |
+| `open-interpreter` | Native ACP (`interpreter acp`) |
+| `stakpak` | Native ACP (`stakpak acp`) |
+| `prime-agent` | Native ACP (`prime-agent --mode acp`) |
+| `openhands` | Native ACP (`openhands acp`) |
+| `aider`, `amp`, `crush`, `continue`, `memcode`, `codewhale`, `mastra-code`, `tau` | Orchestrator's headless bridge (`ao chat-bridge`): one non-interactive provider run per turn |
 
-Every other harness is Terminal UI-only. Choose the initial interface with `ao spawn --mode chat|tui`. Compatible Claude Code and Codex sessions can hand off between Chat and Terminal UI while retaining the Orchestrator session and worktree.
+Choose the initial interface with `ao spawn --mode chat|tui`. Compatible Claude Code and Codex sessions can hand off between Chat and Terminal UI while retaining the Orchestrator session and worktree.
 
-Qwen Chat needs version 0.16 or newer; OMP Chat needs version 15 or newer. MiMo Code needs version 0.1.14 or newer and is Terminal UI-only, as is Gemini. Unreal Agent is built into Orchestrator for macOS/Linux, is Chat-only, and requires bypass permissions because it has no interactive approval flow. DeepSeek Chat uses `dsh --profile acp`. Stakpak is Terminal UI-only: its ACP server does not reload a conversation's history on `session/load`. Check readiness and the provider options offered by your installed Orchestrator version before launching.
+Qwen Chat needs version 0.16 or newer; OMP Chat needs version 15 or newer. Unreal Agent is built into Orchestrator for macOS/Linux, is Chat-only, and requires bypass permissions because it has no interactive approval flow. DeepSeek Chat uses `dsh --profile acp`. Stakpak's ACP server does not reload a conversation's history on `session/load`, so after a restart Stakpak continues without earlier turns in context. Bridged harnesses have no interactive approvals: auto and bypass use each CLI's auto-approve flag, and default runs under the CLI's non-interactive default, which refuses actions that need approval. Check readiness and the provider options offered by your installed Orchestrator version before launching.
 
 Chat registration does not imply interface handoff support. Use the switch action and its disabled reason in the session UI. Experimental reviewer modes and prompts do not sandbox tools or network access.
 
