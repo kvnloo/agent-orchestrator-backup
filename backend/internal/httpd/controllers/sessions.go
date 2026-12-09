@@ -3196,6 +3196,13 @@ func orchestratorID(r *http.Request) domain.SessionID {
 
 func parseSessionListFilter(r *http.Request) (sessionsvc.ListFilter, error) {
 	q := r.URL.Query()
+	// Bots are retired. Refuse their filters rather than ignore them, so an
+	// old client asking for one bot's sessions never gets every session.
+	for _, retired := range []string{"botId", "parentSessionId"} {
+		if q.Has(retired) {
+			return sessionsvc.ListFilter{}, fmt.Errorf("%s is no longer supported: bots were retired; filter by project instead", retired)
+		}
+	}
 	filter := sessionsvc.ListFilter{
 		ProjectID: domain.ProjectID(q.Get("project")),
 	}

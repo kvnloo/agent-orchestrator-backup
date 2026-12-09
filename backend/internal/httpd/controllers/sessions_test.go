@@ -6153,3 +6153,20 @@ func TestSessionsAPI_FileRevisionKeepsBoundarySpacesInPath(t *testing.T) {
 		t.Fatalf("revision read %q, want %q", svc.workspaceRevisionPath, "notes.txt ")
 	}
 }
+
+// Bots are retired: their list filters are refused, never ignored, so an old
+// client cannot mistake every session for one bot's.
+func TestSessionsAPI_ListRefusesRetiredBotFilters(t *testing.T) {
+	svc := newFakeSessionService()
+	srv := newSessionTestServer(t, svc)
+
+	for _, query := range []string{"botId=bot-1", "parentSessionId=home-1"} {
+		body, status, _ := doRequest(t, srv, "GET", "/api/v1/sessions?"+query, "")
+		if status != http.StatusBadRequest || !strings.Contains(string(body), "no longer supported") {
+			t.Fatalf("GET sessions?%s = %d %s, want 400 naming the retired filter", query, status, body)
+		}
+	}
+	if _, status, _ := doRequest(t, srv, "GET", "/api/v1/sessions?project=ao", ""); status != http.StatusOK {
+		t.Fatalf("GET sessions?project=ao = %d, want 200", status)
+	}
+}
