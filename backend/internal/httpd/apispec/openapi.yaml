@@ -32417,6 +32417,7 @@ components:
           - stakpak
           - open-interpreter
           - tau
+          - freehand
           - fake
           type: string
         approvalMode:
@@ -33788,6 +33789,7 @@ components:
           - stakpak
           - open-interpreter
           - tau
+          - freehand
           - cloudflared
           - cua-driver
           type: string
@@ -40248,6 +40250,7 @@ components:
           - stakpak
           - open-interpreter
           - tau
+          - freehand
           type: string
         isolation:
           enum:
