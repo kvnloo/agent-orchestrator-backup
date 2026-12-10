@@ -1165,6 +1165,7 @@ export const ChatComposer = memo(function ChatComposer({
 			return mentionTree(
 				{
 					filePaths,
+					agents: references?.agents ?? [],
 					sessions: references?.sessions ?? [],
 					pullRequests: references?.pullRequests ?? [],
 					artifacts: artifactCandidates,
@@ -1181,6 +1182,7 @@ export const ChatComposer = memo(function ChatComposer({
 				{
 					files: t("mention.section.files"),
 					filesDetail: filePathsTruncated ? PART_OF_WORKTREE : undefined,
+					agents: t("agentSwitch.agents"),
 					sessions: t("mention.section.sessions"),
 					pullRequests: t("mention.section.pullRequests"),
 					artifacts: t("artifacts.title"),
@@ -1206,6 +1208,7 @@ export const ChatComposer = memo(function ChatComposer({
 				...(references
 					? withReferences(files, references, currentTrigger.query, {
 						files: t("mention.section.files"),
+						agents: t("agentSwitch.agents"),
 						sessions: t("mention.section.sessions"),
 						pullRequests: t("mention.section.pullRequests"),
 					})
