@@ -344,6 +344,7 @@ var shippedMigrations = map[int64]string{
 	20261213124755171: "20261213124755171_conversation_settings_cdc.sql",
 	20261213211941578: "20261213211941578_pr_comment_location_cdc.sql",
 	20261213213340892: "20261213213340892_pr_check_url_cdc.sql",
+	20261214110000000: "20261214110000000_allow_freehand_harness.sql",
 }
 
 // burnedVersion reports version numbers that must never be (re)used: they
