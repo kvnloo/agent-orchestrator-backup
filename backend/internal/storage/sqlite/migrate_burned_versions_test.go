@@ -391,6 +391,7 @@ var shippedMigrations = map[int64]string{
 	20261226145254391: "20261226145254391_message_sender_host.sql",
 	20261227094250228: "20261227094250228_follow_up_needs_user.sql",
 	20261227111242049: "20261227111242049_usage_limit_verification.sql",
+	20261228123700000: "20261228123700000_allow_freehand_harness.sql",
 }
 
 // burnedVersion reports version numbers that must never be (re)used: they
