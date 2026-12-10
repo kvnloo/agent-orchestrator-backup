@@ -94,6 +94,8 @@ type Config struct {
 	ValidateTurnSettings         acpdriver.TurnSettingsValidator
 	EncodeProviderConversationID func(string) string
 	DecodeProviderConversationID func(string) (string, error)
+	FixedAgentMode               bool
+	EmptyTurnNotice              string
 
 	// BackgroundTasks and StopBackgroundTask: see acpdriver.Config.
 	BackgroundTasks    func(context.Context, *acpsdk.ClientSideConnection, acpsdk.SessionId) ([]ports.ChatBackgroundTask, error)
@@ -231,6 +233,8 @@ func buildConfig(plugin Plugin, cfg Config, log *slog.Logger) acpdriver.Config {
 		ValidateTurnSettings:         cfg.ValidateTurnSettings,
 		EncodeProviderConversationID: cfg.EncodeProviderConversationID,
 		DecodeProviderConversationID: cfg.DecodeProviderConversationID,
+		FixedAgentMode:               cfg.FixedAgentMode,
+		EmptyTurnNotice:              cfg.EmptyTurnNotice,
 		QuickStop:                    cfg.QuickStop,
 		HideCommand:                  cfg.HideCommand,
 		CompactionMessage:            cfg.CompactionMessage,
