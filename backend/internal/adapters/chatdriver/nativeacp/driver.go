@@ -67,6 +67,8 @@ type Config struct {
 	ResetsConversation func([]acpsdk.ContentBlock) bool
 	// SuppressSessionModes: see acpdriver.Config.SuppressSessionModes.
 	SuppressSessionModes bool
+	// LoadLosesContext: see acpdriver.Config.LoadLosesContext.
+	LoadLosesContext bool
 	// ImplicitWorkspaceDirectories: see acpdriver.Config.
 	ImplicitWorkspaceDirectories bool
 	// PromptErrorFailure restates a session/prompt error. See
@@ -212,6 +214,7 @@ func buildConfig(plugin Plugin, cfg Config, log *slog.Logger) acpdriver.Config {
 		SessionPreamble:              cfg.SessionPreamble,
 		ResetsConversation:           cfg.ResetsConversation,
 		SuppressSessionModes:         cfg.SuppressSessionModes,
+		LoadLosesContext:             cfg.LoadLosesContext,
 		ImplicitWorkspaceDirectories: cfg.ImplicitWorkspaceDirectories,
 		HistoryReconciler:            cfg.HistoryReconciler,
 		NativeHistoryReplay:          cfg.NativeHistoryReplay,

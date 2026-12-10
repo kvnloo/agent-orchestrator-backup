@@ -50,8 +50,9 @@ func (a acpAdapter) ResolveBinary(ctx context.Context) (string, error) {
 // New constructs Autohand's Chat driver over the existing Autohand agent plugin.
 func New(plugin autohandPlugin, log *slog.Logger) ports.ChatDriver {
 	return nativeacp.New(acpAdapter{plugin}, nativeacp.Config{
-		Harness:   domain.HarnessAutohand,
-		Configure: configure,
+		Harness:         domain.HarnessAutohand,
+		Configure:       configure,
+		SessionPreamble: acpdriver.StandingPreamble,
 		PermissionPolicy: acpdriver.StandardPermissionPolicy(
 			ports.PermissionModeAuto, ports.PermissionModeBypassPermissions),
 	}, log)
