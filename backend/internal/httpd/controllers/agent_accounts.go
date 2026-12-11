@@ -71,8 +71,13 @@ func (c *AgentAccountsController) list(w http.ResponseWriter, r *http.Request) {
 		apispec.NotImplemented(w, r, "GET", "/api/v1/agents/accounts")
 		return
 	}
-	views, err := c.Svc.ListDisplay(r.Context(), r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1")
-	c.writeAccountViews(w, r, views, err)
+	refresh := r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1"
+	if r.URL.Query().Get("cached") == "true" || r.URL.Query().Get("cached") == "1" {
+		views, err := c.Svc.ListDisplay(r.Context(), refresh)
+		c.writeAccountViews(w, r, views, err)
+		return
+	}
+	c.writeAccounts(w, r, refresh)
 }
 
 func (c *AgentAccountsController) writeAccounts(w http.ResponseWriter, r *http.Request, refresh bool) {

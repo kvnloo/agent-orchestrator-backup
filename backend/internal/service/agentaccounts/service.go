@@ -339,6 +339,7 @@ func (s *Service) List(ctx context.Context, refresh bool) ([]AccountView, error)
 	return s.list(ctx, refresh, false)
 }
 
+// ListDisplay reuses cached readings while stale accounts refresh in the background.
 func (s *Service) ListDisplay(ctx context.Context, refresh bool) ([]AccountView, error) {
 	return s.list(ctx, refresh, true)
 }
