@@ -167,8 +167,8 @@ export function agentAccountProviderFor(cfg: ServerConfig, harness: string, nowM
 }
 
 /** Every account on the machine. Remembers which harnesses they run (see `agentAccountProviderFor`). */
-export async function listAgentAccounts(cfg: ServerConfig): Promise<AgentAccount[]> {
-	const res = await apiRequest(cfg, API, undefined, READ_TIMEOUT_MS);
+export async function listAgentAccounts(cfg: ServerConfig, refresh = false): Promise<AgentAccount[]> {
+	const res = await apiRequest(cfg, refresh ? `${API}?refresh=true` : API, undefined, READ_TIMEOUT_MS);
 	const accounts = ((await res.json())?.accounts ?? []) as AgentAccount[];
 	const providers = new Map<string, AgentAccountProvider>();
 	for (const account of accounts) {
@@ -180,8 +180,8 @@ export async function listAgentAccounts(cfg: ServerConfig): Promise<AgentAccount
 }
 
 /** The accounts a harness runs on. */
-export async function getAgentAccounts(cfg: ServerConfig, harness: string): Promise<AgentAccount[]> {
-	return (await listAgentAccounts(cfg)).filter((account) => agentAccountHarness(account) === harness);
+export async function getAgentAccounts(cfg: ServerConfig, harness: string, refresh = false): Promise<AgentAccount[]> {
+	return (await listAgentAccounts(cfg, refresh)).filter((account) => agentAccountHarness(account) === harness);
 }
 
 export async function getSessionAgentAccount(cfg: ServerConfig, sessionId: string, provider: AgentAccountProvider): Promise<string | undefined> {
@@ -194,12 +194,12 @@ export async function getSessionAgentAccount(cfg: ServerConfig, sessionId: strin
  * account is read alongside the list when the provider is already known, and
  * after it otherwise.
  */
-async function readHarnessAccounts(cfg: ServerConfig, harness: string, sessionId?: string): Promise<{ accounts: AgentAccount[]; current?: string }> {
+async function readHarnessAccounts(cfg: ServerConfig, harness: string, sessionId?: string, refresh = false): Promise<{ accounts: AgentAccount[]; current?: string }> {
 	const expected = sessionId ? agentAccountProviderFor(cfg, harness) : undefined;
 	const early = sessionId && expected ? getSessionAgentAccount(cfg, sessionId, expected) : undefined;
 	// Awaited below, or not needed: a failure it meets then is not an unhandled one.
 	early?.catch(() => undefined);
-	const accounts = await getAgentAccounts(cfg, harness);
+	const accounts = await getAgentAccounts(cfg, harness, refresh);
 	const provider = accounts[0]?.provider;
 	if (!sessionId || !provider) return { accounts };
 	return { accounts, current: await (provider === expected && early ? early : getSessionAgentAccount(cfg, sessionId, provider)) };
@@ -287,7 +287,7 @@ export function useAgentAccounts(cfg: ServerConfig | null | undefined, harness: 
 		const cfg = cfgRef.current;
 		const startedFor = scopeRef.current;
 		if (!cfg || !harness) return undefined;
-		const fresh = await readHarnessAccounts(cfg, harness, sessionId);
+		const fresh = await readHarnessAccounts(cfg, harness, sessionId, true);
 		if (scopeRef.current !== startedFor) return undefined;
 		setLoaded({ scope: startedFor, ...fresh });
 		return fresh;
