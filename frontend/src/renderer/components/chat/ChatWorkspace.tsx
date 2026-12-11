@@ -4230,7 +4230,7 @@ export function Timeline({
 		let count = 0;
 		for (const [key, value] of disclosureOverrideEntries) {
 			let belongs = key === turn.key || key.startsWith(prefix);
-			if (!belongs && workerUpdates) {
+			if (!belongs) {
 				if (!itemPrefixes) {
 					itemPrefixes = new Set(turn.items.map(itemKey));
 				}
