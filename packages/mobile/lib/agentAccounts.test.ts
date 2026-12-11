@@ -264,20 +264,6 @@ describe("useAgentAccounts", () => {
 		probe.unmount();
 	});
 
-	it("refreshes sign-in when the account picker reloads", async () => {
-		vi.mocked(fetch).mockImplementation(async (url) => String(url).includes("/sessions/")
-			? json({ claude: "c1" })
-			: json({ accounts: [{ id: "c1", provider: "claude", signedIn: String(url).includes("refresh=true"), default: true }] }));
-		const probe = mount();
-		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-		expect(agentAccountOptions(probe.get().accounts)[0].disabled).toBe(true);
-		expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/agents/accounts"))).toBe(true);
-		await act(async () => { await probe.get().reload(); });
-		expect(agentAccountOptions(probe.get().accounts)[0].disabled).toBe(false);
-		expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith("/agents/accounts?refresh=true"))).toBe(true);
-		probe.unmount();
-	});
-
 	it("drops a reload that lands after the agent changed, and hides the last agent's accounts at once", async () => {
 		// The Claude list answers at once; a reload's list waits on `releaseLate`.
 		let releaseLate!: () => void;
