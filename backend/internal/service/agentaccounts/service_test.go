@@ -2139,3 +2139,78 @@ func TestListDisplayWaitsForColdAndExplicitRefresh(t *testing.T) {
 		})
 	}
 }
+
+func TestListDisplayRetriesCanceledSessionLimits(t *testing.T) {
+	p := &displayAccountProvider{fakeClaude: &fakeClaude{}, started: make(chan struct{}, 1), release: make(chan struct{})}
+	unblock := sync.OnceFunc(func() { close(p.release) })
+	defer unblock()
+	id := domain.DeviceAgentAccountID(domain.AgentAccountProviderClaude)
+	svc := New(&memStore{bindings: map[domain.SessionID]string{"session": id}}, []ports.AgentAccountProviderCLI{p}, t.TempDir(), nil, nil)
+	history := &fakeLimitLog{}
+	svc.SetLimitLog(history)
+	if _, err := svc.ListDisplay(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	svc.mu.Lock()
+	svc.readings[id].at = svc.now().Add(-freshFor - time.Second)
+	svc.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	direct := make(chan error, 1)
+	go func() {
+		_, _, err := svc.SessionLimits(ctx, "session", domain.HarnessClaudeCode, true)
+		direct <- err
+	}()
+	waitRefreshSignal(t, p.started)
+	for range 100 {
+		views, err := svc.ListDisplay(context.Background(), false)
+		if err != nil || len(views) != 1 || views[0].Account.Email != "display1@example.com" {
+			t.Fatalf("cached display = %+v, %v", views, err)
+		}
+	}
+	svc.mu.Lock()
+	waiters := svc.refreshes[id].waiters
+	svc.mu.Unlock()
+	if waiters > 2 || p.calls.Load() != 2 {
+		t.Fatalf("direct refresh: waiters=%d calls=%d", waiters, p.calls.Load())
+	}
+	cancel()
+	select {
+	case err := <-direct:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("session limits = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("session limits did not cancel")
+	}
+	waitRefreshSignal(t, p.started)
+	for range 100 {
+		if _, err := svc.ListDisplay(context.Background(), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.calls.Load() != 3 {
+		t.Fatalf("provider calls = %d, want one canceled read and one background retry", p.calls.Load())
+	}
+	svc.mu.Lock()
+	waiters, background := svc.refreshes[id].waiters, len(svc.backgroundWaiters)
+	svc.mu.Unlock()
+	if waiters != 1 || background != 1 {
+		t.Fatalf("background retry: waiters=%d owners=%d", waiters, background)
+	}
+	unblock()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		views, err := svc.ListDisplay(context.Background(), false)
+		svc.mu.Lock()
+		background := len(svc.backgroundWaiters)
+		svc.mu.Unlock()
+		if err == nil && len(views) == 1 && views[0].Account.Email == "display3@example.com" && views[0].Limits.Windows[0].UsedPercent == 3 && len(history.all()) == 2 && background == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background retry did not update display and history")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}

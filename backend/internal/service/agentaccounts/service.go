@@ -107,6 +107,8 @@ type Service struct {
 	refreshes map[string]*accountRefresh
 	readSeq   uint64
 	logins    map[string]*login
+
+	backgroundWaiters map[string]bool
 	// removing prevents launches and refreshes after removal starts.
 	removing       map[string]bool
 	lastOrg        map[string]seenOrg
@@ -220,7 +222,8 @@ func New(store ports.AgentAccountStore, providers []ports.AgentAccountProviderCL
 	}
 	return &Service{
 		store: store, providers: byProvider, root: filepath.Clean(root), terminals: terminals, log: log,
-		now: func() time.Time { return time.Now().UTC() }, readings: map[string]*reading{}, logins: map[string]*login{}, removing: map[string]bool{}, lastOrg: map[string]seenOrg{},
+		backgroundWaiters: map[string]bool{},
+		now:               func() time.Time { return time.Now().UTC() }, readings: map[string]*reading{}, logins: map[string]*login{}, removing: map[string]bool{}, lastOrg: map[string]seenOrg{},
 	}
 }
 
@@ -323,14 +326,13 @@ type AccountView struct {
 type seenOrg struct{ id, name string }
 
 type accountRefresh struct {
-	account    domain.AgentAccount
-	ctx        context.Context
-	cancel     context.CancelFunc
-	done       chan struct{}
-	waiters    int
-	background bool
-	result     *reading
-	retry      bool
+	account domain.AgentAccount
+	ctx     context.Context
+	cancel  context.CancelFunc
+	done    chan struct{}
+	waiters int
+	result  *reading
+	retry   bool
 }
 
 // List returns every account, the computer's own first per provider. refresh
@@ -353,7 +355,17 @@ func (s *Service) list(ctx context.Context, refresh, display bool) ([]AccountVie
 	for _, account := range accounts {
 		if s.needsReading(account.ID, refresh) {
 			if display && !refresh && s.cachedReading(account.ID) != nil {
-				s.refreshAccount(ctx, account, false, true)
+				s.mu.Lock()
+				if !s.backgroundWaiters[account.ID] {
+					s.backgroundWaiters[account.ID] = true
+					go func() {
+						s.refreshReading(context.WithoutCancel(ctx), account, false)
+						s.mu.Lock()
+						delete(s.backgroundWaiters, account.ID)
+						s.mu.Unlock()
+					}()
+				}
+				s.mu.Unlock()
 				continue
 			}
 			wg.Go(func() { s.refreshReading(ctx, account, refresh) })
@@ -443,10 +455,6 @@ func (s *Service) needsReadingLocked(id string, refresh bool) bool {
 }
 
 func (s *Service) refreshReading(ctx context.Context, account domain.AgentAccount, refresh bool) *reading {
-	return s.refreshAccount(ctx, account, refresh, false)
-}
-
-func (s *Service) refreshAccount(ctx context.Context, account domain.AgentAccount, refresh, background bool) *reading {
 	for ctx.Err() == nil {
 		s.mu.Lock()
 		if s.removing[account.ID] {
@@ -486,12 +494,6 @@ func (s *Service) refreshAccount(ctx context.Context, account domain.AgentAccoun
 				s.mu.Unlock()
 			}()
 		}
-		if background {
-			f.background = true
-			r := s.readings[account.ID]
-			s.mu.Unlock()
-			return r
-		}
 		f.waiters++
 		s.mu.Unlock()
 		var result *reading
@@ -504,7 +506,7 @@ func (s *Service) refreshAccount(ctx context.Context, account domain.AgentAccoun
 		s.mu.Lock()
 		retry := f.retry && f.ctx.Err() != nil
 		f.waiters--
-		if f.waiters == 0 && !f.background {
+		if f.waiters == 0 {
 			f.cancel()
 			if s.refreshes[account.ID] == f {
 				delete(s.refreshes, account.ID)
