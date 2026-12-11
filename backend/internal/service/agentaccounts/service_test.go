@@ -1968,6 +1968,160 @@ func TestAccountRemovalWaitsForPendingHistory(t *testing.T) {
 	}
 }
 
+type directResultWaitContext struct {
+	context.Context
+	blockAt int32
+	calls   atomic.Int32
+	blocked chan struct{}
+	release chan struct{}
+}
+
+func (c *directResultWaitContext) Done() <-chan struct{} {
+	if c.calls.Add(1) == c.blockAt {
+		close(c.blocked)
+		<-c.release
+	}
+	return c.Context.Done()
+}
+
+func TestDirectRefreshCallerCancellation(t *testing.T) {
+	for _, beforeCompletion := range []bool{false, true} {
+		for _, beforeJoin := range []bool{false, true} {
+			t.Run(fmt.Sprintf("before completion=%t/before join=%t", beforeCompletion, beforeJoin), func(t *testing.T) {
+				started, directStarted := make(chan struct{}), make(chan struct{})
+				oldRelease, directRelease := make(chan struct{}), make(chan struct{})
+				gate := &directResultWaitContext{Context: context.Background(), blockAt: 2, blocked: make(chan struct{}), release: make(chan struct{})}
+				if beforeJoin {
+					gate.blockAt = 1
+				}
+				var oldOnce, directOnce, gateOnce sync.Once
+				releaseOld := func() { oldOnce.Do(func() { close(oldRelease) }) }
+				releaseDirect := func() { directOnce.Do(func() { close(directRelease) }) }
+				releaseWaiter := func() { gateOnce.Do(func() { close(gate.release) }) }
+				t.Cleanup(releaseOld)
+				t.Cleanup(releaseDirect)
+				t.Cleanup(releaseWaiter)
+				var calls atomic.Int32
+				provider := &refreshProvider{fakeAgy: &fakeAgy{fakeClaude: &fakeClaude{}}}
+				provider.probe = func(ctx context.Context, _ string) ports.AgentAccountProbe {
+					switch calls.Add(1) {
+					case 1:
+						close(started)
+						<-oldRelease
+					case 2:
+						close(directStarted)
+						<-directRelease
+						if beforeCompletion {
+							return ports.AgentAccountProbe{IdentityErr: ctx.Err()}
+						}
+					default:
+						if beforeCompletion {
+							return refreshProbe(42)
+						}
+						result := refreshProbe(0)
+						result.Limits, result.LimitsErr = nil, context.DeadlineExceeded
+						return result
+					}
+					return refreshProbe(42)
+				}
+				id := domain.DeviceAgentAccountID(provider.Provider())
+				store := &memStore{bindings: map[domain.SessionID]string{"session": id}}
+				svc := New(store, []ports.AgentAccountProviderCLI{provider}, t.TempDir(), nil, nil)
+				listed := make(chan []AccountView, 1)
+				go func() {
+					views, err := svc.List(gate, true)
+					if err != nil {
+						t.Error(err)
+					}
+					listed <- views
+				}()
+				waitRefreshSignal(t, started)
+				directCtx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				directDone := make(chan error, 1)
+				go func() {
+					_, limits, err := svc.SessionLimits(directCtx, "session", domain.HarnessAgy, true)
+					cancel()
+					if err == nil && (len(limits.Windows) != 1 || limits.Windows[0].UsedPercent != 42) {
+						err = fmt.Errorf("direct limits = %+v", limits)
+					}
+					directDone <- err
+				}()
+				waitRefreshSignal(t, directStarted)
+				waitRefreshSignal(t, gate.blocked)
+				if beforeCompletion {
+					cancel()
+				}
+				releaseDirect()
+				select {
+				case err := <-directDone:
+					if beforeCompletion {
+						if !errors.Is(err, context.Canceled) {
+							t.Fatalf("direct error = %v, want cancellation", err)
+						}
+					} else if err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("direct refresh did not finish")
+				}
+				releaseWaiter()
+				views := refreshListResult(t, listed)
+				want := int32(2)
+				if beforeCompletion {
+					want = 3
+				}
+				if calls.Load() != want {
+					t.Fatalf("provider calls = %d, want %d", calls.Load(), want)
+				}
+				if len(views) != 1 || !views[0].SignedIn || views[0].Limits == nil || views[0].LimitsErr != "" || views[0].Limits.Windows[0].UsedPercent != 42 {
+					t.Fatalf("completed direct reading = %+v", views)
+				}
+				releaseOld()
+			})
+		}
+	}
+}
+
+func TestFailedConcurrentRemovalKeepsCompletedInvalidation(t *testing.T) {
+	provider := &fakeClaude{}
+	root := t.TempDir()
+	account := domain.AgentAccount{ID: "saved", Provider: provider.Provider(), Home: filepath.Join(root, "claude", "saved"), Kind: domain.AgentAccountKindAPIKey}
+	store := &memStore{accounts: []domain.AgentAccount{account}}
+	svc := New(store, []ports.AgentAccountProviderCLI{provider}, root, nil, nil)
+	stopping, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	var once sync.Once
+	unblock := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	svc.SetAgentStopper(func(context.Context, string) error {
+		if calls.Add(1) == 1 {
+			close(stopping)
+			<-release
+			return errors.New("stop failed")
+		}
+		return nil
+	})
+	failed := make(chan error, 1)
+	go func() { failed <- svc.Remove(context.Background(), account.ID) }()
+	waitRefreshSignal(t, stopping)
+	if err := svc.Remove(context.Background(), account.ID); err != nil {
+		t.Fatal(err)
+	}
+	unblock()
+	select {
+	case err := <-failed:
+		if !errors.Is(err, ports.ErrAgentAccountInUse) {
+			t.Fatalf("failed removal = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("failed removal did not finish")
+	}
+	if r := svc.refreshReading(context.Background(), account, true); r != nil || svc.cachedReading(account.ID) != nil {
+		t.Fatal("failed removal cleared the completed invalidation")
+	}
+}
+
 type displayAccountProvider struct {
 	*fakeClaude
 	started chan struct{}
