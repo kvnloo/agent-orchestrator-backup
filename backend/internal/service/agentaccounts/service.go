@@ -316,17 +316,26 @@ type AccountView struct {
 type seenOrg struct{ id, name string }
 
 type accountRefresh struct {
-	account domain.AgentAccount
-	ctx     context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	waiters int
-	result  *reading
+	account    domain.AgentAccount
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	waiters    int
+	background bool
+	result     *reading
 }
 
 // List returns every account, the computer's own first per provider. refresh
 // reads identity and limits again even when the last reading is fresh.
 func (s *Service) List(ctx context.Context, refresh bool) ([]AccountView, error) {
+	return s.list(ctx, refresh, false)
+}
+
+func (s *Service) ListDisplay(ctx context.Context, refresh bool) ([]AccountView, error) {
+	return s.list(ctx, refresh, true)
+}
+
+func (s *Service) list(ctx context.Context, refresh, display bool) ([]AccountView, error) {
 	accounts, err := s.coloredAccounts(ctx)
 	if err != nil {
 		return nil, err
@@ -334,6 +343,10 @@ func (s *Service) List(ctx context.Context, refresh bool) ([]AccountView, error)
 	var wg sync.WaitGroup
 	for _, account := range accounts {
 		if s.needsReading(account.ID, refresh) {
+			if display && !refresh && s.cachedReading(account.ID) != nil {
+				s.refreshAccount(ctx, account, false, true)
+				continue
+			}
 			wg.Go(func() { s.refreshReading(ctx, account, refresh) })
 		}
 	}
@@ -421,6 +434,10 @@ func (s *Service) needsReadingLocked(id string, refresh bool) bool {
 }
 
 func (s *Service) refreshReading(ctx context.Context, account domain.AgentAccount, refresh bool) *reading {
+	return s.refreshAccount(ctx, account, refresh, false)
+}
+
+func (s *Service) refreshAccount(ctx context.Context, account domain.AgentAccount, refresh, background bool) *reading {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -453,12 +470,18 @@ func (s *Service) refreshReading(ctx context.Context, account domain.AgentAccoun
 			s.mu.Unlock()
 		}()
 	}
+	if background {
+		f.background = true
+		r := s.readings[account.ID]
+		s.mu.Unlock()
+		return r
+	}
 	f.waiters++
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		f.waiters--
-		if f.waiters == 0 {
+		if f.waiters == 0 && !f.background {
 			f.cancel()
 			if s.refreshes[account.ID] == f {
 				delete(s.refreshes, account.ID)

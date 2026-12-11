@@ -1702,3 +1702,175 @@ func TestAccountRefreshRemoval(t *testing.T) {
 		}
 	}
 }
+
+type displayAccountProvider struct {
+	*fakeClaude
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (p *displayAccountProvider) ReadAccount(ctx context.Context, _ string) ports.AgentAccountProbe {
+	call := p.calls.Add(1)
+	if call > 1 {
+		select {
+		case p.started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-p.release:
+		case <-ctx.Done():
+			return ports.AgentAccountProbe{IdentityErr: ctx.Err()}
+		}
+	}
+	return ports.AgentAccountProbe{
+		Identity: domain.AgentAccountIdentityCheck{SignedIn: true, LoggedIn: true, Email: fmt.Sprintf("display%d@example.com", call)},
+		Limits:   &domain.AgentAccountLimits{Windows: []domain.AgentAccountLimitWindow{{ID: "5h", UsedPercent: float64(call)}}},
+	}
+}
+
+func TestListDisplayRefreshesStaleAccounts(t *testing.T) {
+	p := &displayAccountProvider{fakeClaude: &fakeClaude{}, started: make(chan struct{}, 1), release: make(chan struct{})}
+	unblock := sync.OnceFunc(func() { close(p.release) })
+	defer unblock()
+	svc := New(&memStore{}, []ports.AgentAccountProviderCLI{p}, t.TempDir(), nil, nil)
+	history := &fakeLimitLog{}
+	svc.SetLimitLog(history)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	views, err := svc.ListDisplay(ctx, false)
+	if err != nil || len(views) != 1 || views[0].Account.Email != "display1@example.com" {
+		t.Fatalf("cold list = %+v, %v", views, err)
+	}
+	svc.mu.Lock()
+	svc.readings[views[0].Account.ID].at = svc.now().Add(-freshFor - time.Second)
+	svc.mu.Unlock()
+	type result struct {
+		views []AccountView
+		err   error
+	}
+	done := make(chan result, 1)
+	start := time.Now()
+	go func() {
+		views, err := svc.ListDisplay(ctx, false)
+		done <- result{views, err}
+	}()
+	select {
+	case <-p.started:
+	case <-time.After(time.Second):
+		t.Fatal("refresh did not start")
+	}
+	select {
+	case got := <-done:
+		t.Logf("stale display returned in %s while provider remained blocked", time.Since(start))
+		if got.err != nil || len(got.views) != 1 || got.views[0].Account.Email != "display1@example.com" || got.views[0].Limits.Windows[0].UsedPercent != 1 {
+			t.Fatalf("cached display = %+v, %v", got.views, got.err)
+		}
+	case <-time.After(250 * time.Millisecond):
+		t.Fatalf("stale display still blocked after %s", time.Since(start))
+	}
+	latencies := make([]time.Duration, 100)
+	for i := range latencies {
+		start := time.Now()
+		cached, err := svc.ListDisplay(ctx, false)
+		latencies[i] = time.Since(start)
+		if err != nil || len(cached) != 1 || cached[0].Account.Email != "display1@example.com" {
+			t.Fatalf("cached poll = %+v, %v", cached, err)
+		}
+	}
+	slices.Sort(latencies)
+	t.Logf("100 stale display polls: p95=%s max=%s with provider blocked", latencies[94], latencies[99])
+	forcedCtx, stopForced := context.WithCancel(context.Background())
+	defer stopForced()
+	waiting := &refreshWaitContext{Context: forcedCtx, waiting: make(chan struct{})}
+	forced := make(chan struct{})
+	go func() {
+		_, _ = svc.ListDisplay(waiting, true)
+		close(forced)
+	}()
+	waitRefreshSignal(t, waiting.waiting)
+	select {
+	case <-forced:
+		t.Fatal("explicit refresh returned before provider")
+	case <-time.After(20 * time.Millisecond):
+	}
+	stopForced()
+	waitRefreshSignal(t, forced)
+	cancel()
+	unblock()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		views, err = svc.ListDisplay(context.Background(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if views[0].Account.Email == "display2@example.com" && views[0].Limits.Windows[0].UsedPercent == 2 && len(history.all()) == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background reading did not become visible")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if got := p.calls.Load(); got != 2 {
+		t.Fatalf("provider calls = %d, want 2", got)
+	}
+	if got := len(history.all()); got != 2 {
+		t.Fatalf("history readings = %d, want 2", got)
+	}
+}
+
+func TestListDisplayWaitsForColdAndExplicitRefresh(t *testing.T) {
+	for _, mode := range []string{"cold", "explicit", "non-display"} {
+		t.Run(mode, func(t *testing.T) {
+			p := &displayAccountProvider{fakeClaude: &fakeClaude{}, started: make(chan struct{}, 1), release: make(chan struct{})}
+			unblock := sync.OnceFunc(func() { close(p.release) })
+			defer unblock()
+			svc := New(&memStore{}, []ports.AgentAccountProviderCLI{p}, t.TempDir(), nil, nil)
+			if mode == "cold" {
+				p.calls.Store(1)
+			} else {
+				views, err := svc.List(context.Background(), false)
+				if err != nil || len(views) != 1 {
+					t.Fatalf("initial list = %+v, %v", views, err)
+				}
+				if mode == "non-display" {
+					svc.mu.Lock()
+					svc.readings[views[0].Account.ID].at = svc.now().Add(-freshFor - time.Second)
+					svc.mu.Unlock()
+				}
+			}
+			done := make(chan error, 1)
+			go func() {
+				list := svc.ListDisplay
+				if mode == "non-display" {
+					list = svc.List
+				}
+				views, err := list(context.Background(), mode == "explicit")
+				if err == nil && (len(views) != 1 || views[0].Account.Email != "display2@example.com") {
+					err = fmt.Errorf("list = %+v", views)
+				}
+				done <- err
+			}()
+			select {
+			case <-p.started:
+			case <-time.After(time.Second):
+				t.Fatal("provider did not start")
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("list returned before provider: %v", err)
+			case <-time.After(20 * time.Millisecond):
+			}
+			unblock()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("list did not return refreshed data")
+			}
+		})
+	}
+}

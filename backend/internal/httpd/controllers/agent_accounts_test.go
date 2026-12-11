@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,47 @@ type listOnlyAgentAccounts struct {
 
 func (s listOnlyAgentAccounts) List(context.Context, bool) ([]agentaccounts.AccountView, error) {
 	return s.views, nil
+}
+
+func (s listOnlyAgentAccounts) ListDisplay(context.Context, bool) ([]agentaccounts.AccountView, error) {
+	return s.views, nil
+}
+
+type displayListAgentAccounts struct {
+	listOnlyAgentAccounts
+	refreshes []bool
+	lists     int
+}
+
+func (s *displayListAgentAccounts) ListDisplay(_ context.Context, refresh bool) ([]agentaccounts.AccountView, error) {
+	s.refreshes = append(s.refreshes, refresh)
+	return s.views, nil
+}
+
+func (s *displayListAgentAccounts) List(context.Context, bool) ([]agentaccounts.AccountView, error) {
+	s.lists++
+	return s.views, nil
+}
+
+func (*displayListAgentAccounts) SetDefault(context.Context, string) error { return nil }
+
+func TestAgentAccountsDisplayListPreservesRefreshAndMutationReads(t *testing.T) {
+	svc := &displayListAgentAccounts{}
+	ctrl := &controllers.AgentAccountsController{Svc: svc}
+	r := chi.NewRouter()
+	ctrl.Register(r)
+	for _, query := range []string{"", "?refresh=true", "?refresh=1", "?refresh=false"} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agents/accounts"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: status %d", query, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/agents/accounts/acct-a/default", nil))
+	if rec.Code != http.StatusOK || svc.lists != 1 || !slices.Equal(svc.refreshes, []bool{false, true, true, false}) {
+		t.Fatalf("status=%d synchronous=%d display refreshes=%v", rec.Code, svc.lists, svc.refreshes)
+	}
 }
 
 func TestAgentAccountsListNamesTheSameLogin(t *testing.T) {
