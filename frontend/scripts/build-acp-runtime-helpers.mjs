@@ -141,22 +141,29 @@ function aoPersistedContextWindows(dir) {
 }
 `;
 
-// Claude Code compacts below the model's limit when a setting asks it to. Report that window, resolved
-// the way Claude Code does, so the meter and compaction rows measure against where compaction happens.
+// Claude Code compacts below the model's limit when a setting asks it to, or when Anthropic serves a smaller
+// Auto size. Report that window so the meter and compaction rows measure against where compaction happens.
 export function patchClaudeCompactionWindow(adapterPath) {
 	const source = readFileSync(adapterPath, "utf8");
 	if (source.includes("function aoReportedWindow(")) return false;
 	const size = "size: session.contextWindowSize,";
 	const start = "const settingsManager = new SettingsManager(params.cwd, {";
-	if (source.split(size).length !== 5 || source.split(start).length !== 2) {
+	const init = 'case "init":';
+	if (source.split(size).length !== 5 || source.split(start).length !== 2 || source.split(init).length !== 2) {
 		throw new Error("claude-agent-acp usage reports no longer match AO's compaction window patch");
 	}
-	const patched = source.replaceAll(size, "size: aoReportedWindow(session),").replace(start, `aoLoadClaudeSettings(params.cwd);\n        ${start}`);
+	const patched = source.replaceAll(size, "size: aoReportedWindow(session),")
+		.replace(start, `aoLoadClaudeSettings(params.cwd);\n        ${start}`)
+		.replace(init, `${init}\n                                session.aoClaudeCodeVersion = message.claude_code_version;`);
 	writeFileSync(adapterPath, CLAUDE_COMPACTION_WINDOW + patched);
 	return true;
 }
 
 const CLAUDE_COMPACTION_WINDOW = `import { resolveSettings as aoResolveSettings } from "@anthropic-ai/claude-agent-sdk";
+import { createHash as aoAutoHash } from "node:crypto";
+import { mkdirSync as aoAutoMkdir, readFileSync as aoAutoRead, writeFileSync as aoAutoWrite } from "node:fs";
+import { homedir as aoAutoHome } from "node:os";
+import { join as aoAutoJoin } from "node:path";
 const aoClaudeSettings = new Map();
 function aoLoadClaudeSettings(cwd) {
     if (aoClaudeSettings.has(cwd)) return;
@@ -165,7 +172,7 @@ function aoLoadClaudeSettings(cwd) {
 }
 // Claude Code's order, checked against its own report: CLAUDE_CODE_AUTO_COMPACT_WINDOW (a number with an
 // optional k or m, raised to 100K), then per settings file from the highest precedence,
-// modelSettings.<model>.autoCompactWindow and autoCompactWindow (numbers of at least 100K).
+// modelSettings.<model>.autoCompactWindow and autoCompactWindow (numbers of at least 100K), else Auto.
 function aoReportedWindow(session) {
     const window = session.contextWindowSize;
     const files = [...(aoClaudeSettings.get(session.cwd)?.sources ?? [])].reverse().map((source) => source.settings ?? {});
@@ -173,9 +180,10 @@ function aoReportedWindow(session) {
         process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ?? "";
     const size = /^\\s*(\\d+(?:\\.\\d+)?)\\s*([km]?)\\s*$/i.exec(env);
     let compact = size ? Math.max(100000, Math.round(Number(size[1]) * ({ k: 1e3, m: 1e6 }[size[2].toLowerCase()] ?? 1))) : undefined;
+    const id = session.models?.currentModelId;
+    const resolved = String(session.modelInfos?.find((info) => info.value === id)?.resolvedModel ?? id ?? "");
     if (compact === undefined) {
-        const id = session.models?.currentModelId;
-        const model = String(session.modelInfos?.find((info) => info.value === id)?.resolvedModel ?? id ?? "").replace(/\\[1m\\]$/i, "");
+        const model = resolved.replace(/\\[1m\\]$/i, "");
         const valid = (value) => typeof value === "number" && value >= 100000 ? value : undefined;
         for (const file of files) {
             const own = (file.modelSettings?.[model] ?? file.modelSettings?.[model.replace(/-\\d{8}$/, "")])?.autoCompactWindow;
@@ -183,8 +191,44 @@ function aoReportedWindow(session) {
             compact = valid(own) ?? valid(file.autoCompactWindow);
             if (compact !== undefined || file.autoCompactWindow === "auto") break;
         }
+        if (compact === undefined) compact = aoAutoWindow(session, resolved);
     }
     return compact !== undefined && compact < window ? compact : window;
+}
+// On Auto, Claude Code may compact below the model's limit: Anthropic serves the size per account and machine.
+// Only Claude Code knows it, and its first answer in a process counts every tool, so ask once per account,
+// model, Claude Code version and Auto flag, and keep the answer for a day.
+function aoAutoWindow(session, model) {
+    const version = session.aoClaudeCodeVersion;
+    if (!version || !session.query) return undefined;
+    const known = (session.aoAutoWindows ??= new Map());
+    const key = model + "\\0" + version;
+    if (!known.has(key)) {
+        let state = {};
+        try { state = JSON.parse(aoAutoRead(aoAutoJoin(process.env.CLAUDE_CONFIG_DIR || aoAutoHome(), ".claude.json"), "utf8")); } catch {}
+        const id = JSON.stringify([state.oauthAccount?.accountUuid, state.oauthAccount?.organizationUuid, model, version,
+            state.cachedGrowthBookFeatures?.tengu_glimmering_blanket ?? null]);
+        const dir = process.env.AO_CLAUDE_CONTEXT_WINDOWS;
+        const file = dir ? aoAutoJoin(dir, "auto-" + aoAutoHash("sha256").update(id).digest("hex")) : undefined;
+        const entry = { window: undefined, file };
+        known.set(key, entry);
+        try {
+            const [saved, at] = aoAutoRead(file, "utf8").split(" ").map(Number);
+            if (saved > 0 && Date.now() - at < 86400000) entry.window = saved;
+        } catch {}
+        if (entry.window === undefined) {
+            session.query.getContextUsage().then(({ rawMaxTokens }) => {
+                if (!(rawMaxTokens > 0)) return;
+                entry.window = rawMaxTokens;
+                if (!file) return;
+                try {
+                    aoAutoMkdir(dir, { recursive: true });
+                    aoAutoWrite(file, rawMaxTokens + " " + Date.now());
+                } catch {}
+            }, () => {});
+        }
+    }
+    return known.get(key).window;
 }
 `;
 
