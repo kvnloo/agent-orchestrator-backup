@@ -1801,7 +1801,7 @@ func (c *Controller) sendLocked(
 	// A message sent to another agent waits in the queue even with nothing running:
 	// drain runs its switch first.
 	waitsForSwitch := queueWhenBusy && msg.QueuedProviderSwitch != "" && c.reviewID == ""
-	shouldQueue := queueWhenBusy && (c.busy() || queuedAhead || waitsForSwitch)
+	shouldQueue := queueWhenBusy && (c.busy() || queuedAhead || waitsForSwitch || msg.Parked)
 	markedSending := false
 	if !shouldQueue {
 		c.setSendingTurn(turnID)
@@ -1876,7 +1876,7 @@ func (c *Controller) sendLocked(
 			State:              domain.TurnStateQueued,
 			RequestedAt:        now,
 		}
-		if (queuedAhead || waitsForSwitch) && !c.busy() {
+		if (queuedAhead || waitsForSwitch) && !c.busy() && !msg.Parked {
 			if err := c.drainLocked(ctx, true); err != nil {
 				return queuedTurn, err
 			}
