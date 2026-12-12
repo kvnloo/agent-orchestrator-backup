@@ -584,6 +584,8 @@ SELECT
     pr.host,
     pr.repo,
     pr.head_sha,
+    pr.additions,
+    pr.deletions,
     pr.updated_at,
     pr.state_changed_at,
     pr.ci_observed_at,
@@ -753,6 +755,8 @@ type ListPRFactsBySessionRow struct {
 	Host                     string
 	Repo                     string
 	HeadSha                  string
+	Additions                int64
+	Deletions                int64
 	UpdatedAt                time.Time
 	StateChangedAt           sql.NullTime
 	CIObservedAt             sql.NullTime
@@ -796,6 +800,8 @@ func (q *Queries) ListPRFactsBySession(ctx context.Context, sessionID domain.Ses
 			&i.Host,
 			&i.Repo,
 			&i.HeadSha,
+			&i.Additions,
+			&i.Deletions,
 			&i.UpdatedAt,
 			&i.StateChangedAt,
 			&i.CIObservedAt,
@@ -900,6 +906,8 @@ SELECT
     pr.host,
     pr.repo,
     pr.head_sha,
+    pr.additions,
+    pr.deletions,
     pr.updated_at,
     pr.state_changed_at,
     pr.ci_observed_at,
@@ -1070,6 +1078,8 @@ type ListPRFactsBySessionsRow struct {
 	Host                     string
 	Repo                     string
 	HeadSha                  string
+	Additions                int64
+	Deletions                int64
 	UpdatedAt                time.Time
 	StateChangedAt           sql.NullTime
 	CIObservedAt             sql.NullTime
@@ -1111,6 +1121,8 @@ func (q *Queries) ListPRFactsBySessions(ctx context.Context, jsonEach interface{
 			&i.Host,
 			&i.Repo,
 			&i.HeadSha,
+			&i.Additions,
+			&i.Deletions,
 			&i.UpdatedAt,
 			&i.StateChangedAt,
 			&i.CIObservedAt,
