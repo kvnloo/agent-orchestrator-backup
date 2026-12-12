@@ -1779,7 +1779,7 @@ func (c *Controller) sendLocked(
 	if gate, ok := c.conv.(ports.ChatSendGate); ok &&
 		(msg.ClientMessageID == "" || !messageAlreadyRecorded(ctx, c.store, c.conversation.ID, msg.ClientMessageID)) {
 		if err := gate.SendBlocked(); err != nil {
-			return domain.ConversationTurn{}, classify(err)
+			return domain.ConversationTurn{}, c.withPendingRollback(ctx, classify(err))
 		}
 	}
 
@@ -3540,7 +3540,7 @@ func (c *Controller) Rollback(ctx context.Context, turnID, filePlanID string) (i
 
 	recorded, err := c.rollbackProvider(ctx, turn)
 	if err != nil {
-		return 0, c.undoFileRestore(ctx, restore, classify(errors.Errorf("roll back turn %s: %w", turnID, err)))
+		return 0, c.undoFileRestore(ctx, restore, c.withPendingRollback(ctx, classify(errors.Errorf("roll back turn %s: %w", turnID, err))))
 	}
 
 	discarded, err := c.store.RollbackTurns(ctx, c.conversation.ID, turnID, c.now())
