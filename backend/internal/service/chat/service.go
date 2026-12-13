@@ -3175,6 +3175,9 @@ func listModels(ctx context.Context, controller *Controller) ([]ports.ChatModel,
 	if err != nil {
 		return nil, controller.Settings(), err
 	}
+	if ports.FoldsModelEffortVariants(string(controller.harness)) {
+		models = ports.CollapseChatModelEffortVariants(models)
+	}
 	return models, controller.Settings(), nil
 }
 

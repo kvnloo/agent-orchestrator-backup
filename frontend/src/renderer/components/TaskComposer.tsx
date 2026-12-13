@@ -1636,9 +1636,11 @@ export function useTaskLaunch({ projectId, hostId }: {
 			? [{ id: unlistedProjectModel, displayName: unlistedProjectModel, default: false, hint: pinnedNote }]
 			: []),
 	], [catalogModels, catalogUsesModes, isCloudProject, orchestratorModelHint?.id, orchestratorModelHint?.label, pinnedNote, t, unlistedProjectModel]);
+	// A model the daemon folded is listed once with its efforts: the bar shows it at the picked variant's effort.
+	const foldedChoice = cursorChoice && cursorChoice.variant.source !== cursorChoice.variant.id ? cursorChoice : undefined;
 	const turnSettings: TurnSettings = {
-		model: (selectedModel || selectedMode) || undefined,
-		reasoningEffort: showEffort && !listsModelVariants(selectedAgent) ? effectiveEffort || undefined : undefined,
+		model: foldedChoice?.variant.source ?? ((selectedModel || selectedMode) || undefined),
+		reasoningEffort: foldedChoice ? foldedChoice.variant.effort : showEffort && !listsModelVariants(selectedAgent) ? effectiveEffort || undefined : undefined,
 		// Display the inherited policy even when the daemon applies it at launch.
 		approvalMode: effectiveApproval,
 		...(requestedFast ? { fastMode: true } : {}),
@@ -1656,8 +1658,12 @@ export function useTaskLaunch({ projectId, hostId }: {
 			setModelTouched(true);
 		}
 		if ((next.reasoningEffort ?? "") !== (turnSettings.reasoningEffort ?? "")) {
-			setEffort(next.reasoningEffort ?? "");
-			setEffortTouched(true);
+			// A folded model's effort is in the variant id sent as its model.
+			if (foldedChoice && (next.model ?? "") === (turnSettings.model ?? "")) pickCursorVariant({ effort: next.reasoningEffort || foldedChoice.family.defaultVariant.effort });
+			else if (!foldedChoice) {
+				setEffort(next.reasoningEffort ?? "");
+				setEffortTouched(true);
+			}
 		}
 		if (next.approvalMode && next.approvalMode !== turnSettings.approvalMode) setApprovalMode(next.approvalMode);
 		if (Boolean(next.fastMode) !== Boolean(turnSettings.fastMode)) setFastMode(Boolean(next.fastMode));
