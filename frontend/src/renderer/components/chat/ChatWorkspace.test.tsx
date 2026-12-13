@@ -731,7 +731,7 @@ describe("ChatWorkspace timeline", () => {
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
 			const send = vi.fn(async () => {});
 			const store = useArtifactCommentsStore.getState();
-			store.add(key, "notes.md", { place: { kind: "file" }, feedback: "Shorter." });
+			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
 			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send });
 			const onSteer = vi.fn().mockResolvedValue({ status: "accepted" });
 			try {
@@ -745,7 +745,7 @@ describe("ChatWorkspace timeline", () => {
 				expect(send).not.toHaveBeenCalled();
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: {}, focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
 			}
 		});
 
@@ -753,7 +753,7 @@ describe("ChatWorkspace timeline", () => {
 			const snapshot = running(chatFixtureLongHistory(8));
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
 			const store = useArtifactCommentsStore.getState();
-			store.add(key, "notes.md", { place: { kind: "file" }, feedback: "Shorter." });
+			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
 			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send: vi.fn() });
 			const onSteer = vi.fn().mockResolvedValue(undefined);
 			try {
@@ -761,10 +761,10 @@ describe("ChatWorkspace timeline", () => {
 				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "Only the unit ones");
 				await userEvent.keyboard("{Control>}{Enter}{/Control}");
 				await waitFor(() => expect(onSteer).toHaveBeenCalledTimes(1));
-				await waitFor(() => expect(useArtifactCommentsStore.getState().sending[key] ?? []).toEqual([]));
+				await waitFor(() => expect(useArtifactCommentsStore.getState().sending).toEqual([]));
 				expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Shorter."]);
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: {}, focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
 			}
 		});
 
@@ -772,7 +772,7 @@ describe("ChatWorkspace timeline", () => {
 			const snapshot = running(chatFixtureLongHistory(8));
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
 			const store = useArtifactCommentsStore.getState();
-			store.add(key, "notes.md", { place: { kind: "file" }, feedback: "Shorter." });
+			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
 			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send: vi.fn() });
 			const onSteer = vi.fn().mockRejectedValueOnce(new Error("The steer may have reached the agent.")).mockResolvedValue({ status: "accepted" });
 			try {
@@ -782,13 +782,13 @@ describe("ChatWorkspace timeline", () => {
 				await waitFor(() => expect(onSteer).toHaveBeenCalledTimes(1));
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1));
 				// A comment added before the retry is not part of the steer that may have arrived.
-				act(() => useArtifactCommentsStore.getState().add(key, "notes.md", { place: { kind: "file" }, feedback: "Add a summary." }));
+				act(() => useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Add a summary." }));
 				await userEvent.click(screen.getByRole("button", { name: "Retry message safely" }));
 				await waitFor(() => expect(onSteer).toHaveBeenCalledTimes(2));
 				expect(onSteer.mock.calls[1]![2]).toBe(onSteer.mock.calls[0]![2]);
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Add a summary."]));
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: {}, focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
 			}
 		});
 
@@ -797,7 +797,7 @@ describe("ChatWorkspace timeline", () => {
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
 			const send = vi.fn(async () => {});
 			const store = useArtifactCommentsStore.getState();
-			store.add(key, "notes.md", { place: { kind: "file" }, feedback: "Shorter." });
+			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
 			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send });
 			const onSend = vi.fn().mockResolvedValue(undefined);
 			try {
@@ -811,7 +811,7 @@ describe("ChatWorkspace timeline", () => {
 				expect(send).not.toHaveBeenCalled();
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: {}, focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
 			}
 		});
 	});

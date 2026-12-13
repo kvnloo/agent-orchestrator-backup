@@ -40,25 +40,26 @@ export function takeFocusedArtifactComments(sessionId: string, typed: string, ma
 	const formatted = formatArtifactCommentsWithMessage({ path: artifact.path, name: artifact.name, comments: comments.map(({ place, feedback }) => ({ place, feedback })) }, typed, maxBytes);
 	if (!formatted) return null;
 	const ids = comments.slice(0, formatted.count).map((comment) => comment.id);
-	state.markSending(artifact.key, ids);
+	state.markSending(ids);
 	return { key: artifact.key, ids, text: formatted.message };
 }
 
 /** The message carrying them was accepted: they are gone for good. */
 export function settleCarriedArtifactComments(carried: CarriedArtifactComments): void {
-	useArtifactCommentsStore.getState().settle(carried.key, carried.ids);
+	useArtifactCommentsStore.getState().settle(carried.ids);
 }
 
 /** The message carrying them did not go: they are back on the list. */
 export function releaseCarriedArtifactComments(carried: CarriedArtifactComments): void {
-	useArtifactCommentsStore.getState().unmarkSending(carried.key, carried.ids);
+	useArtifactCommentsStore.getState().unmarkSending(carried.ids);
 }
 
 /** A retry of the message that carried them: on their way again, if still saved. */
 export function remarkCarriedArtifactComments(carried: CarriedArtifactComments): void {
 	const state = useArtifactCommentsStore.getState();
-	const saved = new Set((state.pending[carried.key]?.comments ?? []).map((comment) => comment.id));
-	state.markSending(carried.key, carried.ids.filter((id) => saved.has(id)));
+	// Wherever they are kept now: a rename can have moved their list.
+	const saved = new Set(Object.values(state.pending).flatMap((artifact) => artifact.comments.map((comment) => comment.id)));
+	state.markSending(carried.ids.filter((id) => saved.has(id)));
 }
 
 /**

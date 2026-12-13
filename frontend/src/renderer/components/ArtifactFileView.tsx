@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFileAnnotation } from "../hooks/useFileAnnotation";
-import { useArtifactCommentQueue, useQueuedArtifactAnnotation } from "../hooks/useArtifactCommentQueue";
+import { useArtifactCommentQueue, useQueuedArtifactAnnotation, type ArtifactIdentity } from "../hooks/useArtifactCommentQueue";
 import { useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { LocalArtifactCommentMarks, LocalArtifactCommentsBar } from "./artifact-comments/LocalArtifactComments";
 import { LocalMediaCommentsContext } from "./artifact-comments/LocalArtifactMediaComments";
@@ -39,6 +39,7 @@ function initialModeFor(path: string): FileViewMode {
  */
 export function ArtifactFileView({
 	active = true,
+	artifact,
 	artifactName,
 	feedbackRequestKey,
 	initialEditing = false,
@@ -63,6 +64,8 @@ export function ArtifactFileView({
 }: {
 	/** False while the view is mounted but hidden, such as a closed inspector: a video pauses then. */
 	active?: boolean;
+	/** Who the file is beyond its path, so its comments follow a rename. */
+	artifact?: ArtifactIdentity;
 	artifactName: string;
 	feedbackRequestKey?: number;
 	initialEditing?: boolean;
@@ -105,7 +108,7 @@ export function ArtifactFileView({
 	const boxes = useFileAnnotation(sessionId, { hostId, source: artifactName, sendMessage });
 	// An unpublished file's comments wait on its list until sent together (or one, with Send to agent).
 	const local = !noFeedback && !published && !commentsElsewhere;
-	const queue = useArtifactCommentQueue({ focused: active && local, hostId, name: artifactName, path, sendMessage, sessionId });
+	const queue = useArtifactCommentQueue({ artifact, focused: active && local, hostId, name: artifactName, path, sendMessage, sessionId });
 	const annotation = useQueuedArtifactAnnotation(boxes, queue, local);
 	// Comment mode, from the header's Comments button: a click picks a block of the page.
 	const picking = useArtifactCommentsStore((state) => state.pickingFor === queue.key) && local;

@@ -18,6 +18,16 @@ import {
 
 export type ArtifactCommentQueueStatus = "idle" | "sending" | "sent" | "error";
 
+/** An artifact beyond its path, as the views that list it know it. */
+export type ArtifactIdentity = {
+	/** Kept across renames; unset for a file AO does not track yet. */
+	id?: string;
+	/** Paths the file had before, most recent first. */
+	previousPaths?: readonly string[];
+	/** The file's current version (its last change), stamped on each new comment. */
+	version?: string;
+};
+
 /** What a comment box was opened on, in the words the agent gets. */
 export function artifactCommentPlace(target: FileAnnotationTarget): ArtifactCommentPlace {
 	if (target.quote != null) return { kind: "selection", quote: target.quote };
@@ -49,21 +59,21 @@ export function daemonArtifactCommentSender(sessionId: string, hostId: string | 
  * stops the rest and leaves its comments, and those after it, to send again;
  * a restart mid-send brings them back.
  */
-export async function sendArtifactComments(key: string, path: string, name: string, comments: readonly PendingArtifactComment[], send: ArtifactCommentSender): Promise<void> {
+export async function sendArtifactComments(path: string, name: string, comments: readonly PendingArtifactComment[], send: ArtifactCommentSender): Promise<void> {
 	if (comments.length === 0) return;
 	const ids = comments.map((comment) => comment.id);
 	const store = useArtifactCommentsStore.getState();
-	store.markSending(key, ids);
+	store.markSending(ids);
 	const messages = formatArtifactCommentBatches({ path, name, comments: comments.map(({ place, feedback }) => ({ place, feedback })) });
 	let sent = 0;
 	try {
 		for (const { message, count } of messages) {
 			await send(message);
-			store.settle(key, ids.slice(sent, sent + count));
+			store.settle(ids.slice(sent, sent + count));
 			sent += count;
 		}
 	} catch (error) {
-		store.unmarkSending(key, ids.slice(sent));
+		store.unmarkSending(ids.slice(sent));
 		throw error;
 	}
 }
@@ -73,7 +83,9 @@ export async function sendArtifactComments(key: string, path: string, name: stri
  * remove one, send one at once, or send them all. While `focused`, this is the
  * artifact the session's chat sends comments for along with a message.
  */
-export function useArtifactCommentQueue({ focused = true, hostId, name, path, sendMessage, sessionId }: {
+export function useArtifactCommentQueue({ artifact, focused = true, hostId, name, path, sendMessage, sessionId }: {
+	/** Who the file is beyond its path: its identity, which a rename keeps, and its version. */
+	artifact?: ArtifactIdentity;
 	focused?: boolean;
 	hostId?: string;
 	name: string;
@@ -83,8 +95,16 @@ export function useArtifactCommentQueue({ focused = true, hostId, name, path, se
 	sessionId: string;
 }) {
 	const { t } = useTranslation();
-	const key = artifactCommentsKey(sessionId, path, hostId);
+	const artifactId = artifact?.id || undefined;
+	const key = artifactCommentsKey(sessionId, path, hostId, artifactId);
 	const comments = usePendingArtifactComments(key);
+	const stamp = artifact?.version;
+	// Comments kept before AO tracked the file, or on a path it was renamed from, move to the file's own list.
+	const previousPaths = (artifact?.previousPaths ?? []).join("\u0000");
+	useEffect(() => {
+		const from = [artifactCommentsKey(sessionId, path, hostId), ...(previousPaths ? previousPaths.split("\u0000") : []).map((previous) => artifactCommentsKey(sessionId, previous, hostId))];
+		useArtifactCommentsStore.getState().adopt(key, { sessionId, hostId, artifactId, path, name }, artifactId ? from : []);
+	}, [artifactId, hostId, key, name, path, previousPaths, sessionId]);
 	const fallbackError = t("files.feedbackError");
 	const send = useMemo<ArtifactCommentSender>(
 		() => sendMessage ?? daemonArtifactCommentSender(sessionId, hostId, fallbackError),
@@ -118,7 +138,7 @@ export function useArtifactCommentQueue({ focused = true, hostId, name, path, se
 		setStatus("sending");
 		setError("");
 		try {
-			await sendArtifactComments(key, path, name, list, send);
+			await sendArtifactComments(path, name, list, send);
 			setSentCount(list.length);
 			setStatus("sent");
 			// Long enough to reach View in chat.
@@ -132,16 +152,17 @@ export function useArtifactCommentQueue({ focused = true, hostId, name, path, se
 			setError(apiErrorMessage(sendError, fallbackError));
 			return false;
 		}
-	}, [fallbackError, key, name, path, send]);
+	}, [fallbackError, name, path, send]);
 	/** Sends one saved comment: Send to agent from its popover. */
 	const sendOne = useCallback((id: string) => run(unsentArtifactComments(useArtifactCommentsStore.getState(), key).filter((comment) => comment.id === id)), [key, run]);
 
 	/** Keeps a comment on `place` on the file's list, to send with the others. */
+	const owner = useMemo(() => ({ sessionId, hostId, artifactId, path, name }), [artifactId, hostId, name, path, sessionId]);
 	const addAt = useCallback((place: ArtifactCommentPlace, feedback: string) => {
 		if (!feedback.trim()) return;
-		useArtifactCommentsStore.getState().add(key, name, { place, feedback: feedback.trim() });
+		useArtifactCommentsStore.getState().add(key, owner, { place, feedback: feedback.trim(), ...(stamp ? { stamp } : {}) });
 		setStatus((current) => (current === "error" ? current : "idle"));
-	}, [key, name]);
+	}, [key, owner, stamp]);
 	/**
 	 * Sends one comment on `place` straight away, leaving the others where they
 	 * are. It is saved on the file's list first, so a failed send keeps it there
@@ -149,9 +170,9 @@ export function useArtifactCommentQueue({ focused = true, hostId, name, path, se
 	 */
 	const sendAt = useCallback((place: ArtifactCommentPlace, feedback: string) => {
 		if (!feedback.trim()) return Promise.resolve(false);
-		const id = useArtifactCommentsStore.getState().add(key, name, { place, feedback: feedback.trim() });
+		const id = useArtifactCommentsStore.getState().add(key, owner, { place, feedback: feedback.trim(), ...(stamp ? { stamp } : {}) });
 		return sendOne(id);
-	}, [key, name, sendOne]);
+	}, [key, owner, sendOne, stamp]);
 	const add = useCallback((target: FileAnnotationTarget, feedback: string) => addAt(artifactCommentPlace(target), feedback), [addAt]);
 	const sendNow = useCallback((target: FileAnnotationTarget, feedback: string) => sendAt(artifactCommentPlace(target), feedback), [sendAt]);
 	const sendAll = useCallback(() => run(unsentArtifactComments(useArtifactCommentsStore.getState(), key)), [key, run]);

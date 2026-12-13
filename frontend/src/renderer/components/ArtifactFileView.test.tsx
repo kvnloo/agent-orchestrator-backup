@@ -423,7 +423,7 @@ describe("ArtifactFileView", () => {
 			expect(bar).toContainElement(card);
 			expect(card).toHaveTextContent("Tighten it");
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
 		}
 	});
 
@@ -446,20 +446,20 @@ describe("ArtifactFileView", () => {
 			expect(postMock.mock.calls[1][1].body.message as string).toContain("Tighten it");
 			await waitFor(() => expect(useArtifactCommentsStore.getState().pending[artifactCommentsKey("sess-fail", "notes.txt")]).toBeUndefined());
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
 		}
 	});
 
 	it("keeps no comments bar while another view of the file takes its comments", async () => {
 		fetchMock.mockResolvedValue(new Response("<p>Revenue</p>", { status: 200 }));
 		const key = artifactCommentsKey("sess-1", "report.html");
-		useArtifactCommentsStore.getState().add(key, "report.html", { place: { kind: "selection", quote: "Revenue" }, feedback: "Round these" });
+		useArtifactCommentsStore.getState().add(key, { sessionId: "sess-1", path: "report.html", name: "report.html" }, { place: { kind: "selection", quote: "Revenue" }, feedback: "Round these" });
 		try {
 			renderWithQuery(<ArtifactFileView artifactName="report.html" commentsElsewhere path="report.html" rawUrl={RAW_URL} sessionId="sess-1" />);
 			await new Promise((resolve) => setTimeout(resolve, 50));
 			expect(screen.queryByTestId("artifact-comments-bar")).not.toBeInTheDocument();
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
 		}
 	});
 
@@ -663,7 +663,7 @@ describe("ArtifactFileView", () => {
 			await waitFor(() => expect(screen.queryByTestId("local-comment-card")).not.toBeInTheDocument());
 			await waitFor(() => expect(useArtifactCommentsStore.getState().pending[queueKey]).toBeUndefined());
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
 		}
 	});
 

@@ -14,8 +14,8 @@ describe("ArtifactCommentsChip", () => {
 
 	it("counts the open artifact's comments, opens their list, and drops them with its cross", async () => {
 		const store = useArtifactCommentsStore.getState();
-		store.add(key, "rca-template.html", { place: { kind: "file" }, feedback: "One" });
-		store.add(key, "rca-template.html", { place: { kind: "file" }, feedback: "Two" });
+		store.add(key, { sessionId: "sess-chip", path: "rca-template.html", name: "rca-template.html" }, { place: { kind: "file" }, feedback: "One" });
+		store.add(key, { sessionId: "sess-chip", path: "rca-template.html", name: "rca-template.html" }, { place: { kind: "file" }, feedback: "Two" });
 		render(<ArtifactCommentsChip artifact={artifact} count={2} />);
 
 		const chip = screen.getByTestId("artifact-comments-chip");

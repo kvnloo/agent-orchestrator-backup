@@ -46,7 +46,7 @@ function fromPage(method: string, params: object) {
 describe("LocalArtifactPageComments", () => {
 	afterEach(() => {
 		cleanup();
-		useArtifactCommentsStore.setState({ pending: {}, sending: {}, pickingFor: null, shown: null });
+		useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 	});
 
 	it("opens a comment on the element the page reports picked, only in comment mode", () => {

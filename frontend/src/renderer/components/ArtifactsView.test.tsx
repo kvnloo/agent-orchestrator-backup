@@ -144,7 +144,7 @@ vi.mock("./CloudArtifactFrame", () => ({
 	CloudArtifactFrame: ({ title, url, source }: { title: string; url: string; source?: string }) => <iframe data-source={source ?? "cloud"} data-testid="cloud-artifact-preview" title={title} src={url} />,
 }));
 vi.mock("./ArtifactFileView", () => ({
-	ArtifactFileView: ({ cloud, path, rawUrl, readOnly }: { cloud?: boolean; path: string; rawUrl?: string; readOnly?: boolean }) => <div data-testid="artifact-file-preview" data-cloud={cloud} data-path={path} data-raw-url={rawUrl} data-read-only={readOnly} />,
+	ArtifactFileView: ({ artifact, cloud, path, published, rawUrl, readOnly }: { artifact?: { id?: string; version?: string }; cloud?: boolean; path: string; published?: boolean; rawUrl?: string; readOnly?: boolean }) => <div data-testid="artifact-file-preview" data-artifact-id={artifact?.id} data-artifact-version={artifact?.version} data-cloud={cloud} data-path={path} data-published={published ? "true" : "false"} data-raw-url={rawUrl} data-read-only={readOnly} />,
 }));
 vi.mock("../hooks/useArtifactFileChanges", () => ({ useArtifactFileChanges: mocks.artifactFileChanges }));
 vi.mock("../hooks/useAgentReadinessQuery", () => ({ useAgentReadinessQuery: () => ({ data: { agents: mocks.agents } }) }));
@@ -1398,6 +1398,28 @@ describe("ArtifactsView", () => {
 			path: "artifacts-user-flow.html",
 			source: "artifact",
 		});
+	});
+
+	it("takes local comments in a preview only while the file is not published, keyed by its identity", async () => {
+		const user = userEvent.setup();
+		const review = session("ao-notes", "Review notes", [{ name: "draft.md", updatedAt: "2026-10-11T10:00:00Z" }, { name: "pricing.md", updatedAt: "2026-10-11T10:00:00Z" }]);
+		review.artifactFiles![0].id = "art-draft";
+		review.artifactFiles![0].rawUrl = "http://127.0.0.1:3002/draft.md?raw=true";
+		review.artifactFiles![1].rawUrl = "http://127.0.0.1:3002/pricing.md?raw=true";
+		review.artifactFiles![1].shareUrl = "https://share.test/pricing";
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [review] }];
+		renderView();
+
+		await user.click(within(artifactList()).getByRole("button", { name: /^draft\.md/ }));
+		const draft = within(screen.getByRole("dialog", { name: "draft.md" })).getByTestId("artifact-file-preview");
+		expect(draft).toHaveAttribute("data-published", "false");
+		expect(draft).toHaveAttribute("data-artifact-id", "art-draft");
+		expect(draft).toHaveAttribute("data-artifact-version", "2026-10-11T10:00:00Z");
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+		await user.click(within(artifactList()).getByRole("button", { name: /^pricing\.md/ }));
+		expect(within(screen.getByRole("dialog", { name: "pricing.md" })).getByTestId("artifact-file-preview")).toHaveAttribute("data-published", "true");
 	});
 
 	it("reloads an open local page when its agent rewrites it", async () => {

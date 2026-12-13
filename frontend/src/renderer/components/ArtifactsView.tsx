@@ -65,6 +65,7 @@ import { ArtifactPreviewModal } from "./ArtifactPreviewModal";
 import { PageTopbar, PageTopbarTitle } from "./PageTopbar";
 import { FilterChip, ToolbarSearch } from "./PageToolbar";
 import { Button } from "./ui/button";
+import { useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -301,6 +302,10 @@ export function ArtifactsView() {
 			const results = await Promise.allSettled(rows.map((row) => row.cloud
 				? cloudClient.deleteSessionArtifact(row.cloud.orgId, row.sessionId, row.path).catch((error: unknown) => { throw artifactChangeError(error, t("artifacts.viewOnly")); })
 				: deleteSessionArtifactFile({ path: row.path, sessionId: row.sessionId, hostId: row.hostId })));
+			// Unsent comments on a deleted file have nothing left to point at.
+			rows.forEach((row, index) => {
+				if (results[index]?.status === "fulfilled") useArtifactCommentsStore.getState().pruneArtifact(row.sessionId, row.path, row.hostId, row.id);
+			});
 			const linksLive = await Promise.all(links.map((link, index) => results[index]?.status === "fulfilled" ? link.unpublish() : 0));
 			warnLinksStillLive(t, linksLive.reduce((sum, count) => sum + count, 0));
 			const deleted = rows.filter((_, index) => results[index]?.status === "fulfilled").map(artifactKey);

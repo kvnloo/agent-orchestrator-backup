@@ -1,5 +1,5 @@
 import { recordArtifactOpened } from "../lib/opened-artifacts";
-import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -36,7 +36,7 @@ import { artifactAtPath, deliverableArtifacts } from "../../../../packages/share
 import { ShareArtifactButton, useHostShareLinks, useReconciledShareLinks, useShareAvailable } from "./ShareArtifactPopover";
 import { ArtifactCommentsButton, ArtifactCommentsWorkspace, artifactCommentsKind } from "./artifact-comments/ArtifactComments";
 import { ARTIFACT_VIEW_IN_CHAT_EVENT, LocalArtifactCommentsBar, LocalArtifactCommentsButton } from "./artifact-comments/LocalArtifactComments";
-import { useArtifactCommentQueue, useQueuedArtifactAnnotation } from "../hooks/useArtifactCommentQueue";
+import { useArtifactCommentQueue, useQueuedArtifactAnnotation, type ArtifactIdentity } from "../hooks/useArtifactCommentQueue";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { LocalArtifactPageComments } from "./artifact-comments/LocalArtifactPageComments";
 import { sharedArtifactLinkId } from "../../../../packages/shared/artifacts/shared-artifact-link";
@@ -540,6 +540,7 @@ function ArtifactViewerBody({
 	menuActions: ArtifactMenuActions;
 }) {
 	const restore = useRestoreArtifactVersion({ cloud: cloudVersions, hostId, path: artifact.path, rawUrl: artifact.rawUrl, sessionId });
+	const identity = useArtifactIdentity(artifact);
 	const previewing = previewVersion !== null;
 	const media = fileMediaKind(artifact.path);
 	// Another host's page has no inline origin here; it is framed from its proxy's artifact origin, sandboxed.
@@ -564,6 +565,7 @@ function ArtifactViewerBody({
 					<ArtifactZoomContext.Provider value={previewing || showingPage ? null : zoomController}>
 					<ArtifactFileView
 						active={active}
+						artifact={identity}
 						artifactName={artifact.name}
 						initialEditing={initialEditing}
 						artifactRoot={artifactRoot}
@@ -600,6 +602,7 @@ function ArtifactViewerBody({
 					<ArtifactZoomContext.Provider value={zoomController}>
 						<ArtifactPageFeedback
 							active={active}
+							artifact={identity}
 							feedbackRequestKey={feedbackRequestKey}
 							hostId={hostId}
 							menuActions={menuActions}
@@ -641,6 +644,24 @@ function ArtifactViewerBody({
 	);
 }
 
+/** The paths of the session's files as listed now, so a path one file left is not taken for another file's. */
+const ListedArtifactPathsContext = createContext<ReadonlySet<string>>(new Set());
+
+/**
+ * The artifact's identity and version, kept the same object while they are,
+ * for its comments' list. A path it was renamed from that another listed file
+ * now has is that file's: comments kept under it are not this one's.
+ */
+function useArtifactIdentity(artifact: SessionArtifact): ArtifactIdentity {
+	const listed = useContext(ListedArtifactPathsContext);
+	const previousPaths = (artifact.previousPaths ?? []).filter((previous) => !listed.has(previous)).join("\u0000");
+	return useMemo(() => ({
+		id: artifact.id,
+		previousPaths: previousPaths ? previousPaths.split("\u0000") : [],
+		version: artifact.updatedAt,
+	}), [artifact.id, artifact.updatedAt, previousPaths]);
+}
+
 /**
  * A rendered page with whole-file feedback for its worker, for an HTML
  * artifact shown as its page. The framed page is in another origin, so
@@ -648,6 +669,7 @@ function ArtifactViewerBody({
  */
 function ArtifactPageFeedback({
 	active = true,
+	artifact,
 	children,
 	feedbackRequestKey,
 	hostId,
@@ -662,6 +684,8 @@ function ArtifactPageFeedback({
 }: {
 	/** False while the view is hidden: it then holds no chat focus, so the chat sends none of its comments. */
 	active?: boolean;
+	/** Who the page is beyond its path, so its comments follow a rename. */
+	artifact?: ArtifactIdentity;
 	children: ReactNode;
 	feedbackRequestKey?: number;
 	hostId?: string;
@@ -682,7 +706,7 @@ function ArtifactPageFeedback({
 	const boxes = useFileAnnotation(sessionId, { hostId, source: name, sendMessage });
 	// An unpublished page's comments, on its elements or the whole file, wait with the file's others until sent.
 	const local = !published && !noFeedback;
-	const queue = useArtifactCommentQueue({ focused: active && local, hostId, name, path, sendMessage, sessionId });
+	const queue = useArtifactCommentQueue({ artifact, focused: active && local, hostId, name, path, sendMessage, sessionId });
 	const annotation = useQueuedArtifactAnnotation(boxes, queue, local);
 	const pageRef = useRef<HTMLDivElement>(null);
 	// Comment mode ends with the page.
@@ -758,9 +782,11 @@ function CloudHtmlArtifactView({
 	// The page is in the control plane's opaque origin, so the frame itself
 	// zooms: from the viewer's buttons and shortcuts, not a pinch inside it.
 	const { zoom } = useArtifactZoomTarget();
+	const identity = useArtifactIdentity(artifact);
 	return (
 		<ArtifactPageFeedback
 			active={active}
+			artifact={identity}
 			feedbackRequestKey={feedbackRequestKey}
 			menuActions={menuActions}
 			noFeedback={noFeedback}
@@ -990,6 +1016,7 @@ export function SessionArtifactsView({
 	// A file renamed while it is open, or opened by a link from before its
 	// rename, is found by the path it had.
 	const listed = selectedPath === null ? undefined : artifactAtPath(artifacts, selectedPath);
+	const listedPaths = useMemo(() => new Set(artifacts.map((artifact) => artifact.path)), [artifacts]);
 	// The awaited file is listed once the lookup finds it, under its own path
 	// or, renamed since the link was written, under a new one.
 	if (awaitedPath !== null && listed) setAwaitedPath(null);
@@ -1175,7 +1202,7 @@ export function SessionArtifactsView({
 							/>
 						) : localCommentButton ? (
 							// Not published: comments wait here, for this session's agent, until sent.
-							<LocalArtifactCommentsButton queueKey={artifactCommentsKey(session.id, selected.path, hostId)} />
+							<LocalArtifactCommentsButton queueKey={artifactCommentsKey(session.id, selected.path, hostId, selected.id)} />
 						) : null}
 						<Tooltip>
 							<TooltipTrigger asChild>
@@ -1205,6 +1232,7 @@ export function SessionArtifactsView({
 						)
 					) : cloud && selected.kind === "html" && !showingHtmlSource && previewVersion === null ? (
 						<ArtifactZoomContext.Provider value={zoomController}>
+							<ListedArtifactPathsContext.Provider value={listedPaths}>
 							<CloudHtmlArtifactView
 								active={active}
 								artifact={selected}
@@ -1219,9 +1247,11 @@ export function SessionArtifactsView({
 								sessionId={session.id}
 								url={selected.rawUrl!}
 							/>
+							</ListedArtifactPathsContext.Provider>
 						</ArtifactZoomContext.Provider>
 					) : (
 						<ArtifactScrollMemoryContext.Provider value={showingPage && !remote ? scrollMemory : null}>
+						<ListedArtifactPathsContext.Provider value={listedPaths}>
 						<ArtifactViewerBody
 							active={active}
 							artifact={selected}
@@ -1248,6 +1278,7 @@ export function SessionArtifactsView({
 							zoomController={zoomController}
 							menuActions={fileMenuActions}
 						/>
+						</ListedArtifactPathsContext.Provider>
 						</ArtifactScrollMemoryContext.Provider>
 					)}
 					{showingComments && commentsSlug && commentsKind ? (

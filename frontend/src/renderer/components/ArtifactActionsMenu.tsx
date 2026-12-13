@@ -33,6 +33,7 @@ import { ShareArtifactMenuPopover, useHostShareLinks, useShareAccess, useShareAv
 import { isUnplayableShareVideo, type CloudShareFile } from "../../shared/cloud-share";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import { useArtifactCommentsStore } from "../stores/artifact-comments-store";
 
 const ERROR_CLEAR_MS = 5_000;
 
@@ -172,6 +173,8 @@ export function ArtifactActionsMenu({
 			await (session.cloud
 				? cloudClient.deleteSessionArtifact(session.cloud.orgId, session.id, artifact.path).catch((error: unknown) => { throw artifactChangeError(error, t("artifacts.viewOnly")); })
 				: deleteSessionArtifactFile({ path: artifact.path, sessionId: session.id, hostId }));
+			// Unsent comments on it have nothing left to point at.
+			useArtifactCommentsStore.getState().pruneArtifact(session.id, artifact.path, session.cloud ? undefined : hostId, artifact.id);
 			return links.unpublish();
 		},
 		onSuccess: async (linksLive) => {

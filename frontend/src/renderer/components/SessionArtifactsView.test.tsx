@@ -249,7 +249,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 
 	it("lists a local html page's comments from its bar's Review, with the hidden file view taking none", async () => {
 		const key = artifactCommentsKey("sess-1", "report.html");
-		useArtifactCommentsStore.getState().add(key, "report.html", { place: { kind: "selection", quote: "Revenue" }, feedback: "Round these" });
+		useArtifactCommentsStore.getState().add(key, { sessionId: "sess-1", path: "report.html", name: "report.html" }, { place: { kind: "selection", quote: "Revenue" }, feedback: "Round these" });
 		try {
 			renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={session()} />);
 			// The file view under the page keeps no second list: two would open and close each other.
@@ -260,13 +260,13 @@ describe("SessionArtifactsView for a cloud session", () => {
 			expect(list).toHaveTextContent("Round these");
 			expect(useArtifactCommentsStore.getState().reviewOpenFor).toBe(key);
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
 		}
 	});
 
 	it("keeps an archived session's html page comments off, with no bar or Add feedback", async () => {
 		const key = artifactCommentsKey("cloud-1", "report.html");
-		useArtifactCommentsStore.getState().add(key, "report.html", { place: { kind: "file" }, feedback: "Left over" });
+		useArtifactCommentsStore.getState().add(key, { sessionId: "cloud-1", path: "report.html", name: "report.html" }, { place: { kind: "file" }, feedback: "Left over" });
 		try {
 			renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={{ ...cloudSession(), isTerminated: true }} />);
 			expect(await screen.findByTestId("cloud-frame")).toBeInTheDocument();
@@ -276,7 +276,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 			// The chat carries none of the page's comments either.
 			expect(useArtifactCommentsStore.getState().focused[artifactCommentsSessionKey("cloud-1")]).toBeUndefined();
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: {}, focused: {}, focusStack: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, pickingFor: null, shown: null, reviewOpenFor: null });
 		}
 	});
 
@@ -288,7 +288,7 @@ describe("SessionArtifactsView for a cloud session", () => {
 			view.rerender(<SessionArtifactsView active={false} request={{ key: 1, path: "report.html" }} session={cloudSession()} />);
 			await waitFor(() => expect(useArtifactCommentsStore.getState().focused[artifactCommentsSessionKey("cloud-1")]).toBeUndefined());
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: {}, focused: {}, focusStack: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, pickingFor: null, shown: null, reviewOpenFor: null });
 		}
 	});
 
@@ -537,6 +537,43 @@ describe("SessionArtifactsView", () => {
 
 		renderView(<SessionArtifactsView request={{ key: 2, path: "draft.md" }} session={session(after)} />);
 		expect(screen.getByRole("button", { name: "summary.md" })).toBeInTheDocument();
+	});
+
+	it("keeps a page's unsent comments with it through a rename", async () => {
+		// Written before AO tracked the page: kept by its path.
+		const byPath = artifactCommentsKey("sess-1", "draft.html");
+		useArtifactCommentsStore.getState().add(byPath, { sessionId: "sess-1", path: "draft.html", name: "draft.html" }, { place: { kind: "file" }, feedback: "Tighten the intro" });
+		const after: SessionArtifact[] = [
+			{ id: "art-1", kind: "html", name: "summary.html", path: "final/summary.html", inlineUrl: "http://ao-inline-artifact.sess-1.localhost/final/summary.html", size: 12, updatedAt: "2026-09-25T00:00:00Z", registered: true, previousPaths: ["draft.html"] },
+		];
+		const byId = artifactCommentsKey("sess-1", "final/summary.html", undefined, "art-1");
+		try {
+			renderView(<SessionArtifactsView request={{ key: 1, path: "final/summary.html" }} session={session(after)} />);
+			await waitFor(() => expect(useArtifactCommentsStore.getState().pending[byId]?.comments.map((comment) => comment.feedback)).toEqual(["Tighten the intro"]));
+			expect(useArtifactCommentsStore.getState().pending[byId]).toMatchObject({ path: "final/summary.html", name: "summary.html", artifactId: "art-1" });
+			expect(useArtifactCommentsStore.getState().pending[byPath]).toBeUndefined();
+			expect(await screen.findByTestId("local-artifact-comments-count")).toHaveTextContent("1");
+			expect(await screen.findByTestId("artifact-comments-bar")).toHaveTextContent("1 comment");
+		} finally {
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
+		}
+	});
+
+	it("leaves comments on a file now at a page's old path with that file", async () => {
+		// The agent renamed draft.html, then wrote a new draft.html; this comment is on the new one.
+		const newcomer = artifactCommentsKey("sess-1", "draft.html");
+		useArtifactCommentsStore.getState().add(newcomer, { sessionId: "sess-1", path: "draft.html", name: "draft.html" }, { place: { kind: "file" }, feedback: "On the new draft" });
+		const files: SessionArtifact[] = [
+			{ id: "art-1", kind: "html", name: "summary.html", path: "final/summary.html", inlineUrl: "http://ao-inline-artifact.sess-1.localhost/final/summary.html", size: 12, updatedAt: "2026-09-25T00:00:00Z", registered: true, previousPaths: ["draft.html"] },
+			{ kind: "html", name: "draft.html", path: "draft.html", inlineUrl: "http://ao-inline-artifact.sess-1.localhost/draft.html", size: 12, updatedAt: "2026-09-26T00:00:00Z", registered: true },
+		];
+		try {
+			renderView(<SessionArtifactsView request={{ key: 1, path: "final/summary.html" }} session={session(files)} />);
+			expect(await screen.findByTestId("local-artifact-comments-count").catch(() => null)).toBeNull();
+			expect(useArtifactCommentsStore.getState().pending[newcomer]?.comments).toHaveLength(1);
+		} finally {
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
+		}
 	});
 
 	it("falls back to the root files when nothing is registered", () => {

@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.restoreAllMocks();
-	useArtifactCommentsStore.setState({ pending: {}, sending: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+	useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
 });
 
 describe("LocalArtifactMediaComments", () => {
@@ -73,6 +73,6 @@ describe("LocalArtifactMediaComments", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Send to agent" }));
 		await waitFor(() => expect(send).toHaveBeenCalled());
 		await waitFor(() => expect(useArtifactCommentsStore.getState().pending[KEY]?.comments.map((comment) => comment.feedback)).toEqual(["Crop this"]));
-		expect(useArtifactCommentsStore.getState().sending[KEY] ?? []).toEqual([]);
+		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
 	});
 });
