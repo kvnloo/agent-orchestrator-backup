@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { artifactCommentsKey, artifactCommentsSessionKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { useArtifactsViewStore } from "../stores/artifacts-view-store";
 import { useUiStore } from "../stores/ui-store";
 import { aoBridge } from "../lib/bridge";
@@ -214,23 +214,29 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(container.querySelector("video")).toBeNull();
 	});
 
-	it("sends feedback on an html artifact to the worker through the control plane", async () => {
-		renderView(<SessionArtifactsView session={cloudSession()} />);
-		await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
-		// The file's actions are in its name menu.
-		await userEvent.click(screen.getByRole("button", { name: "report.html" }));
-		await userEvent.click(screen.getByRole("menuitem", { name: "Add feedback" }));
-		await userEvent.type(screen.getByRole("textbox"), "make the chart wider");
-		// Enter keeps the comment; the file's bar sends its comments, after Send to agent's dialog.
-		await userEvent.keyboard("{Enter}");
-		// The bar sits above the zoom controls, both at the bottom centre, so each stays clickable.
-		expect(screen.getByRole("group", { name: "Zoom" })).toHaveClass("bottom-3");
-		expect(await screen.findByTestId("artifact-comments-bar")).toHaveClass("bottom-14");
-		await userEvent.click(within(await screen.findByTestId("artifact-comments-bar")).getByRole("button", { name: "Send to agent" }));
+	it("adds a note on an unpublished html artifact to the chat box, sending nothing to the worker", async () => {
+		const key = artifactCommentsKey("cloud-1", "report.html");
+		try {
+			renderView(<SessionArtifactsView session={cloudSession()} />);
+			await userEvent.click(screen.getByRole("button", { name: /^report\.html/ }));
+			// The file's actions are in its name menu.
+			await userEvent.click(screen.getByRole("button", { name: "report.html" }));
+			await userEvent.click(screen.getByRole("menuitem", { name: "Add feedback" }));
+			await userEvent.type(screen.getByRole("textbox"), "make the chart wider");
+			// Enter adds the note to the chat box, which sends it with the next message.
+			await userEvent.keyboard("{Enter}");
+			await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]?.comments.map(({ place, feedback }) => ({ place, feedback }))).toEqual([{ place: { kind: "file" }, feedback: "make the chart wider" }]));
+			expect(useArtifactCommentsStore.getState().pending[key]).toMatchObject({ sessionId: "cloud-1", path: "report.html", name: "report.html" });
+			await waitFor(() => expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument());
+			expect(sendSessionMessageMock).not.toHaveBeenCalled();
 
-		await waitFor(() => expect(sendSessionMessageMock).toHaveBeenCalled());
-		expect(sendSessionMessageMock).toHaveBeenCalledWith("org-1", "cloud-1", { text: expect.stringContaining("make the chart wider") });
-		expect(sendSessionMessageMock.mock.calls[0][2].text).toContain("report.html");
+			// Opened again from the chat box, it has no place on the page: its box sits above the zoom controls, both at the bottom centre, so each stays clickable.
+			act(() => useArtifactCommentsStore.getState().setShown({ key, id: useArtifactCommentsStore.getState().pending[key]!.comments[0]!.id }));
+			expect(screen.getByRole("group", { name: "Zoom" })).toHaveClass("bottom-3");
+			expect((await screen.findByTestId("artifact-note-box")).closest(".bottom-14")).not.toBeNull();
+		} finally {
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
+		}
 	});
 
 	it("opens html feedback when it was requested", async () => {
@@ -247,48 +253,36 @@ describe("SessionArtifactsView for a cloud session", () => {
 		expect(sendSessionMessageMock).toHaveBeenCalledWith("org-1", "cloud-1", { text: "looks good" });
 	});
 
-	it("lists a local html page's comments from its bar's Review, with the hidden file view taking none", async () => {
+	it("opens a shown note of a local html page over the page once, with the hidden file view taking none", async () => {
 		const key = artifactCommentsKey("sess-1", "report.html");
-		useArtifactCommentsStore.getState().add(key, { sessionId: "sess-1", path: "report.html", name: "report.html" }, { place: { kind: "selection", quote: "Revenue" }, feedback: "Round these" });
+		const id = useArtifactCommentsStore.getState().add(key, { sessionId: "sess-1", path: "report.html", name: "report.html" }, { place: { kind: "file" }, feedback: "Round these" });
 		try {
 			renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={session()} />);
-			// The file view under the page keeps no second list: two would open and close each other.
+			// The file view under the page keeps no second box: two would open and close each other.
 			expect(await screen.findByTestId("artifact-view")).toHaveAttribute("data-comments-elsewhere", "true");
-			const bar = await screen.findByTestId("artifact-comments-bar");
-			await userEvent.click(within(bar).getByRole("button", { name: /Review/ }));
-			const list = await screen.findByRole("list", { name: "Comments not sent yet" });
-			expect(list).toHaveTextContent("Round these");
-			expect(useArtifactCommentsStore.getState().reviewOpenFor).toBe(key);
+			act(() => useArtifactCommentsStore.getState().setShown({ key, id }));
+			const boxes = await screen.findAllByTestId("artifact-note-box");
+			expect(boxes).toHaveLength(1);
+			expect(within(boxes[0]!).getByRole("textbox")).toHaveValue("Round these");
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 		}
 	});
 
-	it("keeps an archived session's html page comments off, with no bar or Add feedback", async () => {
+	it("keeps an archived session's html page notes off, with no note box or Add feedback", async () => {
 		const key = artifactCommentsKey("cloud-1", "report.html");
-		useArtifactCommentsStore.getState().add(key, { sessionId: "cloud-1", path: "report.html", name: "report.html" }, { place: { kind: "file" }, feedback: "Left over" });
+		const id = useArtifactCommentsStore.getState().add(key, { sessionId: "cloud-1", path: "report.html", name: "report.html" }, { place: { kind: "file" }, feedback: "Left over" });
+		useArtifactCommentsStore.getState().setShown({ key, id });
 		try {
 			renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={{ ...cloudSession(), isTerminated: true }} />);
 			expect(await screen.findByTestId("cloud-frame")).toBeInTheDocument();
-			expect(screen.queryByTestId("artifact-comments-bar")).not.toBeInTheDocument();
+			expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument();
 			await userEvent.click(screen.getByRole("button", { name: "report.html" }));
 			expect(screen.queryByRole("menuitem", { name: "Add feedback" })).not.toBeInTheDocument();
-			// The chat carries none of the page's comments either.
-			expect(useArtifactCommentsStore.getState().focused[artifactCommentsSessionKey("cloud-1")]).toBeUndefined();
+			// The note stays as it was, for the chat box.
+			expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Left over"]);
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, pickingFor: null, shown: null, reviewOpenFor: null });
-		}
-	});
-
-	it("gives up the chat's focus while its html page is hidden", async () => {
-		try {
-			const view = renderView(<SessionArtifactsView request={{ key: 1, path: "report.html" }} session={cloudSession()} />);
-			await screen.findByTestId("cloud-frame");
-			await waitFor(() => expect(useArtifactCommentsStore.getState().focused[artifactCommentsSessionKey("cloud-1")]?.path).toBe("report.html"));
-			view.rerender(<SessionArtifactsView active={false} request={{ key: 1, path: "report.html" }} session={cloudSession()} />);
-			await waitFor(() => expect(useArtifactCommentsStore.getState().focused[artifactCommentsSessionKey("cloud-1")]).toBeUndefined());
-		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 		}
 	});
 
@@ -553,9 +547,8 @@ describe("SessionArtifactsView", () => {
 			expect(useArtifactCommentsStore.getState().pending[byId]).toMatchObject({ path: "final/summary.html", name: "summary.html", artifactId: "art-1" });
 			expect(useArtifactCommentsStore.getState().pending[byPath]).toBeUndefined();
 			expect(await screen.findByTestId("local-artifact-comments-count")).toHaveTextContent("1");
-			expect(await screen.findByTestId("artifact-comments-bar")).toHaveTextContent("1 comment");
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 		}
 	});
 
@@ -572,7 +565,32 @@ describe("SessionArtifactsView", () => {
 			expect(await screen.findByTestId("local-artifact-comments-count").catch(() => null)).toBeNull();
 			expect(useArtifactCommentsStore.getState().pending[newcomer]?.comments).toHaveLength(1);
 		} finally {
-			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
+		}
+	});
+
+	it("leaves notes kept under a path another file was renamed from where they are when the tracked file now at that path opens", async () => {
+		// Kept by path, before AO tracked either file: they may be on the file renamed away or on the new one.
+		const byPath = artifactCommentsKey("sess-1", "draft.html");
+		useArtifactCommentsStore.getState().add(byPath, { sessionId: "sess-1", path: "draft.html", name: "draft.html" }, { place: { kind: "file" }, feedback: "Whose is this?" });
+		const renamed: SessionArtifact = { id: "X", kind: "html", name: "final.html", path: "final.html", inlineUrl: "http://ao-inline-artifact.sess-1.localhost/final.html", size: 12, updatedAt: "2026-09-25T00:00:00Z", registered: true, previousPaths: ["draft.html"] };
+		const newcomer: SessionArtifact = { id: "Y", kind: "html", name: "draft.html", path: "draft.html", inlineUrl: "http://ao-inline-artifact.sess-1.localhost/draft.html", size: 12, updatedAt: "2026-09-26T00:00:00Z", registered: true };
+		const byY = artifactCommentsKey("sess-1", "draft.html", undefined, "Y");
+		try {
+			const view = renderView(<SessionArtifactsView request={{ key: 1, path: "draft.html" }} session={session([renamed, newcomer])} />);
+			await screen.findByRole("button", { name: "draft.html" });
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(useArtifactCommentsStore.getState().pending[byPath]?.comments.map((comment) => comment.feedback)).toEqual(["Whose is this?"]);
+			expect(useArtifactCommentsStore.getState().pending[byY]).toBeUndefined();
+			expect(screen.queryByTestId("local-artifact-comments-count")).not.toBeInTheDocument();
+			view.unmount();
+
+			// With no other file renamed from its path, the file at that path takes them.
+			renderView(<SessionArtifactsView request={{ key: 2, path: "draft.html" }} session={session([newcomer])} />);
+			await waitFor(() => expect(useArtifactCommentsStore.getState().pending[byY]?.comments.map((comment) => comment.feedback)).toEqual(["Whose is this?"]));
+			expect(useArtifactCommentsStore.getState().pending[byPath]).toBeUndefined();
+		} finally {
+			useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 		}
 	});
 

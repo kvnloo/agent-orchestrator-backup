@@ -51,6 +51,7 @@ import {
 	useEffect,
 	useLayoutEffect,
 	useMemo,
+	useReducer,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -122,6 +123,8 @@ import { sameContent, useStableList } from "../../lib/stable-list";
 import { revealSelectedTab, useTabScrollEdges } from "../../hooks/useTabScrollEdges";
 import { useSidebarChromeClearanceRef } from "../../hooks/useSidebarChromeGeometry";
 import { apiErrorCode, apiErrorMessage, getApiBaseUrl, subscribeApiBaseUrl } from "../../lib/api-client";
+import { SEND_REJECTION_CODES } from "../../lib/composer-send-failure";
+import { artifactCommentsHost } from "../../stores/artifact-comments-store";
 import type { components } from "../../../api/schema";
 import { aoBridge } from "../../lib/bridge";
 import { isDialogOrMenuOpen } from "../../lib/dom-selectors";
@@ -261,7 +264,25 @@ import type { AgentBlock } from "../../lib/session-import";
 import type { OutgoingAttachment } from "../../lib/attachment-uploads";
 import { UsageLimitNotice } from "./UsageLimitNotice";
 import { UsageLimitSwitchHint } from "./UsageLimitSwitchHint";
-import { ArtifactCommentsChip, releaseCarriedArtifactComments, remarkCarriedArtifactComments, settleCarriedArtifactComments, takeFocusedArtifactComments, useFocusedArtifactComments, type CarriedArtifactComments } from "./ArtifactCommentsChip";
+import {
+	ArtifactNotesCards,
+	openArtifactNote,
+	releaseCarriedArtifactComments,
+	remarkCarriedArtifactComments,
+	settleCarriedArtifactComments,
+	setCarriedByMessage,
+	type CarriedByMessage,
+	forgetCarriedByMessage,
+	readCarriedByMessage,
+	heldArtifactNoteIds,
+	artifactNoteSignatures,
+	unchangedArtifactNoteIds,
+	provideLiveArtifactMessages,
+	takeSessionArtifactComments,
+	useSessionArtifactNotes,
+	type CarriedArtifactComments,
+	type SessionArtifactNotes,
+} from "./ArtifactNotesCards";
 import {
 	activeTurn,
 	activityPlan,
@@ -858,6 +879,8 @@ function OfflineRemoteTerminal() {
  * then only fail closed against the successor lease. If storage alone fails,
  * Chat still mounts, but with an in-memory composer that owns no saved drafts.
  */
+const NO_ARTIFACT_NOTES: readonly SessionArtifactNotes[] = [];
+
 export function ChatWorkspace(props: ChatWorkspaceProps) {
 	const { snapshot, session, draftOwner, uiSessionId = draftOwner?.sessionId ?? snapshot.sessionId } = props;
 	const draftScope = useMemo<ChatDraftScope>(
@@ -1136,8 +1159,13 @@ function ChatWorkspaceContent({
 		!entry.rolledBack && entry.state !== "queued" && entry.state !== "cancelled",
 	);
 	const retryableTurns = useMemo(() => retryableFailedTurns(snapshot, retrySourceTurnIds(snapshot)), [snapshot]);
-	// The open artifact's unsent comments, which go along with the next message.
-	const artifactComments = useFocusedArtifactComments(snapshot.sessionId);
+	// Notes on the session's artifacts, waiting in the chat box to go with the next message.
+	// Only the session's own chat takes them: a reviewer's chat shares its session id, and is not the primary surface.
+	const notesHere = primarySessionSurface;
+	const sessionNotes = useSessionArtifactNotes(snapshot.sessionId, activeRemoteHostId);
+	const artifactNotes = notesHere ? sessionNotes : NO_ARTIFACT_NOTES;
+	const notesHostRef = useRef(activeRemoteHostId);
+	notesHostRef.current = activeRemoteHostId;
 	const chatLogin = useChatLogin({
 		snapshot,
 		retryable: retryableTurns,
@@ -1592,21 +1620,102 @@ function ChatWorkspaceContent({
 	const tourAwaitedIds = useRef(new Set<string>());
 	// Keep the dispatch target with this composer instance while attachment staging
 	// awaits. A newer queue editor must not redirect an older ordinary send.
-	// The open artifact's comments each chat message carries, by its client message id. A retry
-	// or recovery under that id resolves the same comments with the same text, so none reaches
-	// the agent twice, and comments added in between wait for the next message.
-	const carriedByMessage = useRef(new Map<string, { carried: CarriedArtifactComments; typed: string }>());
+	// The artifact notes each chat message carries, by its client message id, saved
+	// (readCarriedByMessage). A retry or recovery under that id resolves the same notes
+	// with the same text, so none reaches the agent twice, and notes added in between
+	// wait for the next message. A message the composer no longer keeps, sent or parked
+	// unsent, will not be retried: its notes are free again.
+	// The messages the composer still keeps, to send or to retry: only they hold their notes.
+	const liveMessageIds = useCallback((): Set<string> => {
+		const kept = draftPersistenceAvailable ? readChatSessionDraft(draftScope) : undefined;
+		return new Set([kept?.composer.delivery?.clientMessageId, kept?.unsent?.clientMessageId].filter((id): id is string => Boolean(id)));
+	}, [draftPersistenceAvailable, draftScope]);
+	// The messages the chat shows arrived, as of this render: pruning settles their notes.
+	const arrivedMessageIdsRef = useRef<ReadonlySet<string>>(new Set());
+	// What pruning forgot, by message id, with its notes as they were then: a discarded message
+	// that Undo brings back carries them again, if they are still free and unchanged.
+	const forgottenCarriedRef = useRef(new Map<string, { entry: CarriedByMessage; notes: ReadonlyMap<string, string> }>());
+	// Counts changes to what holds notes (saved messages, what the composer keeps) that the
+	// notes themselves do not show: what Send can take is worked out again on each.
+	const [heldNotesVersion, refreshHeldNotes] = useReducer((count: number) => count + 1, 0);
+	const pruneCarried = useCallback((sessionId: string) => {
+		// Without saved drafts the composer keeps no message to tell live: prune nothing.
+		if (!draftPersistenceAvailable) return;
+		const live = liveMessageIds();
+		const host = artifactCommentsHost(notesHostRef.current) ?? "";
+		const saved = readCarriedByMessage();
+		const gone = Object.entries(saved)
+			.filter(([id, entry]) => entry.sessionId === sessionId && (artifactCommentsHost(entry.hostId) ?? "") === host && !live.has(id))
+			.map(([id]) => id);
+		// A message the composer let go of because it arrived sent its notes: they go too,
+		// whichever runs first, this or the arrival effect.
+		for (const id of gone) {
+			if (arrivedMessageIdsRef.current.has(id)) settleCarriedArtifactComments(saved[id]!.carried);
+			// Kept for an undo of a discard, which brings the message back as it was.
+			else forgottenCarriedRef.current.set(id, { entry: saved[id]!, notes: artifactNoteSignatures(saved[id]!.carried.ids) });
+		}
+		forgetCarriedByMessage(gone);
+		if (gone.length > 0) refreshHeldNotes();
+	}, [draftPersistenceAvailable, liveMessageIds]);
+	// Without saved drafts, no message can be told live: each saved one holds its notes.
+	const heldNoteIds = useCallback((sessionId: string) => heldArtifactNoteIds(sessionId, notesHostRef.current, draftPersistenceAvailable ? liveMessageIds() : undefined), [draftPersistenceAvailable, liveMessageIds]);
+	// A note changed elsewhere (its pin's box) asks the same of this chat.
+	useEffect(() => {
+		if (!notesHere || !draftPersistenceAvailable) return;
+		return provideLiveArtifactMessages(snapshot.sessionId, activeRemoteHostId, liveMessageIds);
+	}, [activeRemoteHostId, draftPersistenceAvailable, liveMessageIds, notesHere, snapshot.sessionId]);
+	// The composer parked, retried, discarded or restored a message: free what a discarded one held,
+	// and look again at what Send can take.
+	const onUnsentChange = useCallback(() => {
+		if (notesHere && draftPersistenceAvailable) {
+			// A discarded message Undo brought back: what it carried, it carries again, held for its retry,
+			// if every note is still free and unchanged. A note another message took since, or one edited
+			// or removed, would reach the agent twice or as it no longer is: the retry then carries only
+			// what was typed.
+			const live = liveMessageIds();
+			const saved = readCarriedByMessage();
+			const held = heldArtifactNoteIds(snapshot.sessionId, notesHostRef.current, live);
+			for (const [id, { entry, notes }] of forgottenCarriedRef.current) {
+				if (!live.has(id)) continue;
+				forgottenCarriedRef.current.delete(id);
+				if (saved[id]) continue;
+				const free = new Set(unchangedArtifactNoteIds(notes));
+				const intact = entry.carried.ids.every((noteId) => free.has(noteId) && !held.has(noteId));
+				setCarriedByMessage(id, intact ? entry : { ...entry, carried: { ids: [], text: entry.typed } });
+			}
+		}
+		if (!notesHere) return;
+		pruneCarried(snapshot.sessionId);
+		refreshHeldNotes();
+	}, [draftPersistenceAvailable, liveMessageIds, notesHere, pruneCarried, snapshot.sessionId]);
+	// Send takes notes alone while any is free: worked out again when the notes or what holds them
+	// change (heldNotesVersion), not on every render, as it reads saved state.
+	const editingQueued = Boolean(queueEdit);
+	const sendableNotes = useMemo(() => {
+		if (editingQueued || artifactNotes.length === 0) return false;
+		const held = heldNoteIds(snapshot.sessionId);
+		return artifactNotes.some((entry) => entry.notes.some((note) => !held.has(note.id)));
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- heldNotesVersion marks a change to what it reads.
+	}, [artifactNotes, editingQueued, heldNoteIds, heldNotesVersion, snapshot.sessionId]);
 	const carryComments = useCallback((sessionId: string | undefined, typed: string, messageId: string | undefined): CarriedArtifactComments | null => {
-		const earlier = messageId ? carriedByMessage.current.get(messageId) : undefined;
-		if (earlier && earlier.typed === typed) {
+		if (!notesHere) return null;
+		const earlier = messageId ? readCarriedByMessage()[messageId] : undefined;
+		// A retry or recovery carries what its first attempt did, and nothing added since:
+		// that attempt may have arrived as it was.
+		if (earlier) {
+			if (earlier.typed !== typed || earlier.carried.ids.length === 0) return null;
 			remarkCarriedArtifactComments(earlier.carried);
 			return earlier.carried;
 		}
 		if (!sessionId) return null;
-		const carried = takeFocusedArtifactComments(sessionId, typed);
-		if (carried && messageId) carriedByMessage.current.set(messageId, { carried, typed });
+		pruneCarried(sessionId);
+		// Notes a message still awaiting its outcome carried wait for that message's retry, not this one.
+		const carried = takeSessionArtifactComments(sessionId, notesHostRef.current, typed, undefined, heldNoteIds(sessionId));
+		// Saved even with no notes, so a retry under this id carries none.
+		const host = artifactCommentsHost(notesHostRef.current);
+		if (messageId) setCarriedByMessage(messageId, { carried: carried ?? { ids: [], text: typed }, typed, sessionId, ...(host ? { hostId: host } : {}) });
 		return carried;
-	}, []);
+	}, [heldNoteIds, notesHere, pruneCarried]);
 	/**
 	 * What became of the message carrying `carried`: accepted settles them; refused (never
 	 * delivered) puts them back for any message; unknown puts them back but keeps them tied to
@@ -1615,7 +1724,7 @@ function ChatWorkspaceContent({
 	const settleCarried = useCallback((messageId: string | undefined, carried: CarriedArtifactComments, outcome: "accepted" | "refused" | "unknown") => {
 		if (outcome === "accepted") settleCarriedArtifactComments(carried);
 		else releaseCarriedArtifactComments(carried);
-		if (outcome !== "unknown" && messageId) carriedByMessage.current.delete(messageId);
+		if (outcome !== "unknown" && messageId) forgetCarriedByMessage([messageId]);
 	}, []);
 	const sendWithRoute = useStableCallback(
 		async (
@@ -1682,20 +1791,25 @@ function ChatWorkspaceContent({
 			if (wasConversationEmpty.current && composerBoxRef.current) {
 				composerCenteredTopRef.current = composerBoxRef.current.getBoundingClientRect().top;
 			}
+			// The open artifact's unsent comments go in this message, ahead of the text, so the
+			// agent reads them, and what was typed about them, in one turn.
+			const retry = Boolean(clientMessageId && readCarriedByMessage()[clientMessageId]);
+			const carried = onSend ? carryComments(snapshot.sessionId, text, clientMessageId) : null;
+			// Sent for its notes alone, which have since gone or are held: there is nothing to send.
+			if (!carried && !text.trim() && !attachments?.length && !excerpts?.length && !fileReferences?.length && !mentions?.length) return SENT_OUTSIDE_TRANSCRIPT;
 			if (clientMessageId) {
 				if (session?.requestedOutput === "onboarding") trackIntroChatFollowUp(session.id, clientMessageId);
 				else tourAwaitedIds.current.add(clientMessageId);
 			}
-			// The open artifact's unsent comments go in this message, ahead of the text, so the
-			// agent reads them, and what was typed about them, in one turn.
-			const carried = onSend ? carryComments(snapshot.sessionId, text, clientMessageId) : null;
 			const prefix = carried ? carried.text.slice(0, carried.text.length - text.length) : "";
 			let sent: unknown;
 			try {
 				// A refused send throws past the count.
 				sent = await onSend?.(carried ? carried.text : text, attachments, clientMessageId, excerpts, fileReferences, carried && displayText !== undefined ? prefix + displayText : displayText, mentions);
 			} catch (error) {
-				if (carried) settleCarried(clientMessageId, carried, "unknown");
+				// A first attempt the daemon refused was never delivered; any other failure may have been.
+				const refused = !retry && (SEND_REJECTION_CODES as readonly string[]).includes(apiErrorCode(error) ?? "");
+				if (carried) settleCarried(clientMessageId, carried, refused ? "refused" : "unknown");
 				throw error;
 			}
 			if (carried) settleCarried(clientMessageId, carried, "accepted");
@@ -1792,13 +1906,14 @@ function ChatWorkspaceContent({
 			}
 			// The open artifact's unsent comments go in the steer itself, ahead of the text; a
 			// recovery re-asks about the steer, and with it the comments it carried.
-			const carried = recoverOnly ? carriedByMessage.current.get(id)?.carried ?? null : carryComments(sessionId, text, id);
-			const steerText = carried && !recoverOnly ? carried.text : text;
+			const carried = recoverOnly ? readCarriedByMessage()[id]?.carried ?? null : carryComments(sessionId, text, id);
+			// A recovery sends what its first attempt did: the daemon ignores it, and Cloud sends it again.
+			const steerText = carried ? carried.text : text;
 			const target = recoverOnly ? undefined : steerEchoTarget();
 			if (target) {
 				setSteerEchoes((current) => [
 					...current.filter((echo) => echo.clientMessageId !== id),
-					{ clientMessageId: id, text, createdAt: new Date().toISOString(), ...target },
+					{ clientMessageId: id, text: steerText, createdAt: new Date().toISOString(), ...target },
 				]);
 			}
 			const dropEcho = () => setSteerEchoes((current) => current.filter((echo) => echo.clientMessageId !== id));
@@ -1842,6 +1957,26 @@ function ChatWorkspaceContent({
 		[snapshot.items],
 	);
 	const acceptedClientMessageIds = useStableSet(acceptedClientMessageIdsNow);
+	arrivedMessageIdsRef.current = acceptedClientMessageIds;
+	// A message the chat shows arrived, though its send had no answer: its notes are sent.
+	useEffect(() => {
+		if (!notesHere) return;
+		const saved = readCarriedByMessage();
+		const arrived = [...acceptedClientMessageIds].filter((id) => id in saved);
+		for (const id of arrived) settleCarriedArtifactComments(saved[id]!.carried);
+		forgetCarriedByMessage(arrived);
+		// One discarded before it showed arrived sent its notes too: those still as it carried them go.
+		for (const [id, { notes }] of forgottenCarriedRef.current) {
+			if (!acceptedClientMessageIds.has(id)) continue;
+			forgottenCarriedRef.current.delete(id);
+			settleCarriedArtifactComments({ ids: unchangedArtifactNoteIds(notes), text: "" });
+		}
+	}, [acceptedClientMessageIds, notesHere]);
+	// Messages a closed chat left that its composer no longer keeps (discarded, or sent): their notes
+	// are free. After the arrival effect, which settles the notes of a message the chat shows arrived.
+	useEffect(() => {
+		if (notesHere) pruneCarried(snapshot.sessionId);
+	}, [notesHere, pruneCarried, snapshot.sessionId]);
 	// Tell the tour once the chat holds something this composer sent, whether
 	// its answer came back, was lost and recovered, or it went in as a steer.
 	// A send the chat never shows (a refused steer, a bare /btw) doesn't count.
@@ -2085,6 +2220,14 @@ function ChatWorkspaceContent({
 			: compactRefusal;
 	const stableUsage = useStableValue(snapshot.usage);
 	const { t } = useTranslation();
+	// A message that waits to be retried with its notes alone shows how many it carries.
+	// It reads saved state, so it is a new function each time that changes (heldNotesVersion), which
+	// redraws the composer's strip.
+	const unsentContextLabel = useCallback((clientMessageId: string) => {
+		const count = readCarriedByMessage()[clientMessageId]?.carried.ids.length ?? 0;
+		return count > 0 ? t("browser.annotationCount", { count }) : undefined;
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- heldNotesVersion marks a change to what it reads.
+	}, [t, heldNotesVersion]);
 	// A reroute describes the model it was recorded against; once the user picks a
 	// different model it no longer says anything about the next turn.
 	const currentModelReroute =
@@ -2201,8 +2344,8 @@ function ChatWorkspaceContent({
 		[agentSwitch, terminated, configOptions, stableSettings, canPlanMode, newWorkDisabled, onChooseSettings, onChooseConfigOption, configOptionPending, controllerTransitioning],
 	);
 	const composerContextChip = useMemo(
-		() => (artifactComments ? <ArtifactCommentsChip {...artifactComments} /> : undefined),
-		[artifactComments],
+		() => (artifactNotes.length > 0 ? <ArtifactNotesCards entries={artifactNotes} onOpen={openArtifactNote} /> : undefined),
+		[artifactNotes],
 	);
 	const composerApproval = useMemo(
 		() =>
@@ -2907,6 +3050,9 @@ function ChatWorkspaceContent({
 										notice={composerNotice}
 										trayBand={composerTrayBand}
 										contextChip={composerContextChip}
+										contextSendable={sendableNotes}
+										unsentContextLabel={notesHere ? unsentContextLabel : undefined}
+										onUnsentChange={onUnsentChange}
 										onSelectAnnotation={navigateToAnnotation}
 										focusRef={composerFocusRef}
 										key={`${draftScopeKey}:${draftPersistenceAvailable ? "saved" : "memory"}:${queueEdit ? `${queueEdit.turnId}:${queueEdit.ownerId ?? queueEdit.expectedRevision ?? "legacy"}` : "composer"}`}

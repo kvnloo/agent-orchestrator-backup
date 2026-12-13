@@ -27,12 +27,6 @@ export type ArtifactCommentsOwner = {
 /** One artifact's unsent comments, oldest first, and whose they are. */
 export type PendingArtifact = ArtifactCommentsOwner & { comments: PendingArtifactComment[] };
 
-/** Sends one message to the session's agent, as the artifact's view would. */
-export type ArtifactCommentSender = (message: string) => Promise<void>;
-
-/** The artifact open in a session's viewer, whose comments the chat sends along with a message. */
-export type FocusedArtifact = { key: string; path: string; name: string; send: ArtifactCommentSender };
-
 const STORAGE_KEY = "ao.artifactComments.v2";
 /** Where comments were kept before they followed the artifact's identity: by session and path. */
 const LEGACY_STORAGE_KEY = "ao.artifactComments.pending";
@@ -43,11 +37,6 @@ const LEGACY_STORAGE_KEY = "ao.artifactComments.pending";
  */
 export function artifactCommentsKey(sessionId: string, path: string, hostId?: string, artifactId?: string): string {
 	return [artifactCommentsHost(hostId) ?? "", sessionId, artifactId ? `id:${artifactId}` : `path:${path}`].join("\u0000");
-}
-
-/** One session, on one host. */
-export function artifactCommentsSessionKey(sessionId: string, hostId?: string): string {
-	return [artifactCommentsHost(hostId) ?? "", sessionId].join("\u0000");
 }
 
 /** The host comments are kept under: none for this computer's own sessions, however a view names it. */
@@ -196,15 +185,6 @@ type ArtifactCommentsState = {
 	 * and not shown.
 	 */
 	sending: readonly string[];
-	/** The artifact each session's viewer shows, by session key. Not saved. */
-	focused: Record<string, FocusedArtifact | undefined>;
-	/**
-	 * Every view holding a session's chat focus, oldest first; the newest one
-	 * is `focused`. When it closes the one under it takes the focus back.
-	 */
-	focusStack: Record<string, readonly { token: symbol; artifact: FocusedArtifact }[]>;
-	/** The artifact whose review list is open, if any. Not saved. */
-	reviewOpenFor: string | null;
 	/** The artifact in comment mode, where a click picks a part of the page to comment on. Not saved. */
 	pickingFor: string | null;
 	setPicking: (key: string | null) => void;
@@ -214,6 +194,8 @@ type ArtifactCommentsState = {
 	/** Saves a comment on the artifact's list; returns its id. */
 	add: (key: string, owner: ArtifactCommentsOwner, comment: Omit<PendingArtifactComment, "id" | "createdAt">) => string;
 	remove: (key: string, id: string) => void;
+	/** Changes a saved comment's text. */
+	update: (key: string, id: string, feedback: string) => void;
 	/**
 	 * The artifact as its view now sees it: its list moves under `key` from
 	 * where it was kept before (its path, before AO tracked the file, or a
@@ -231,10 +213,6 @@ type ArtifactCommentsState = {
 	pruneSession: (sessionId: string, hostId?: string) => void;
 	/** Drops the comments on one of a session's files, as when the file is deleted: by its identity when AO tracks it. */
 	pruneArtifact: (sessionId: string, path: string, hostId?: string, artifactId?: string) => void;
-	/** Holds the session's chat focus for `artifact` while the view that holds `token` shows. */
-	holdFocus: (sessionKey: string, token: symbol, artifact: FocusedArtifact) => void;
-	releaseFocus: (sessionKey: string, token: symbol) => void;
-	setReviewOpen: (key: string | null) => void;
 };
 
 /** `pending` with `key`'s list set to `comments` (gone when empty), saved. */
@@ -275,20 +253,12 @@ function pruned(state: ArtifactCommentsState, gone: (entry: PendingArtifact) => 
 		sending: state.sending.filter((id) => !goneIds.has(id)),
 		pickingFor: state.pickingFor && goneKeys.has(state.pickingFor) ? null : state.pickingFor,
 		shown: state.shown && goneKeys.has(state.shown.key) ? null : state.shown,
-		reviewOpenFor: state.reviewOpenFor && goneKeys.has(state.reviewOpenFor) ? null : state.reviewOpenFor,
 	};
-}
-
-function topOf(stack: readonly { artifact: FocusedArtifact }[] | undefined): FocusedArtifact | undefined {
-	return stack?.[stack.length - 1]?.artifact;
 }
 
 export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => ({
 	pending: readPending(),
 	sending: [],
-	focused: {},
-	focusStack: {},
-	reviewOpenFor: null,
 	pickingFor: null,
 	setPicking: (key) => set({ pickingFor: key }),
 	shown: null,
@@ -307,6 +277,11 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 		const artifact = state.pending[key];
 		if (!artifact) return {};
 		return { pending: withComments(state.pending, key, artifact, artifact.comments.filter((comment) => comment.id !== id)) };
+	}),
+	update: (key, id, feedback) => set((state) => {
+		const artifact = state.pending[key];
+		if (!artifact?.comments.some((comment) => comment.id === id && comment.feedback !== feedback)) return state;
+		return { pending: withComments(state.pending, key, artifact, artifact.comments.map((comment) => (comment.id === id ? { ...comment, feedback } : comment))) };
 	}),
 	adopt: (key, owner, from) => set((state) => {
 		const current = state.pending[key];
@@ -327,7 +302,6 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 		// What pointed at a moved list points at its new place.
 		if (state.pickingFor && sources.includes(state.pickingFor)) moved.pickingFor = key;
 		if (state.shown && sources.includes(state.shown.key)) moved.shown = { key, id: state.shown.id };
-		if (state.reviewOpenFor && sources.includes(state.reviewOpenFor)) moved.reviewOpenFor = key;
 		return moved;
 	}),
 	markSending: (ids) => set((state) => {
@@ -344,38 +318,14 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 	clear: (key) => set((state) => {
 		// Comments on their way are the send's to settle; the rest go.
 		const artifact = state.pending[key];
-		if (!artifact) return { reviewOpenFor: state.reviewOpenFor === key ? null : state.reviewOpenFor };
-		return {
-			pending: withComments(state.pending, key, artifact, artifact.comments.filter((comment) => state.sending.includes(comment.id))),
-			reviewOpenFor: state.reviewOpenFor === key ? null : state.reviewOpenFor,
-		};
+		if (!artifact) return state;
+		return { pending: withComments(state.pending, key, artifact, artifact.comments.filter((comment) => state.sending.includes(comment.id))) };
 	}),
 	pruneSession: (sessionId, hostId) => set((state) => pruned(state, (entry) => entry.sessionId === sessionId && entry.hostId === artifactCommentsHost(hostId))),
 	pruneArtifact: (sessionId, path, hostId, artifactId) => set((state) => pruned(state, (entry) => entry.sessionId === sessionId && entry.hostId === artifactCommentsHost(hostId)
 		// A tracked file's list is its own wherever it was last seen; one kept by path is the file's at that path.
 		&& (entry.artifactId ? entry.artifactId === (artifactId || undefined) || (!artifactId && entry.path === path) : entry.path === path))),
-	holdFocus: (sessionKey, token, artifact) => set((state) => {
-		const current = state.focusStack[sessionKey] ?? [];
-		const index = current.findIndex((entry) => entry.token === token);
-		const unchanged = index >= 0 && current[index]!.artifact.key === artifact.key && current[index]!.artifact.send === artifact.send && current[index]!.artifact.name === artifact.name && current[index]!.artifact.path === artifact.path;
-		if (unchanged) return {};
-		// A view already holding focus keeps its place; a new one goes on top.
-		const stack = index >= 0 ? current.map((entry, at) => (at === index ? { token, artifact } : entry)) : [...current, { token, artifact }];
-		return { focusStack: { ...state.focusStack, [sessionKey]: stack }, focused: { ...state.focused, [sessionKey]: topOf(stack) } };
-	}),
-	releaseFocus: (sessionKey, token) => set((state) => {
-		const current = state.focusStack[sessionKey];
-		if (!current?.some((entry) => entry.token === token)) return {};
-		const stack = current.filter((entry) => entry.token !== token);
-		return { focusStack: { ...state.focusStack, [sessionKey]: stack }, focused: { ...state.focused, [sessionKey]: topOf(stack) } };
-	}),
-	setReviewOpen: (key) => set({ reviewOpenFor: key }),
 }));
-
-/** The comments on one artifact that can be sent now: saved, and not already on their way. */
-export function unsentArtifactComments(state: Pick<ArtifactCommentsState, "pending" | "sending">, key: string): PendingArtifactComment[] {
-	return (state.pending[key]?.comments ?? []).filter((comment) => !state.sending.includes(comment.id));
-}
 
 const NO_COMMENTS: readonly PendingArtifactComment[] = [];
 

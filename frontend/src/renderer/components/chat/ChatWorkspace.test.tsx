@@ -1,12 +1,13 @@
 import { cloudAttachmentReference } from "../../lib/cloud-attachments";
 import { formatArtifactCommentsWithMessage, parseArtifactCommentMessage } from "../../../shared/artifact-comment-batch";
-import { artifactCommentsKey, artifactCommentsSessionKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { isMacPlatform } from "../../lib/platform";
 import { clientForSessionHost } from "../../lib/host-clients";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { captureFileReference } from "../../../shared/chat-file-reference";
 import { FileAnnotationPreview } from "./FileAnnotationPreview";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { heldArtifactNoteIds } from "./ArtifactNotesCards";
 import userEvent from "@testing-library/user-event";
 import { Activity, Profiler, useState } from "react";
 import { drawnComposerPlaceholder, placeLexicalCaret, typeInLexicalEditor } from "../../test/lexical";
@@ -726,13 +727,11 @@ describe("ChatWorkspace timeline", () => {
 			expect(log.scrollTop).toBe(1000);
 			expect(screen.getByRole("button", { name: "Jump to latest" })).toBeInTheDocument();
 		});
-		it("steers the open artifact's unsent comments in the same steer as the draft, comments first", async () => {
+		it("steers the session's artifact notes in the same steer as the draft, notes first", async () => {
 			const snapshot = running(chatFixtureLongHistory(8));
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
-			const send = vi.fn(async () => {});
 			const store = useArtifactCommentsStore.getState();
 			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
-			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send });
 			const onSteer = vi.fn().mockResolvedValue({ status: "accepted" });
 			try {
 				render(<ChatWorkspace snapshot={snapshot} onSend={vi.fn()} onSteer={onSteer} />);
@@ -742,10 +741,9 @@ describe("ChatWorkspace timeline", () => {
 				const carried = parseArtifactCommentMessage(onSteer.mock.calls[0]![0]);
 				expect(carried?.batch.comments.map((comment) => comment.feedback)).toEqual(["Shorter."]);
 				expect(carried?.message).toBe("Only the unit ones");
-				expect(send).not.toHaveBeenCalled();
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
 			}
 		});
 
@@ -754,7 +752,6 @@ describe("ChatWorkspace timeline", () => {
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
 			const store = useArtifactCommentsStore.getState();
 			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
-			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send: vi.fn() });
 			const onSteer = vi.fn().mockResolvedValue(undefined);
 			try {
 				render(<ChatWorkspace snapshot={snapshot} onSend={vi.fn()} onSteer={onSteer} />);
@@ -764,7 +761,7 @@ describe("ChatWorkspace timeline", () => {
 				await waitFor(() => expect(useArtifactCommentsStore.getState().sending).toEqual([]));
 				expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Shorter."]);
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
 			}
 		});
 
@@ -773,7 +770,6 @@ describe("ChatWorkspace timeline", () => {
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
 			const store = useArtifactCommentsStore.getState();
 			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
-			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send: vi.fn() });
 			const onSteer = vi.fn().mockRejectedValueOnce(new Error("The steer may have reached the agent.")).mockResolvedValue({ status: "accepted" });
 			try {
 				render(<ChatWorkspace snapshot={snapshot} onSend={vi.fn()} onSteer={onSteer} />);
@@ -788,17 +784,15 @@ describe("ChatWorkspace timeline", () => {
 				expect(onSteer.mock.calls[1]![2]).toBe(onSteer.mock.calls[0]![2]);
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Add a summary."]));
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
 			}
 		});
 
-		it("sends the open artifact's unsent comments in the same message as the text, comments first", async () => {
+		it("sends the session's artifact notes in the same message as the text, notes first", async () => {
 			const snapshot = chatFixtureLongHistory(8);
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
-			const send = vi.fn(async () => {});
 			const store = useArtifactCommentsStore.getState();
 			store.add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
-			store.holdFocus(artifactCommentsSessionKey(snapshot.sessionId), Symbol("view"), { key, path: "notes.md", name: "notes.md", send });
 			const onSend = vi.fn().mockResolvedValue(undefined);
 			try {
 				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
@@ -808,10 +802,323 @@ describe("ChatWorkspace timeline", () => {
 				const carried = parseArtifactCommentMessage(onSend.mock.calls[0]![0]);
 				expect(carried?.batch.comments.map((comment) => comment.feedback)).toEqual(["Shorter."]);
 				expect(carried?.message).toBe("only apply #1");
-				expect(send).not.toHaveBeenCalled();
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
 			} finally {
-				useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null });
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+			}
+		});
+		it("shows each file's notes as a card in the chat box and sends them all, with nothing typed", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const notes = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			const plan = artifactCommentsKey(snapshot.sessionId, "plan.md", undefined, "art-plan");
+			const store = useArtifactCommentsStore.getState();
+			// Cards go by each file's first note: written a second apart, so the order does not rest on the keys.
+			vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+			store.add(notes, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "selection", quote: "What happened" }, feedback: "Rename." });
+			store.add(notes, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "selection", quote: "Impact" }, feedback: "" });
+			vi.setSystemTime(new Date("2026-12-01T10:00:01Z"));
+			store.add(plan, { sessionId: snapshot.sessionId, artifactId: "art-plan", path: "docs/plan.md", name: "plan.md" }, { place: { kind: "line", line: 4 }, feedback: "Done already." });
+			vi.useRealTimers();
+			const onSend = vi.fn().mockResolvedValue(undefined);
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				const cards = screen.getAllByTestId("artifact-notes-card");
+				expect(cards).toHaveLength(2);
+				expect(cards[0]).toHaveTextContent("2 annotations · notes.md");
+				expect(cards[1]).toHaveTextContent("plan.md");
+				await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+				const carried = parseArtifactCommentMessage(onSend.mock.calls[0]![0]);
+				expect(carried?.batches.map((batch) => batch.path)).toEqual(["notes.md", "docs/plan.md"]);
+				expect(carried?.message).toBe("");
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending).toEqual({}));
+				expect(screen.queryByTestId("artifact-notes-card")).not.toBeInTheDocument();
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+			}
+		});
+
+		it("puts notes back for any message when the daemon refuses the send that carried them", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			const onSend = vi.fn()
+				.mockRejectedValueOnce(Object.assign(new Error("Workspace restore failed"), { code: "SESSION_RESTORE_FAILED" }))
+				.mockResolvedValue(undefined);
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "hello");
+				await userEvent.keyboard("{Enter}");
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+				await waitFor(() => expect(screen.getByTestId("artifact-notes-card")).toBeInTheDocument());
+				expect(window.localStorage.getItem("ao.artifactComments.carried")).toBeNull();
+				await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
+				expect(parseArtifactCommentMessage(onSend.mock.calls[1]![0])?.batch.comments.map((comment) => comment.feedback)).toEqual(["Shorter."]);
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("settles notes a message carried once the chat shows it arrived, though its send had no answer", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			const onSend = vi.fn().mockRejectedValue(new Error("The message may have reached the agent."));
+			try {
+				const view = render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "hello");
+				await userEvent.keyboard("{Enter}");
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+				const clientMessageId = onSend.mock.calls[0]![2] as string;
+				// Held for that message's retry: kept, saved, and not sendable on their own.
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1));
+				expect(JSON.parse(window.localStorage.getItem("ao.artifactComments.carried") ?? "{}")).toHaveProperty(clientMessageId);
+				expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+
+				const arrived = structuredClone(snapshot);
+				arrived.latestSequence += 1;
+				arrived.items.push({ kind: "message", id: `durable-${clientMessageId}`, sequence: arrived.latestSequence, revision: 0, role: "user", origin: "human", text: "hello", clientMessageId, streaming: false, createdAt: "2026-09-09T00:00:00Z" } as never);
+				view.rerender(<ChatWorkspace snapshot={arrived} onSend={onSend} />);
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
+				expect(window.localStorage.getItem("ao.artifactComments.carried")).toBeNull();
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("frees notes held by a message the composer no longer keeps, so they can be sent alone", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			const id = useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			// Left by a message discarded from the unsent strip.
+			window.localStorage.setItem("ao.artifactComments.carried", JSON.stringify({ "msg-gone": { sessionId: snapshot.sessionId, typed: "", carried: { ids: [id], text: "x" } } }));
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={vi.fn()} />);
+				expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled();
+				await waitFor(() => expect(window.localStorage.getItem("ao.artifactComments.carried")).toBeNull());
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("carries nothing new on a retry of a message sent without notes", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			const onSend = vi.fn().mockRejectedValueOnce(new Error("The message may have reached the agent.")).mockResolvedValue(undefined);
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "hello");
+				await userEvent.keyboard("{Enter}");
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+				act(() => { useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." }); });
+				await screen.findByTestId("unsent-message-strip");
+				await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
+				expect(onSend.mock.calls[1]![2]).toBe(onSend.mock.calls[0]![2]);
+				expect(onSend.mock.calls[1]![0]).toBe("hello");
+				expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1);
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("shows a remote session's notes in its own chat, keyed under the remote host", () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md", "box-a");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, hostId: "box-a", path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			try {
+				render(<ChatWorkspace snapshot={snapshot} remoteHostId="box-a" uiSessionId={`remote:box-a:${snapshot.sessionId}`} onSend={vi.fn()} />);
+				expect(screen.getByTestId("artifact-notes-card")).toHaveTextContent("notes.md");
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+			}
+		});
+
+		it("frees a discarded message's notes at once: Send takes them again, and a change to one is made in place", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			const id = useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Rename" });
+			const onSend = vi.fn().mockRejectedValueOnce(new Error("The message may have reached the agent.")).mockResolvedValue(undefined);
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+				const strip = await screen.findByTestId("unsent-message-strip");
+				// Sent for its notes alone: the strip says so, not "Attachments only".
+				expect(strip).toHaveTextContent("1 annotation");
+				expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+
+				await userEvent.click(within(strip).getByRole("button", { name: "Discard unsent message" }));
+				await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+				expect(window.localStorage.getItem("ao.artifactComments.carried") ?? "{}").not.toContain(id);
+
+				// Undo brings the message back as it was: holding what it carried, for its retry.
+				await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+				const restored = await screen.findByTestId("unsent-message-strip");
+				await waitFor(() => expect(restored).toHaveTextContent("1 annotation"));
+				expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+				expect(heldArtifactNoteIds(snapshot.sessionId, undefined).has(id)).toBe(true);
+				await userEvent.click(within(restored).getByRole("button", { name: "Discard unsent message" }));
+				await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
+
+				// The pin's box changes it, and nothing holds it: one note, changed.
+				act(() => useArtifactCommentsStore.getState().update(key, id, "Rename to Impact"));
+				expect(heldArtifactNoteIds(snapshot.sessionId, undefined).has(id)).toBe(false);
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("labels a message Undo brought back by its notes while another note is free", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			const artifact = { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" };
+			useArtifactCommentsStore.getState().add(key, artifact, { place: { kind: "file" }, feedback: "Rename" });
+			const onSend = vi.fn().mockRejectedValueOnce(new Error("The message may have reached the agent.")).mockResolvedValue(undefined);
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+				const strip = await screen.findByTestId("unsent-message-strip");
+				act(() => void useArtifactCommentsStore.getState().add(key, artifact, { place: { kind: "selection", quote: "intro" }, feedback: "Shorter" }));
+				await userEvent.click(within(strip).getByRole("button", { name: "Discard unsent message" }));
+				await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+				const restored = await screen.findByTestId("unsent-message-strip");
+				await waitFor(() => expect(restored).toHaveTextContent("1 annotation"));
+				expect(restored).not.toHaveTextContent("Attachments only");
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("does not carry a discarded message's notes again on retry after Undo once another message sent them", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Rename" });
+			const onSend = vi.fn().mockRejectedValueOnce(new Error("The message may have reached the agent.")).mockResolvedValue(undefined);
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+				const strip = await screen.findByTestId("unsent-message-strip");
+				await userEvent.click(within(strip).getByRole("button", { name: "Discard unsent message" }));
+				// Freed, the note goes with the next message, which arrives.
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "go");
+				await userEvent.keyboard("{Enter}");
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
+				expect(onSend.mock.calls[1]![0]).toContain("Rename");
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
+
+				await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+				const restored = await screen.findByTestId("unsent-message-strip");
+				await userEvent.click(within(restored).getByRole("button", { name: "Retry" }));
+				await waitFor(() => expect(screen.queryByTestId("unsent-message-strip")).not.toBeInTheDocument());
+				// The retry has nothing left to carry: N sent the note, and M typed nothing.
+				expect(onSend.mock.calls.slice(2).some(([text]) => String(text).includes("Rename"))).toBe(false);
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("settles a discarded message's notes when the chat then shows it arrived", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			const onSend = vi.fn().mockRejectedValueOnce(new Error("The message may have reached the agent.")).mockResolvedValue(undefined);
+			try {
+				const view = render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "hello");
+				await userEvent.keyboard("{Enter}");
+				const strip = await screen.findByTestId("unsent-message-strip");
+				const clientMessageId = onSend.mock.calls[0]![2] as string;
+				await userEvent.click(within(strip).getByRole("button", { name: "Discard unsent message" }));
+				expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1);
+
+				const arrived = structuredClone(snapshot);
+				arrived.latestSequence += 1;
+				arrived.items.push({ kind: "message", id: `durable-${clientMessageId}`, sequence: arrived.latestSequence, revision: 0, role: "user", origin: "human", text: "hello", clientMessageId, streaming: false, createdAt: "2026-09-09T00:00:00Z" } as never);
+				view.rerender(<ChatWorkspace snapshot={arrived} onSend={onSend} />);
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("settles notes a parked message carried when a reopened chat shows it arrived, sending them once", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			const onSend = vi.fn().mockRejectedValueOnce(new Error("The message may have reached the agent.")).mockResolvedValue(undefined);
+			try {
+				const first = render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "hello");
+				await userEvent.keyboard("{Enter}");
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+				await screen.findByTestId("unsent-message-strip");
+				const clientMessageId = onSend.mock.calls[0]![2] as string;
+				first.unmount();
+
+				const arrived = structuredClone(snapshot);
+				arrived.latestSequence += 1;
+				arrived.items.push({ kind: "message", id: `durable-${clientMessageId}`, sequence: arrived.latestSequence, revision: 0, role: "user", origin: "human", text: "hello", clientMessageId, streaming: false, createdAt: "2026-09-09T00:00:00Z" } as never);
+				render(<ChatWorkspace snapshot={arrived} onSend={onSend} />);
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
+				expect(window.localStorage.getItem("ao.artifactComments.carried")).toBeNull();
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
+		it("leaves the session's notes out of a reviewer's chat, which shares its session id", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			const onSend = vi.fn().mockResolvedValue(undefined);
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={onSend} primarySessionSurface={false} />);
+				expect(screen.queryByTestId("artifact-notes-card")).not.toBeInTheDocument();
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "review this");
+				await userEvent.keyboard("{Enter}");
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+				expect(onSend.mock.calls[0]![0]).toBe("review this");
+				expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1);
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+			}
+		});
+
+		it("keeps Stop while notes wait and a turn runs, sending them with the next message", async () => {
+			const snapshot = running(chatFixtureLongHistory(8));
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onInterrupt={vi.fn()} onSend={vi.fn()} onSteer={vi.fn()} />);
+				expect(screen.getByTestId("artifact-notes-card")).toBeInTheDocument();
+				expect(screen.getByRole("button", { name: "Stop turn" })).toBeEnabled();
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+			}
+		});
+
+		it("drops a file's notes from the chat box with its card's cross", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			try {
+				render(<ChatWorkspace snapshot={snapshot} onSend={vi.fn()} />);
+				const card = screen.getByTestId("artifact-notes-card");
+				await userEvent.click(within(card).getByRole("button", { name: "Remove all annotations" }));
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending).toEqual({}));
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
 			}
 		});
 	});

@@ -1,17 +1,17 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { forgetMediaPlayback } from "../../lib/media-playback";
+import { imageCommentAnchor } from "../../../shared/artifact-comments";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { TooltipProvider } from "../ui/tooltip";
 import { LocalArtifactMediaComments } from "./LocalArtifactMediaComments";
 
-const send = vi.fn().mockResolvedValue(undefined);
 const KEY = artifactCommentsKey("sess-1", "shot.png");
 
 function View() {
-	const queue = useArtifactCommentQueue({ name: "shot.png", path: "shot.png", sendMessage: send, sessionId: "sess-1" });
+	const queue = useArtifactCommentQueue({ name: "shot.png", path: "shot.png", sessionId: "sess-1" });
 	return <LocalArtifactMediaComments kind="image" queue={queue} src="https://files.test/shot.png" title="shot.png" />;
 }
 
@@ -41,38 +41,57 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.restoreAllMocks();
-	useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null, reviewOpenFor: null });
+	useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 });
 
 describe("LocalArtifactMediaComments", () => {
-	it("opens a comment on a click only in comment mode, and Esc leaves comment mode", async () => {
+	it("opens a note on a click only in comment mode, adds it to the chat box, and Esc leaves comment mode", async () => {
 		render(<TooltipProvider><View /></TooltipProvider>);
 		const image = screen.getByRole("img");
 		fireEvent.load(image);
 
 		click();
-		expect(screen.queryByRole("button", { name: "Add comment" })).not.toBeInTheDocument();
+		expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument();
 
 		act(() => useArtifactCommentsStore.getState().setPicking(KEY));
 		click();
 		await userEvent.type(await screen.findByRole("textbox"), "Crop this");
-		await userEvent.click(screen.getByRole("button", { name: "Add comment" }));
-		expect(useArtifactCommentsStore.getState().pending[KEY]?.comments).toHaveLength(1);
+		await userEvent.click(screen.getByRole("button", { name: "Add to chat" }));
+		const comments = useArtifactCommentsStore.getState().pending[KEY]?.comments;
+		expect(comments).toHaveLength(1);
+		expect(comments![0]).toMatchObject({ place: { kind: "media", anchor: { kind: "image" } }, feedback: "Crop this" });
+		expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument();
 
 		await userEvent.keyboard("{Escape}");
 		expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
 	});
 
-	it("keeps a comment whose Send to agent failed on the file's list, to send again", async () => {
-		send.mockRejectedValueOnce(new Error("Host is offline"));
+	it("adds a note on a point of the image with no comment, as a chat annotation can be the part alone", async () => {
 		render(<TooltipProvider><View /></TooltipProvider>);
 		fireEvent.load(screen.getByRole("img"));
 		act(() => useArtifactCommentsStore.getState().setPicking(KEY));
 		click();
-		await userEvent.type(await screen.findByRole("textbox"), "Crop this");
-		await userEvent.click(screen.getByRole("button", { name: "Send to agent" }));
-		await waitFor(() => expect(send).toHaveBeenCalled());
-		await waitFor(() => expect(useArtifactCommentsStore.getState().pending[KEY]?.comments.map((comment) => comment.feedback)).toEqual(["Crop this"]));
-		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
+		await userEvent.click(await screen.findByRole("button", { name: "Add to chat" }));
+		expect(useArtifactCommentsStore.getState().pending[KEY]?.comments.map((comment) => comment.feedback)).toEqual([""]);
+	});
+
+	it("opens a shown note in its box to change it, and removes it with the bin", async () => {
+		const id = useArtifactCommentsStore.getState().add(KEY, { sessionId: "sess-1", path: "shot.png", name: "shot.png" }, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.2, y: 0.2, w: 0.2, h: 0.2 }) }, feedback: "Crop this" });
+		render(<TooltipProvider><View /></TooltipProvider>);
+		fireEvent.load(screen.getByRole("img"));
+		act(() => useArtifactCommentsStore.getState().setShown({ key: KEY, id }));
+
+		const box = await screen.findByTestId("artifact-note-box");
+		const textbox = within(box).getByRole("textbox");
+		expect(textbox).toHaveValue("Crop this");
+		await userEvent.clear(textbox);
+		await userEvent.type(textbox, "Crop the sidebar{Enter}");
+		expect(useArtifactCommentsStore.getState().pending[KEY]?.comments.map((comment) => comment.feedback)).toEqual(["Crop the sidebar"]);
+		await waitFor(() => expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument());
+
+		act(() => useArtifactCommentsStore.getState().setShown({ key: KEY, id }));
+		await userEvent.click(within(await screen.findByTestId("artifact-note-box")).getByRole("button", { name: "Remove annotation" }));
+		expect(useArtifactCommentsStore.getState().pending[KEY]).toBeUndefined();
+		expect(useArtifactCommentsStore.getState().shown).toBeNull();
 	});
 });

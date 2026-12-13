@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useUiStore } from "../stores/ui-store";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { useArtifactsViewStore } from "../stores/artifacts-view-store";
 import { useRecentlyOpenedStore } from "../stores/recently-opened-store";
 import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID, type WorkspaceSession, type WorkspaceSummary } from "../types/workspace";
@@ -667,12 +668,18 @@ describe("ArtifactsView", () => {
 		await user.click(screen.getByRole("button", { name: "Select" }));
 		await user.click(screen.getAllByRole("checkbox", { name: "Select pricing.md" })[0]!);
 		await user.click(screen.getAllByRole("checkbox", { name: "Select caching-options.md" })[0]!);
+		const store = useArtifactCommentsStore.getState();
+		store.add(artifactCommentsKey("ao-2", "pricing.md"), { sessionId: "ao-2", path: "pricing.md", name: "pricing.md" }, { place: { kind: "file" }, feedback: "Kept." });
+		store.add(artifactCommentsKey("standalone-1", "caching-options.md"), { sessionId: "standalone-1", path: "caching-options.md", name: "caching-options.md" }, { place: { kind: "file" }, feedback: "Gone." });
+		onTestFinished(() => useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null }));
 		await user.click(screen.getByRole("button", { name: "Delete" }));
 		await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete 2 artifacts" }));
 
 		const dialog = await screen.findByRole("dialog", { name: "Delete 1 artifact?" });
 		expect(within(dialog).getByText(/^Couldn't delete 1 of 2: /)).toBeInTheDocument();
 		expect(within(dialog).getByRole("list", { name: "Selected artifacts" })).toHaveTextContent("pricing.md");
+		// Notes waiting on the deleted file go with it; the file that is still there keeps its own.
+		expect(Object.values(useArtifactCommentsStore.getState().pending).map((entry) => entry.path)).toEqual(["pricing.md"]);
 	});
 
 	it("does not let another member's cloud artifacts be selected", async () => {

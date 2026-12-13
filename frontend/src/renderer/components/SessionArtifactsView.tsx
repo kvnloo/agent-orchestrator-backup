@@ -35,7 +35,7 @@ import { ArtifactActionsMenu, openCloudArtifactsFolder } from "./ArtifactActions
 import { artifactAtPath, deliverableArtifacts } from "../../../../packages/shared/artifacts/deliverables";
 import { ShareArtifactButton, useHostShareLinks, useReconciledShareLinks, useShareAvailable } from "./ShareArtifactPopover";
 import { ArtifactCommentsButton, ArtifactCommentsWorkspace, artifactCommentsKind } from "./artifact-comments/ArtifactComments";
-import { ARTIFACT_VIEW_IN_CHAT_EVENT, LocalArtifactCommentsBar, LocalArtifactCommentsButton } from "./artifact-comments/LocalArtifactComments";
+import { LocalArtifactCommentsButton, LocalUnplacedNote } from "./artifact-comments/LocalArtifactComments";
 import { useArtifactCommentQueue, useQueuedArtifactAnnotation, type ArtifactIdentity } from "../hooks/useArtifactCommentQueue";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { LocalArtifactPageComments } from "./artifact-comments/LocalArtifactPageComments";
@@ -601,7 +601,6 @@ function ArtifactViewerBody({
 				) : showingPage && page ? (
 					<ArtifactZoomContext.Provider value={zoomController}>
 						<ArtifactPageFeedback
-							active={active}
 							artifact={identity}
 							feedbackRequestKey={feedbackRequestKey}
 							hostId={hostId}
@@ -644,22 +643,31 @@ function ArtifactViewerBody({
 	);
 }
 
-/** The paths of the session's files as listed now, so a path one file left is not taken for another file's. */
-const ListedArtifactPathsContext = createContext<ReadonlySet<string>>(new Set());
+/**
+ * The session's files as listed now: their paths, and the paths each tracked
+ * one was renamed from, so a path one file left is not taken for another's.
+ */
+type ListedArtifactPaths = { paths: ReadonlySet<string>; renamedFrom: ReadonlyMap<string, readonly string[]> };
+const ListedArtifactPathsContext = createContext<ListedArtifactPaths>({ paths: new Set(), renamedFrom: new Map() });
 
 /**
  * The artifact's identity and version, kept the same object while they are,
  * for its comments' list. A path it was renamed from that another listed file
- * now has is that file's: comments kept under it are not this one's.
+ * now has is that file's: comments kept under it are not this one's. And
+ * comments kept under its own path, when another file was renamed from that
+ * path, may be either file's: neither takes them, and they stay in the chat
+ * box under that path's name for the user to send or remove.
  */
 function useArtifactIdentity(artifact: SessionArtifact): ArtifactIdentity {
 	const listed = useContext(ListedArtifactPathsContext);
-	const previousPaths = (artifact.previousPaths ?? []).filter((previous) => !listed.has(previous)).join("\u0000");
+	const previousPaths = (artifact.previousPaths ?? []).filter((previous) => !listed.paths.has(previous)).join("\u0000");
+	const pathShared = (listed.renamedFrom.get(artifact.path) ?? []).some((other) => other !== artifact.id);
 	return useMemo(() => ({
 		id: artifact.id,
 		previousPaths: previousPaths ? previousPaths.split("\u0000") : [],
 		version: artifact.updatedAt,
-	}), [artifact.id, artifact.updatedAt, previousPaths]);
+		...(pathShared ? { pathShared } : {}),
+	}), [artifact.id, artifact.updatedAt, pathShared, previousPaths]);
 }
 
 /**
@@ -668,7 +676,6 @@ function useArtifactIdentity(artifact: SessionArtifact): ArtifactIdentity {
  * feedback is on the file, not a selection in it.
  */
 function ArtifactPageFeedback({
-	active = true,
 	artifact,
 	children,
 	feedbackRequestKey,
@@ -682,8 +689,6 @@ function ArtifactPageFeedback({
 	sendMessage,
 	sessionId,
 }: {
-	/** False while the view is hidden: it then holds no chat focus, so the chat sends none of its comments. */
-	active?: boolean;
 	/** Who the page is beyond its path, so its comments follow a rename. */
 	artifact?: ArtifactIdentity;
 	children: ReactNode;
@@ -704,9 +709,9 @@ function ArtifactPageFeedback({
 }) {
 	const { t } = useTranslation();
 	const boxes = useFileAnnotation(sessionId, { hostId, source: name, sendMessage });
-	// An unpublished page's comments, on its elements or the whole file, wait with the file's others until sent.
+	// An unpublished page's notes, on its elements or the whole file, wait in the session's chat box.
 	const local = !published && !noFeedback;
-	const queue = useArtifactCommentQueue({ artifact, focused: active && local, hostId, name, path, sendMessage, sessionId });
+	const queue = useArtifactCommentQueue({ artifact, hostId, name, path, sessionId });
 	const annotation = useQueuedArtifactAnnotation(boxes, queue, local);
 	const pageRef = useRef<HTMLDivElement>(null);
 	// Comment mode ends with the page.
@@ -732,7 +737,7 @@ function ArtifactPageFeedback({
 			{target && !noFeedback ? <FileAnnotationComposer annotation={annotation} target={target} /> : null}
 			<div className="relative min-h-0 flex-1 overflow-hidden" ref={pageRef}>{children}</div>
 			{local ? <LocalArtifactPageComments annotation={annotation} path={path} queue={queue} wrapperRef={pageRef} /> : null}
-			{local ? <LocalArtifactCommentsBar queue={queue} /> : null}
+			{local ? <LocalUnplacedNote queue={queue} /> : null}
 		</div>
 	);
 }
@@ -748,7 +753,6 @@ function HostArtifactPageFrame({ cacheGroup, cacheKey, hostId, path, sessionId, 
 
 /** A cloud session's HTML artifact, framed from the control plane. */
 function CloudHtmlArtifactView({
-	active,
 	artifact,
 	feedbackRequestKey,
 	menuActions,
@@ -761,8 +765,6 @@ function CloudHtmlArtifactView({
 	sessionId,
 	url,
 }: {
-	/** False while the view is hidden. */
-	active: boolean;
 	artifact: SessionArtifact;
 	feedbackRequestKey?: number;
 	/** The header's file menu, which takes the feedback action. */
@@ -785,7 +787,6 @@ function CloudHtmlArtifactView({
 	const identity = useArtifactIdentity(artifact);
 	return (
 		<ArtifactPageFeedback
-			active={active}
 			artifact={identity}
 			feedbackRequestKey={feedbackRequestKey}
 			menuActions={menuActions}
@@ -993,12 +994,6 @@ export function SessionArtifactsView({
 		};
 	}, [reportEngaged, zoomController]);
 	const exitFullscreen = useMemo(() => () => setFullscreen(false), []);
-	// View in chat, from the sent-comments notice, needs the chat beside the viewer.
-	useEffect(() => {
-		if (!fullscreen) return;
-		window.addEventListener(ARTIFACT_VIEW_IN_CHAT_EVENT, exitFullscreen);
-		return () => window.removeEventListener(ARTIFACT_VIEW_IN_CHAT_EVENT, exitFullscreen);
-	}, [exitFullscreen, fullscreen]);
 	// A file left open whose session's list was still loading on return, until the list settles.
 	const untilListed = useRef(Boolean(initial.untilListed));
 	useEffect(() => {
@@ -1016,7 +1011,13 @@ export function SessionArtifactsView({
 	// A file renamed while it is open, or opened by a link from before its
 	// rename, is found by the path it had.
 	const listed = selectedPath === null ? undefined : artifactAtPath(artifacts, selectedPath);
-	const listedPaths = useMemo(() => new Set(artifacts.map((artifact) => artifact.path)), [artifacts]);
+	const listedPaths = useMemo((): ListedArtifactPaths => {
+		const renamedFrom = new Map<string, string[]>();
+		for (const artifact of artifacts) {
+			for (const previous of artifact.id ? artifact.previousPaths ?? [] : []) renamedFrom.set(previous, [...(renamedFrom.get(previous) ?? []), artifact.id!]);
+		}
+		return { paths: new Set(artifacts.map((artifact) => artifact.path)), renamedFrom };
+	}, [artifacts]);
 	// The awaited file is listed once the lookup finds it, under its own path
 	// or, renamed since the link was written, under a new one.
 	if (awaitedPath !== null && listed) setAwaitedPath(null);
@@ -1234,7 +1235,6 @@ export function SessionArtifactsView({
 						<ArtifactZoomContext.Provider value={zoomController}>
 							<ListedArtifactPathsContext.Provider value={listedPaths}>
 							<CloudHtmlArtifactView
-								active={active}
 								artifact={selected}
 								noFeedback={archived}
 								feedbackRequestKey={request?.feedback && request.path === selected.path ? request.key : undefined}

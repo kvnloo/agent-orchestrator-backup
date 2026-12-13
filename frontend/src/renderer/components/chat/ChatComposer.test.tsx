@@ -802,6 +802,15 @@ describe("send keys", () => {
 		expect(onSend).toHaveBeenCalledWith("a different question");
 	});
 
+	it("offers Send, not Continue, after a stop while notes wait to go on their own", async () => {
+		const onContinue = vi.fn();
+		const { onSend } = renderComposer({ onContinue, contextSendable: true });
+		expect(screen.queryByRole("button", { name: "Continue turn" })).not.toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+		expect(onSend).toHaveBeenCalledOnce();
+		expect(onContinue).not.toHaveBeenCalled();
+	});
+
 	it("keeps Stop while the agent is working, even when a stopped turn could be continued", () => {
 		renderComposer({ willQueue: true, onInterrupt: vi.fn(), onContinue: vi.fn() });
 		expect(screen.getByRole("button", { name: "Stop turn" })).toBeInTheDocument();

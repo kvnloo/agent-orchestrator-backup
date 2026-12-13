@@ -14,6 +14,8 @@ export function UnsentMessageStrip(props:
 		discarded?: false;
 		text: string;
 		attachmentCount: number;
+		/** What it holds when nothing was typed (its notes, say); its attachments are counted apart. */
+		emptyText?: string;
 		/** The retry is in flight. */
 		sending: boolean;
 		retryDisabled: boolean;
@@ -37,8 +39,8 @@ export function UnsentMessageStrip(props:
 		);
 	}
 
-	const { text, attachmentCount, sending, retryDisabled, onRetry, onDiscard } = props;
-	const preview = text.replace(/\s+/g, " ").trim() || t("chat.unsent.attachmentsOnly");
+	const { text, attachmentCount, emptyText, sending, retryDisabled, onRetry, onDiscard } = props;
+	const preview = text.replace(/\s+/g, " ").trim() || emptyText || t("chat.unsent.attachmentsOnly");
 	return (
 		<div className="overflow-hidden rounded-[var(--radius-chat-composer)] border border-border bg-surface" data-testid="unsent-message-strip">
 			<div className="flex h-10 w-full min-w-0 items-center gap-2.5 overflow-hidden pl-3 pr-1.5">

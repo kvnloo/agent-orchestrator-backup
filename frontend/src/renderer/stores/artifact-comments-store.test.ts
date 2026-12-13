@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { parseArtifactCommentBatch } from "../../shared/artifact-comment-batch";
-import { sendArtifactComments } from "../hooks/useArtifactCommentQueue";
-import { artifactCommentsKey, artifactCommentsSessionKey, unsentArtifactComments, useArtifactCommentsStore } from "./artifact-comments-store";
+import { parseArtifactCommentBatch, parseArtifactCommentMessage } from "../../shared/artifact-comment-batch";
+import { releaseCarriedArtifactComments, settleCarriedArtifactComments, takeSessionArtifactComments } from "../components/chat/ArtifactNotesCards";
+import { artifactCommentsKey, useArtifactCommentsStore, type PendingArtifactComment } from "./artifact-comments-store";
+
+/** The comments on one artifact that can be sent now: saved, and not already on their way. */
+function unsentArtifactComments(state: ReturnType<typeof useArtifactCommentsStore.getState>, key: string): PendingArtifactComment[] {
+	return (state.pending[key]?.comments ?? []).filter((comment) => !state.sending.includes(comment.id));
+}
 
 const key = artifactCommentsKey("session-1", "notes.md");
 const notes = { sessionId: "session-1", path: "notes.md", name: "notes.md" };
@@ -22,7 +27,7 @@ async function restart() {
 describe("artifact comments store", () => {
 	beforeEach(() => {
 		window.localStorage.clear();
-		useArtifactCommentsStore.setState({ pending: {}, sending: [], focused: {}, focusStack: {}, reviewOpenFor: null, pickingFor: null, shown: null });
+		useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 	});
 
 	it("keeps comments per artifact, in order, across a restart", async () => {
@@ -96,14 +101,25 @@ describe("artifact comments store", () => {
 		expect((await restart()).pending).toEqual({});
 	});
 
-	it("points comment mode, an open note and an open list at a list's new place", () => {
+	it("points comment mode and an open note at a list's new place", () => {
 		const store = useArtifactCommentsStore.getState();
 		const id = store.add(key, notes, { place: { kind: "file" }, feedback: "Moving." });
 		store.setShown({ key, id });
-		store.setReviewOpen(key);
+		store.setPicking(key);
 		const byId = artifactCommentsKey("session-1", "notes.md", undefined, "art-1");
 		store.adopt(byId, { ...notes, artifactId: "art-1" }, [key]);
-		expect(useArtifactCommentsStore.getState()).toMatchObject({ shown: { key: byId, id }, reviewOpenFor: byId });
+		expect(useArtifactCommentsStore.getState()).toMatchObject({ shown: { key: byId, id }, pickingFor: byId });
+	});
+
+	it("changes a note's text where it is kept, and nothing when it is the same", () => {
+		const store = useArtifactCommentsStore.getState();
+		const id = store.add(key, notes, { place: { kind: "file" }, feedback: "Before." });
+		store.update(key, id, "After.");
+		expect(saved()[key]?.comments.map((comment) => comment.feedback)).toEqual(["After."]);
+		const state = useArtifactCommentsStore.getState();
+		state.update(key, id, "After.");
+		state.update(key, "missing", "x");
+		expect(useArtifactCommentsStore.getState()).toBe(state);
 	});
 
 	it("moves a file's comments to its identity, and after a rename keeps them with it", () => {
@@ -176,78 +192,68 @@ describe("artifact comments store", () => {
 		expect(Object.keys(saved())).toEqual([remote]);
 	});
 
-	it("sends one artifact's comments as one message and empties its list", async () => {
+	it("carries every one of the session's notes in the next chat message, file by file", () => {
 		const { add } = useArtifactCommentsStore.getState();
+		const plan = artifactCommentsKey("session-1", "plan.md");
 		add(key, notes, { place: { kind: "selection", quote: "Intro" }, feedback: "Shorter." });
-		add(key, notes, { place: { kind: "line", line: 3 }, feedback: "Typo." });
-		const send = vi.fn(async (_message: string) => {});
-		await sendArtifactComments("notes.md", "notes.md", useArtifactCommentsStore.getState().pending[key]!.comments, send);
-		expect(send).toHaveBeenCalledTimes(1);
-		expect(parseArtifactCommentBatch(send.mock.calls[0]![0])?.comments).toHaveLength(2);
-		expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined();
-	});
-
-	it("puts the comments back when the send fails", async () => {
-		const { add } = useArtifactCommentsStore.getState();
-		add(key, notes, { place: { kind: "file" }, feedback: "Keep me." });
-		const comments = useArtifactCommentsStore.getState().pending[key]!.comments;
-		await expect(sendArtifactComments("notes.md", "notes.md", comments, async () => { throw new Error("offline"); })).rejects.toThrow("offline");
-		expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Keep me."]);
+		add(plan, { ...notes, path: "plan.md", name: "plan.md" }, { place: { kind: "line", line: 3 }, feedback: "Typo." });
+		add(key, notes, { place: { kind: "selection", quote: "Outro" }, feedback: "" });
+		// Another session's, and the same session id on another host, are not this chat's.
+		const other = artifactCommentsKey("session-2", "notes.md");
+		add(other, { ...notes, sessionId: "session-2" }, { place: { kind: "file" }, feedback: "Elsewhere." });
+		const remote = artifactCommentsKey("session-1", "notes.md", "https://devbox");
+		add(remote, { ...notes, hostId: "https://devbox" }, { place: { kind: "file" }, feedback: "On the devbox." });
+		const carried = takeSessionArtifactComments("session-1", undefined, "Please fix these.")!;
+		const read = parseArtifactCommentMessage(carried.text);
+		expect(read?.batches.map((batch) => [batch.path, batch.comments.map((comment) => comment.feedback)])).toEqual([["notes.md", ["Shorter.", ""]], ["plan.md", ["Typo."]]]);
+		expect(read?.message).toBe("Please fix these.");
+		// On their way: out of the chat box, still saved until the message is accepted.
+		expect(unsentArtifactComments(useArtifactCommentsStore.getState(), key)).toEqual([]);
+		expect(saved()[key]?.comments).toHaveLength(2);
+		settleCarriedArtifactComments(carried);
+		expect(Object.keys(useArtifactCommentsStore.getState().pending).sort()).toEqual([other, remote].sort());
 		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
 	});
 
-	it("keeps comments saved while their send is in flight, hidden from any other send", async () => {
-		const { add } = useArtifactCommentsStore.getState();
-		add(key, notes, { place: { kind: "file" }, feedback: "On its way." });
-		const comments = useArtifactCommentsStore.getState().pending[key]!.comments;
-		let accept!: () => void;
-		const sending = sendArtifactComments("notes.md", "notes.md", comments, () => new Promise<void>((resolve) => { accept = resolve; }));
-		// Still on disk, so a restart now brings it back; not offered to a second send.
-		expect(saved()[key]?.comments).toHaveLength(1);
-		expect(unsentArtifactComments(useArtifactCommentsStore.getState(), key)).toEqual([]);
-		accept();
-		await sending;
-		expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined();
-		expect(saved()[key]).toBeUndefined();
+	it("sends one file's notes as that file's message, as before", () => {
+		useArtifactCommentsStore.getState().add(key, notes, { place: { kind: "file" }, feedback: "Shorter overall." });
+		const carried = takeSessionArtifactComments("session-1", "local", "")!;
+		expect(parseArtifactCommentBatch(carried.text)?.comments.map((comment) => comment.feedback)).toEqual(["Shorter overall."]);
 	});
 
-	it("settles comments whose list moved while they were on their way", async () => {
-		const { add } = useArtifactCommentsStore.getState();
-		add(key, notes, { place: { kind: "file" }, feedback: "Renamed mid-send." });
-		const comments = useArtifactCommentsStore.getState().pending[key]!.comments;
-		let accept!: () => void;
-		const sending = sendArtifactComments("notes.md", "notes.md", comments, () => new Promise<void>((resolve) => { accept = resolve; }));
+	it("puts the notes back in the chat box when their message does not go", () => {
+		useArtifactCommentsStore.getState().add(key, notes, { place: { kind: "file" }, feedback: "Keep me." });
+		const carried = takeSessionArtifactComments("session-1", undefined, "")!;
+		// Not offered to a second message while the first is on its way.
+		expect(takeSessionArtifactComments("session-1", undefined, "again")).toBeNull();
+		releaseCarriedArtifactComments(carried);
+		expect(unsentArtifactComments(useArtifactCommentsStore.getState(), key).map((comment) => comment.feedback)).toEqual(["Keep me."]);
+		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
+	});
+
+	it("settles notes whose list moved while their message was on its way", () => {
+		useArtifactCommentsStore.getState().add(key, notes, { place: { kind: "file" }, feedback: "Renamed mid-send." });
+		const carried = takeSessionArtifactComments("session-1", undefined, "")!;
 		const byId = artifactCommentsKey("session-1", "notes.md", undefined, "art-1");
 		useArtifactCommentsStore.getState().adopt(byId, { ...notes, artifactId: "art-1" }, [key]);
-		accept();
-		await sending;
+		settleCarriedArtifactComments(carried);
 		expect(useArtifactCommentsStore.getState().pending).toEqual({});
 	});
 
-	it("splits a long batch into whole messages and keeps the comments of one that fails", async () => {
+	it("holds back notes a message awaiting its outcome carried, for that message's retry", () => {
 		const { add } = useArtifactCommentsStore.getState();
-		for (const letter of ["a", "b", "c"]) add(key, notes, { place: { kind: "file" }, feedback: letter.repeat(1800) });
-		const comments = useArtifactCommentsStore.getState().pending[key]!.comments;
-		const send = vi.fn(async (_message: string) => {}).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("offline"));
-		await expect(sendArtifactComments("notes.md", "notes.md", comments, send)).rejects.toThrow("offline");
-		expect(send).toHaveBeenCalledTimes(2);
-		const first = parseArtifactCommentBatch(send.mock.calls[0]![0]);
-		expect(first?.comments.map((comment) => comment.feedback)).toEqual(["a".repeat(1800), "b".repeat(1800)]);
-		expect(unsentArtifactComments(useArtifactCommentsStore.getState(), key).map((comment) => comment.feedback)).toEqual(["c".repeat(1800)]);
+		const first = add(key, notes, { place: { kind: "file" }, feedback: "Carried by the first." });
+		add(key, notes, { place: { kind: "file" }, feedback: "Added since." });
+		const carried = takeSessionArtifactComments("session-1", undefined, "", undefined, new Set([first]))!;
+		expect(parseArtifactCommentBatch(carried.text)?.comments.map((comment) => comment.feedback)).toEqual(["Added since."]);
 	});
 
-	it("gives the chat focus back to the view under one that closes", () => {
-		const { holdFocus, releaseFocus } = useArtifactCommentsStore.getState();
-		const session = artifactCommentsSessionKey("session-1");
-		const file = Symbol("file");
-		const page = Symbol("page");
-		const send = async () => {};
-		holdFocus(session, file, { key, path: "notes.md", name: "notes.md", send });
-		holdFocus(session, page, { key, path: "notes.md", name: "notes.md (page)", send });
-		expect(useArtifactCommentsStore.getState().focused[session]?.name).toBe("notes.md (page)");
-		releaseFocus(session, page);
-		expect(useArtifactCommentsStore.getState().focused[session]?.name).toBe("notes.md");
-		releaseFocus(session, file);
-		expect(useArtifactCommentsStore.getState().focused[session]).toBeUndefined();
+	it("leaves the notes that do not fit for the next message, and carries none with a command", () => {
+		const { add } = useArtifactCommentsStore.getState();
+		for (const letter of ["a", "b", "c"]) add(key, notes, { place: { kind: "file" }, feedback: letter.repeat(1800) });
+		expect(takeSessionArtifactComments("session-1", undefined, "/compact")).toBeNull();
+		const carried = takeSessionArtifactComments("session-1", undefined, "", 4500)!;
+		expect(parseArtifactCommentBatch(carried.text)?.comments.map((comment) => comment.feedback)).toEqual(["a".repeat(1800), "b".repeat(1800)]);
+		expect(unsentArtifactComments(useArtifactCommentsStore.getState(), key).map((comment) => comment.feedback)).toEqual(["c".repeat(1800)]);
 	});
 });

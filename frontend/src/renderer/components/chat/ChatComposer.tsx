@@ -401,6 +401,9 @@ export const ChatComposer = memo(function ChatComposer({
 	notice,
 	trayBand,
 	contextChip,
+	contextSendable = false,
+	unsentContextLabel,
+	onUnsentChange,
 	queuedDock,
 	onCompact,
 	compacting,
@@ -602,6 +605,12 @@ export const ChatComposer = memo(function ChatComposer({
 	trayBand?: ReactNode;
 	/** A chip inside the chat box, first in its attachment row, for something that goes with the next message (an artifact's unsent comments). */
 	contextChip?: ReactNode;
+	/** What `contextChip` holds can go as a message alone, with nothing typed. */
+	contextSendable?: boolean;
+	/** What an unsent message carried with it, shown when it has no text or attachments (its notes, say). */
+	unsentContextLabel?: (clientMessageId: string) => string | undefined;
+	/** Told when the message waiting to be retried changes: parked, retried, discarded or restored. */
+	onUnsentChange?: () => void;
 	/** Queued messages rendered above the composer. */
 	queuedDock?: ReactNode;
 	/** Run AO's built-in `/compact` command instead of sending it to the agent. */
@@ -1356,6 +1365,8 @@ export const ChatComposer = memo(function ChatComposer({
 		onDraftEmptyChange?.(!hasDraft);
 	}, [hasDraft, onDraftEmptyChange]);
 	const savingQueuedEdit = Boolean(editingQueuedTurnId);
+	// What the chip holds can be sent on its own, but is not a draft: Stop, Continue and steering stay as they are.
+	const contextOnly = contextSendable && !savingQueuedEdit;
 	const acceptedMutationWaiting = Boolean(
 		composerMutation.accepted &&
 			composerMutation.accepted.sequence > appliedAcceptanceSequence,
@@ -1384,7 +1395,7 @@ export const ChatComposer = memo(function ChatComposer({
 			!submitting,
 	);
 	const canSend =
-		hasDraft &&
+		(hasDraft || contextOnly) &&
 		(savingQueuedEdit || !busy) &&
 		!disabled &&
 		!typingLocked &&
@@ -1428,9 +1439,10 @@ export const ChatComposer = memo(function ChatComposer({
 		willQueue && onInterrupt && !controlsDisabled && !hasDraft && !savingQueuedEdit,
 	);
 	// Typing a draft turns the button back into Send, so after a stop the user can
-	// still ask something else instead.
+	// still ask something else instead. So do notes waiting to go on their own,
+	// which Enter sends.
 	const canContinueTurn = Boolean(
-		onContinue && !canStopTurn && !controlsDisabled && !hasDraft && !savingQueuedEdit && !durableDelivery,
+		onContinue && !canStopTurn && !controlsDisabled && !hasDraft && !contextOnly && !savingQueuedEdit && !durableDelivery,
 	);
 	const [continuing, setContinuing] = useState(false);
 	const continueTurn = () => {
@@ -1925,6 +1937,11 @@ export const ChatComposer = memo(function ChatComposer({
 		setUnsent(undefined);
 		setDiscardedUnsent(unsent);
 	};
+	const onUnsentChangeRef = useRef(onUnsentChange);
+	onUnsentChangeRef.current = onUnsentChange;
+	useEffect(() => {
+		onUnsentChangeRef.current?.();
+	}, [unsent, discardedUnsent]);
 	const undoDiscardUnsent = () => {
 		if (!draftScope || !discardedUnsent) return;
 		const result = restoreUnsentChatComposerDelivery(draftScope, discardedUnsent);
@@ -2489,7 +2506,7 @@ export const ChatComposer = memo(function ChatComposer({
 		// retry goes as it was and the chat settles it.
 		if (attachmentsRefusal && settledAttachments.length > 0 && !recoveringDelivery) return;
 		const canSubmitNow =
-			(body.length > 0 || hasAttachments || contextReferences.length > 0 || Boolean(recoveringDelivery)) &&
+			(body.length > 0 || hasAttachments || contextReferences.length > 0 || (contextOnly && !busy) || Boolean(recoveringDelivery)) &&
 			(!busy || savingQueuedEdit || recoveringDelivery?.state === "accepted") &&
 			!disabled && !steerPending && !savingQueuedEditPending &&
 			!composerMutation.pending &&
@@ -3222,6 +3239,7 @@ export const ChatComposer = memo(function ChatComposer({
 		<UnsentMessageStrip
 			text={stripDelivery.draft.text}
 			attachmentCount={stripDelivery.draft.attachments.length}
+			emptyText={unsentContextLabel?.(stripDelivery.clientMessageId)}
 			sending={!unsent}
 			retryDisabled={Boolean(busy || disabled || typingLocked || sendBlockedReason || durableDelivery || submitting || composerMutation.pending)}
 			onRetry={retryUnsent}

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { FileAnnotationComposer, fileAnnotationKey, isPickedTarget, type FileAnnotationModel } from "./WorkspaceDiffView";
+import { PICKED_ELEMENT_PREFIX } from "./artifact-comments/comment-place-label";
 
 const HIGHLIGHT_NAME = "artifact-selection";
 const GAP = 4;
@@ -27,9 +28,6 @@ function renderedSelection(container: HTMLElement): { quote: string; range: Rang
 
 /** The parts of a rendered page a click picks in comment mode: whole blocks, and table rows. */
 const PICKABLE = "h1, h2, h3, h4, h5, h6, p, li, blockquote, pre, figure, img, tr, .mermaid, svg";
-
-/** Starts every picked element's description, so its label can be told from a media comment's place. */
-export const PICKED_ELEMENT_PREFIX = "the picked ";
 
 const ELEMENT_KINDS: Record<string, string> = { img: "image", svg: "graphic", canvas: "canvas", video: "video", picture: "image", figure: "figure" };
 
@@ -218,7 +216,8 @@ export function ArtifactSelectionAsk({
 	if (!target || !range) return outline;
 	return createPortal(
 		<div
-			className="z-overlay w-96 max-w-[calc(100vw-1rem)] [&_form]:shadow-lg"
+			// The Add to chat box of an unpublished file has its own width and look.
+			className={annotation.add ? "z-overlay" : "z-overlay w-96 max-w-[calc(100vw-1rem)] [&_form]:shadow-lg"}
 			ref={popoverRef}
 			// Above the full-screen artifact, which shares the overlay layer.
 			style={{ left: 0, position: "fixed", top: 0, zIndex: "calc(var(--z-overlay) + 1)" }}

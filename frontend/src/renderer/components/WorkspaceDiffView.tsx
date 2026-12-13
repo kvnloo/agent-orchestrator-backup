@@ -28,8 +28,8 @@ import type { DiffRow, DiffRowKind } from "../lib/diff-parser";
 import type { DiffRun } from "../lib/diff-highlight";
 import { Button } from "./ui/button";
 import { ImageDiffView } from "./ImageDiffView";
+import { ArtifactNoteBox } from "./artifact-comments/ArtifactNoteBox";
 import "./chat/code-theme.css";
-import { primaryModifierPrefix } from "../lib/platform";
 
 type WorkspaceFileStatus = WorkspaceFileSummary["status"];
 
@@ -56,10 +56,10 @@ export type FileAnnotationModel = {
 	/** Sends the comment on `target` (`text` is that box's local draft), or every written comment when no target is given. */
 	submit: (target?: ActiveFileAnnotationTarget, text?: string) => Promise<void>;
 	/**
-	 * Keeps the comment on `target` to send later with the others, and closes its
-	 * box. Present where comments wait to be sent together (an artifact's); the
-	 * box then offers Add comment (Enter), with Send to agent (Cmd/Ctrl+Enter),
-	 * which sends that comment straight away, beside it; Esc closes it.
+	 * Adds the note on `target` to the chat box, to go with the next message,
+	 * and closes its box. Present for an unpublished artifact's notes; the box
+	 * is then chat's Add to chat box (Enter or the Add to chat shortcut), and
+	 * Esc closes it.
 	 */
 	add?: (target: ActiveFileAnnotationTarget, text: string) => void;
 };
@@ -708,6 +708,39 @@ export function LineFeedbackButtonControl({
 const COMPOSER_MAX_HEIGHT_PX = 160;
 
 export function FileAnnotationComposer({ annotation, target }: { annotation: FileAnnotationModel; target: ActiveFileAnnotationTarget }) {
+	// An unpublished artifact's note goes to the chat box: chat's Add to chat box.
+	if (annotation.add) return <ArtifactNoteComposer add={annotation.add} annotation={annotation} target={target} />;
+	return <FileFeedbackComposer annotation={annotation} target={target} />;
+}
+
+/**
+ * The Add to chat box on part of an unpublished artifact: what it holds is
+ * kept as the box's draft if it goes away unadded (a virtualized row can
+ * unmount it). A note on the whole file needs a comment; one on a part of
+ * the file can be that part alone.
+ */
+function ArtifactNoteComposer({ add, annotation, target }: { add: NonNullable<FileAnnotationModel["add"]>; annotation: FileAnnotationModel; target: ActiveFileAnnotationTarget }) {
+	const { t } = useTranslation();
+	const wholeFile = target.side === "file" && target.line == null && target.quote == null && target.element == null;
+	const label = isPickedTarget(target) || wholeFile
+		? t(wholeFile ? "files.fileFeedbackTarget" : "files.selectionFeedbackTarget", { file: target.path })
+		: t("artifactComments.local.line", { line: target.newLine ?? target.line });
+	return (
+		<div className="p-2 font-sans">
+			<ArtifactNoteBox
+				initialText={annotation.draftFor(target)}
+				label={t("files.feedbackLabel", { target: label })}
+				onAdd={(text) => add(target, text)}
+				onClose={() => annotation.cancel(target)}
+				onDraft={(text) => annotation.setDraft(target, text)}
+				quote={target.quote ?? undefined}
+				requireText={wholeFile}
+			/>
+		</div>
+	);
+}
+
+function FileFeedbackComposer({ annotation, target }: { annotation: FileAnnotationModel; target: ActiveFileAnnotationTarget }) {
 	const { t } = useTranslation();
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 	// Typing stays local to the box, so the diffs that read the shared model
@@ -776,11 +809,6 @@ export function FileAnnotationComposer({ annotation, target }: { annotation: Fil
 		annotation.setDraft(target, text);
 		void annotation.submit();
 	};
-	const add = annotation.add;
-	const addComment = () => {
-		if (!add || !text.trim() || sending || sent) return;
-		add(target, text);
-	};
 
 	return (
 		<div className="p-2 font-sans">
@@ -821,11 +849,6 @@ export function FileAnnotationComposer({ annotation, target }: { annotation: Fil
 						if (event.key === "Escape") {
 							event.preventDefault();
 							annotation.cancel(target);
-						} else if (add && event.key === "Enter" && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing) {
-							// Enter keeps the comment with the others; Cmd/Ctrl+Enter sends it now.
-							event.preventDefault();
-							if (event.metaKey || event.ctrlKey) submit();
-							else addComment();
 						} else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
 							event.preventDefault();
 							submitAll();
@@ -849,9 +872,7 @@ export function FileAnnotationComposer({ annotation, target }: { annotation: Fil
 				) : null}
 				<div className="mt-1 flex items-center justify-end gap-1">
 					{/* Truncates rather than squeezing the buttons in a narrow split column. */}
-					<span className="mr-auto min-w-0 truncate text-caption text-passive">{add ? t("artifactComments.local.shortcut", { mod: primaryModifierPrefix() }) : writtenCount > 1 ? t("files.feedbackShortcutAll") : t("files.feedbackShortcut")}</span>
-					{/* Where comments wait to be sent together, Esc cancels: no Cancel button. */}
-					{add ? null : (
+					<span className="mr-auto min-w-0 truncate text-caption text-passive">{writtenCount > 1 ? t("files.feedbackShortcutAll") : t("files.feedbackShortcut")}</span>
 					<Button
 						className="px-2"
 						disabled={sending}
@@ -862,29 +883,17 @@ export function FileAnnotationComposer({ annotation, target }: { annotation: Fil
 					>
 						{t("files.cancelFeedback")}
 					</Button>
-					)}
-					{add ? (
-						<>
-							<Button className="px-2" disabled={!text.trim() || sending || sent} size="sm" type="submit" variant="quiet">
-								{t("artifactComments.local.send")}
-							</Button>
-							<Button className="px-2" disabled={!text.trim() || sending || sent} onClick={addComment} size="sm" type="button" variant="primary">
-								{t("artifactComments.local.add")}
-							</Button>
-						</>
-					) : (
-						<Button
-							aria-label={sent ? t("files.feedbackSent") : t("files.sendFeedback")}
-							className="disabled:opacity-100"
-							disabled={!text.trim() || sending || sent}
-							size="icon-sm"
-							title={sent ? t("files.feedbackSent") : t("files.sendFeedback")}
-							type="submit"
-							variant="quiet"
-						>
-							{sending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : sent ? <Check aria-hidden="true" className="text-success" /> : <SendIcon aria-hidden="true" className={cn(!text.trim() && "opacity-50")} />}
-						</Button>
-					)}
+					<Button
+						aria-label={sent ? t("files.feedbackSent") : t("files.sendFeedback")}
+						className="disabled:opacity-100"
+						disabled={!text.trim() || sending || sent}
+						size="icon-sm"
+						title={sent ? t("files.feedbackSent") : t("files.sendFeedback")}
+						type="submit"
+						variant="quiet"
+					>
+						{sending ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : sent ? <Check aria-hidden="true" className="text-success" /> : <SendIcon aria-hidden="true" className={cn(!text.trim() && "opacity-50")} />}
+					</Button>
 				</div>
 			</form>
 		</div>
@@ -898,7 +907,8 @@ export function FileAnnotationSendBar({ annotation, className, surface }: { anno
 	const { t } = useTranslation();
 	const written = annotation.targets.filter((target) => annotation.draftFor(target).trim());
 	const here = written.some((target) => (surface === "review" ? target.surface !== "focused" : target.surface !== "review"));
-	if (!here || written.length < 2) return null;
+	// An unpublished artifact's notes go to the chat box one by one: there is nothing to send from here.
+	if (annotation.add || !here || written.length < 2) return null;
 	const sending = annotation.status === "sending";
 	const sent = annotation.status === "sent";
 	return (

@@ -1,0 +1,144 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isMacPlatform } from "../../lib/platform";
+import { useKeybindingsStore } from "../../stores/keybindings-store";
+import { ArtifactNoteBox } from "./ArtifactNoteBox";
+
+/** The platform's primary modifier, as the Add to chat shortcut (Ctrl+L, Cmd+L on a Mac) uses it. */
+const primary = () => (isMacPlatform() ? { metaKey: true } : { ctrlKey: true });
+
+function setup(props: Partial<Parameters<typeof ArtifactNoteBox>[0]> = {}) {
+	const handlers = { onAdd: vi.fn(), onClose: vi.fn(), onDraft: vi.fn() };
+	const view = render(<ArtifactNoteBox label="Comment on the selected text in notes.md" {...handlers} {...props} />);
+	return { ...handlers, view, textbox: screen.getByRole("textbox", { name: "Comment on the selected text in notes.md" }) };
+}
+
+afterEach(() => {
+	useKeybindingsStore.setState({ overrides: {} });
+});
+
+describe("ArtifactNoteBox", () => {
+	it("is chat's Add to chat box: one comment line of at most 1000 characters and one ✓", () => {
+		const { textbox } = setup();
+		expect(screen.getByTestId("artifact-note-box")).toBeInTheDocument();
+		expect(textbox).toHaveAttribute("placeholder", "Add a comment");
+		expect(textbox).toHaveAttribute("maxLength", "1000");
+		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add to chat"]);
+	});
+
+	it("adds the trimmed comment on Enter", async () => {
+		const { onAdd, onClose, textbox } = setup();
+		await userEvent.type(textbox, "  Use a TTL  {Enter}");
+		expect(onAdd).toHaveBeenCalledExactlyOnceWith("Use a TTL");
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("adds the trimmed comment from its ✓", async () => {
+		const { onAdd, textbox } = setup();
+		await userEvent.type(textbox, " Use a TTL ");
+		await userEvent.click(screen.getByRole("button", { name: "Add to chat" }));
+		expect(onAdd).toHaveBeenCalledExactlyOnceWith("Use a TTL");
+	});
+
+	it("adds on the Add to chat shortcut, as rebound", async () => {
+		const { onAdd, textbox } = setup();
+		await userEvent.type(textbox, "Use a TTL");
+		expect(fireEvent.keyDown(textbox, { key: "l", ...primary() })).toBe(false);
+		expect(onAdd).toHaveBeenCalledExactlyOnceWith("Use a TTL");
+
+		const isMac = isMacPlatform();
+		act(() => useKeybindingsStore.setState({ overrides: { "add-selection-to-chat": [{ key: "j", ctrl: !isMac, meta: isMac, shift: true, alt: true }] } }));
+		// The default keys no longer add; the new ones do.
+		fireEvent.keyDown(textbox, { key: "l", ...primary() });
+		expect(onAdd).toHaveBeenCalledTimes(1);
+		fireEvent.keyDown(textbox, { key: "j", ...primary(), shiftKey: true, altKey: true });
+		expect(onAdd).toHaveBeenCalledTimes(2);
+	});
+
+	it("takes Shift+Enter as a new line, not an add", async () => {
+		const { onAdd, textbox } = setup();
+		await userEvent.type(textbox, "First{Shift>}{Enter}{/Shift}Second");
+		expect(onAdd).not.toHaveBeenCalled();
+		expect(textbox).toHaveValue("First\nSecond");
+	});
+
+	it("closes on Escape, adding nothing and keeping no draft", async () => {
+		const { onAdd, onClose, onDraft, textbox, view } = setup();
+		await userEvent.type(textbox, "Half a thought");
+		onDraft.mockClear();
+		fireEvent.keyDown(textbox, { key: "Escape" });
+		expect(onClose).toHaveBeenCalledOnce();
+		expect(onAdd).not.toHaveBeenCalled();
+		view.unmount();
+		expect(onDraft).not.toHaveBeenCalled();
+	});
+
+	it("adds an empty comment, as a note on part of the file can be that part alone", async () => {
+		const { onAdd, textbox } = setup();
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(onAdd).toHaveBeenCalledExactlyOnceWith("");
+	});
+
+	it("needs a comment when it requires text, as a whole-file note does", async () => {
+		const { onAdd, textbox } = setup({ requireText: true });
+		const add = screen.getByRole("button", { name: "Add to chat" });
+		expect(add).toBeDisabled();
+		await userEvent.type(textbox, "   {Enter}");
+		expect(onAdd).not.toHaveBeenCalled();
+		await userEvent.type(textbox, "Tighten it");
+		expect(add).toBeEnabled();
+		fireEvent.keyDown(textbox, { key: "Enter" });
+		expect(onAdd).toHaveBeenCalledExactlyOnceWith("Tighten it");
+	});
+
+	it("edits a note already added: Save its changed comment, or remove it with the bin", async () => {
+		const onRemove = vi.fn();
+		const first = setup({ initialText: "Rename to Impact.", onRemove });
+		expect(first.textbox).toHaveValue("Rename to Impact.");
+		expect(screen.queryByRole("button", { name: "Add to chat" })).not.toBeInTheDocument();
+		await userEvent.clear(first.textbox);
+		await userEvent.type(first.textbox, "Call it Impact.");
+		await userEvent.click(screen.getByRole("button", { name: "Save comment" }));
+		expect(first.onAdd).toHaveBeenCalledExactlyOnceWith("Call it Impact.");
+		first.view.unmount();
+
+		const second = setup({ initialText: "Rename to Impact.", onRemove });
+		await userEvent.click(screen.getByRole("button", { name: "Remove annotation" }));
+		expect(onRemove).toHaveBeenCalledOnce();
+		expect(second.onAdd).not.toHaveBeenCalled();
+		second.view.unmount();
+		// Removed, the note keeps no draft.
+		expect(second.onDraft).not.toHaveBeenCalled();
+	});
+
+	it("keeps what it holds as a draft when it goes away unadded, and not once added", async () => {
+		const unadded = setup();
+		await userEvent.type(unadded.textbox, "Half a thought");
+		unadded.view.unmount();
+		expect(unadded.onDraft).toHaveBeenLastCalledWith("Half a thought");
+
+		const added = setup();
+		await userEvent.type(added.textbox, "Whole thought{Enter}");
+		expect(added.onAdd).toHaveBeenCalledOnce();
+		added.view.unmount();
+		expect(added.onDraft).not.toHaveBeenCalled();
+	});
+
+	it("copies the quote it is on when its own text has nothing selected", () => {
+		const { textbox } = setup({ quote: "Cache the session list." });
+		const setData = vi.fn();
+		fireEvent.copy(textbox, { clipboardData: { setData } });
+		expect(setData).toHaveBeenCalledWith("text/plain", "Cache the session list.");
+	});
+
+	it("gives focus back to what opened it, a note's pin, once it goes", async () => {
+		const view = render(<button type="button">1</button>);
+		const pin = screen.getByRole("button", { name: "1" });
+		pin.focus();
+		view.rerender(<><button type="button">1</button><ArtifactNoteBox onAdd={vi.fn()} onClose={vi.fn()} /></>);
+		await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
+		view.rerender(<button type="button">1</button>);
+		await waitFor(() => expect(pin).toHaveFocus());
+	});
+});

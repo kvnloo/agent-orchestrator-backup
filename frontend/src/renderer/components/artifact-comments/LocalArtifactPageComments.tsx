@@ -3,10 +3,9 @@ import { createPortal } from "react-dom";
 import type { ArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { FileAnnotationComposer, fileAnnotationKey, isPickedTarget, type FileAnnotationModel } from "../WorkspaceDiffView";
-import { ShownLocalCommentCard, useDismissShown } from "./LocalArtifactComments";
+import { ShownLocalNote, useDismissShown } from "./LocalArtifactComments";
 import { describeElementBy } from "../ArtifactSelectionAsk";
 import { commentBridgeTheme } from "./useCommentBridge";
-import { ARTIFACT_COMMENT_POPOVER_CLASS } from "./artifact-comment-popover";
 
 type FrameBox = { x: number; y: number; w: number; h: number };
 
@@ -199,7 +198,7 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 			{target && pickedBox
 				? createPortal(
 					<div
-						className="z-overlay w-96 max-w-[calc(100vw-1rem)] [&_form]:shadow-lg"
+						className="z-overlay"
 						data-artifact-comment-ui=""
 						ref={composerRef}
 						style={{ left: 0, position: "fixed", top: 0, zIndex: "calc(var(--z-overlay) + 1)" }}
@@ -212,12 +211,12 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 			{shown && shownBox
 				? createPortal(
 					<div
-						className={`fixed flex max-h-[calc(100vh-12px)] w-80 max-w-[calc(100vw-1rem)] flex-col overflow-hidden ${ARTIFACT_COMMENT_POPOVER_CLASS}`}
+						className="fixed"
 						data-artifact-comment-ui=""
 						ref={cardRef}
 						style={{ left: 0, top: 0, zIndex: "calc(var(--z-overlay) + 1)" }}
 					>
-						<ShownLocalCommentCard comment={shown} number={shownIndex + 1} queue={queue} />
+						<ShownLocalNote comment={shown} key={shown.id} queue={queue} />
 					</div>,
 					document.body,
 				)
