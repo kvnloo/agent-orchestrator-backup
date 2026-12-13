@@ -894,6 +894,7 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 	const browserInspectorOpen = useUiStore((state) =>
 		inspectorIsOpen(state.inspectorSessions, uiSessionId) && isBrowserInspectorView(state.inspectorSessions[uiSessionId]?.view ?? "summary"),
 	);
+	const sessionInspectorOpen = useUiStore((state) => inspectorIsOpen(state.inspectorSessions, uiSessionId));
 	const computerUseInspectorOpen = useUiStore((state) =>
 		inspectorIsOpen(state.inspectorSessions, uiSessionId) && (state.inspectorSessions[uiSessionId]?.view ?? "summary") === "computerUse",
 	);
@@ -4375,7 +4376,7 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 							filesView={
 								inspectorView === "files" && session ? (
 									session.cloud ? (
-										<CloudWorkspaceDiff annotation={fileAnnotation} onOpenFile={openCenterFile} onSplitChange={setFilesSplit} onToggleMaximized={handleToggleFilesPopOut} session={session} split={filesSplit} />
+										<CloudWorkspaceDiff annotation={fileAnnotation} onOpenFile={openCenterFile} onSplitChange={setFilesSplit} onToggleMaximized={handleToggleFilesPopOut} session={session} split={filesSplit} visible={sessionInspectorOpen} />
 									) : (
 										<SessionFileExplorer
 											hostId={hostId}
