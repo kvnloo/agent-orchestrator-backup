@@ -249,7 +249,7 @@ export const reports = (session) => [
 	}
 
 	// A new adapter process on Auto, after Claude Code's init named its version.
-	async function autoProcess(url, { version = "2.1.346", answer = async () => ({ rawMaxTokens: 400000 }) } = {}) {
+	async function autoProcess(url, { version = "2.1.346", provider = "first-party", answer = async () => ({ rawMaxTokens: 400000 }) } = {}) {
 		const adapter = await import(`${url}?process=${processes++}`);
 		const cwd = `/project-${sessions++}`;
 		globalThis.aoTestSettings = { ...globalThis.aoTestSettings, [cwd]: [] };
@@ -258,7 +258,7 @@ export const reports = (session) => [
 		const getContextUsage = vi.fn(answer);
 		const session = {
 			cwd, contextWindowSize: 1000000, models: { currentModelId: "opus" },
-			modelInfos: [{ value: "opus", resolvedModel: "claude-opus-5-5" }], query: { getContextUsage },
+			modelInfos: [{ value: "opus", resolvedModel: "claude-opus-5-5" }], query: { getContextUsage }, providerCacheKey: provider,
 		};
 		adapter.init(session, { subtype: "init", claude_code_version: version });
 		return { getContextUsage, size: () => adapter.reports(session)[0].size };
@@ -339,7 +339,7 @@ export const reports = (session) => [
 		expect(later.getContextUsage).not.toHaveBeenCalled();
 	});
 
-	it("asks again when Claude Code's version or Auto flag changes, or after a day", async () => {
+	it("asks again when the provider, Claude Code's version or the Auto flag changes, or after a day", async () => {
 		const { directory, write, url } = claudeState();
 		(await autoProcess(url)).size();
 		await settle();
@@ -350,6 +350,7 @@ export const reports = (session) => [
 		};
 		expect(await asked()).toBe(0);
 		expect(await asked({ version: "2.1.347" })).toBe(1);
+		expect(await asked({ provider: "gateway" })).toBe(1);
 		write({ windows: { "claude-opus-5-5": 1000000 } });
 		expect(await asked()).toBe(1);
 		await settle();
@@ -357,7 +358,35 @@ export const reports = (session) => [
 		expect(await asked()).toBe(1);
 	});
 
-	it("does not ask when a size is set, before Claude Code names its version, or after a failed answer", async () => {
+	it("re-asks in a long-lived chat after a day, and retries a failed answer at most every 10 minutes", async () => {
+		const { url } = claudeState();
+		let now = Date.parse("2026-12-13T00:00:00Z");
+		vi.spyOn(Date, "now").mockImplementation(() => now);
+		try {
+			let fail = true;
+			const chat = await autoProcess(url, { answer: async () => {
+				if (fail) throw new Error("closed");
+				return { rawMaxTokens: 400000 };
+			} });
+			chat.size();
+			await settle();
+			chat.size();
+			expect(chat.getContextUsage).toHaveBeenCalledTimes(1);
+			now += 600000;
+			fail = false;
+			chat.size();
+			await settle();
+			expect(chat.size()).toBe(400000);
+			expect(chat.getContextUsage).toHaveBeenCalledTimes(2);
+			now += 86400000;
+			expect(chat.size()).toBe(400000);
+			expect(chat.getContextUsage).toHaveBeenCalledTimes(3);
+		} finally {
+			vi.restoreAllMocks();
+		}
+	});
+
+	it("does not ask when a size is set or before Claude Code names its version, and ignores an empty answer", async () => {
 		const { url } = claudeState();
 		vi.stubEnv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "200000");
 		const set = await autoProcess(url);
@@ -369,7 +398,7 @@ export const reports = (session) => [
 		expect(unnamed.size()).toBe(1000000);
 		expect(unnamed.getContextUsage).not.toHaveBeenCalled();
 
-		const failed = await autoProcess(url, { answer: async () => { throw new Error("closed"); } });
+		const failed = await autoProcess(url, { answer: async () => ({}) });
 		failed.size();
 		await settle();
 		expect(failed.size()).toBe(1000000);

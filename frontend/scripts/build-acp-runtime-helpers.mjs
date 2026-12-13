@@ -197,32 +197,35 @@ function aoAutoWindow(session, model) {
     if (!version || !session.query) return undefined;
     const known = (session.aoAutoWindows ??= new Map());
     const key = model + "\\0" + version;
-    if (!known.has(key)) {
+    let entry = known.get(key);
+    if (!entry) {
         let state = {};
         try { state = JSON.parse(aoAutoRead(aoAutoJoin(process.env.CLAUDE_CONFIG_DIR || aoAutoHome(), ".claude.json"), "utf8")); } catch {}
-        const id = JSON.stringify([state.oauthAccount?.accountUuid, state.oauthAccount?.organizationUuid, model, version,
-            state.cachedGrowthBookFeatures?.tengu_glimmering_blanket ?? null]);
+        const id = JSON.stringify([session.providerCacheKey, state.oauthAccount?.accountUuid, state.oauthAccount?.organizationUuid,
+            model, version, state.cachedGrowthBookFeatures?.tengu_glimmering_blanket ?? null]);
         const dir = process.env.AO_CLAUDE_CONTEXT_WINDOWS;
-        const file = dir ? aoAutoJoin(dir, "auto-" + aoAutoHash("sha256").update(id).digest("hex")) : undefined;
-        const entry = { window: undefined, file };
-        known.set(key, entry);
+        entry = { dir, file: dir ? aoAutoJoin(dir, "auto-" + aoAutoHash("sha256").update(id).digest("hex")) : undefined, window: undefined, at: 0, asked: 0 };
         try {
-            const [saved, at] = aoAutoRead(file, "utf8").split(" ").map(Number);
-            if (saved > 0 && Date.now() - at < 86400000) entry.window = saved;
+            const [saved, at] = aoAutoRead(entry.file, "utf8").split(" ").map(Number);
+            if (saved > 0 && at > 0) Object.assign(entry, { window: saved, at });
         } catch {}
-        if (entry.window === undefined) {
-            session.query.getContextUsage().then(({ rawMaxTokens }) => {
-                if (!(rawMaxTokens > 0)) return;
-                entry.window = rawMaxTokens;
-                if (!file) return;
-                try {
-                    aoAutoMkdir(dir, { recursive: true });
-                    aoAutoWrite(file, rawMaxTokens + " " + Date.now());
-                } catch {}
-            }, () => {});
-        }
+        known.set(key, entry);
     }
-    return known.get(key).window;
+    const now = Date.now();
+    // A failed or empty answer is retried, at most every 10 minutes.
+    if ((entry.window === undefined || now - entry.at >= 86400000) && now - entry.asked >= 600000) {
+        entry.asked = now;
+        session.query.getContextUsage().then(({ rawMaxTokens }) => {
+            if (!(rawMaxTokens > 0)) return;
+            Object.assign(entry, { window: rawMaxTokens, at: Date.now() });
+            if (!entry.file) return;
+            try {
+                aoAutoMkdir(entry.dir, { recursive: true });
+                aoAutoWrite(entry.file, rawMaxTokens + " " + entry.at);
+            } catch {}
+        }, () => {});
+    }
+    return entry.window;
 }
 `;
 
