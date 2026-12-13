@@ -82,8 +82,7 @@ export function patchClaudeRetryDetails(adapterPath) {
 	return true;
 }
 
-// Hashed file names keep provider credentials out of the directory and logins apart.
-// A model no result has confirmed yet takes the limit from AO_CLAUDE_MODEL_WINDOWS, the provider's list.
+// Hashed names keep credentials out and logins apart; unconfirmed models use AO_CLAUDE_MODEL_WINDOWS.
 export function patchClaudePersistedContextWindows(adapterPath) {
 	const source = readFileSync(adapterPath, "utf8");
 	if (source.includes("function aoPersistedContextWindows(")) return false;
@@ -141,8 +140,7 @@ function aoPersistedContextWindows(dir) {
 }
 `;
 
-// Claude Code compacts below the model's limit when a setting asks it to, or when Anthropic serves a smaller
-// Auto size. Report that window so the meter and compaction rows measure against where compaction happens.
+// Report the window Claude Code compacts at, so the meter and compaction rows measure against it.
 export function patchClaudeCompactionWindow(adapterPath) {
 	const source = readFileSync(adapterPath, "utf8");
 	if (source.includes("function aoReportedWindow(")) return false;
@@ -170,9 +168,7 @@ function aoLoadClaudeSettings(cwd) {
     aoClaudeSettings.set(cwd, undefined);
     aoResolveSettings({ cwd }).then((resolved) => aoClaudeSettings.set(cwd, resolved), () => {});
 }
-// Claude Code's order, checked against its own report: CLAUDE_CODE_AUTO_COMPACT_WINDOW (a number with an
-// optional k or m, raised to 100K), then per settings file from the highest precedence,
-// modelSettings.<model>.autoCompactWindow and autoCompactWindow (numbers of at least 100K), else Auto.
+// Claude Code's order: the env value (k or m, at least 100K), then per file modelSettings.<model> and autoCompactWindow.
 function aoReportedWindow(session) {
     const window = session.contextWindowSize;
     const files = [...(aoClaudeSettings.get(session.cwd)?.sources ?? [])].reverse().map((source) => source.settings ?? {});
@@ -195,9 +191,7 @@ function aoReportedWindow(session) {
     }
     return compact !== undefined && compact < window ? compact : window;
 }
-// On Auto, Claude Code may compact below the model's limit: Anthropic serves the size per account and machine.
-// Only Claude Code knows it, and its first answer in a process counts every tool, so ask once per account,
-// model, Claude Code version and Auto flag, and keep the answer for a day.
+// Only Claude Code knows the Auto size and its first answer counts every tool: ask once, keep it a day.
 function aoAutoWindow(session, model) {
     const version = session.aoClaudeCodeVersion;
     if (!version || !session.query) return undefined;
