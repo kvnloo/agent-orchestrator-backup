@@ -145,7 +145,7 @@ vi.mock("./CloudArtifactFrame", () => ({
 	CloudArtifactFrame: ({ title, url, source }: { title: string; url: string; source?: string }) => <iframe data-source={source ?? "cloud"} data-testid="cloud-artifact-preview" title={title} src={url} />,
 }));
 vi.mock("./ArtifactFileView", () => ({
-	ArtifactFileView: ({ artifact, cloud, path, published, rawUrl, readOnly }: { artifact?: { id?: string; version?: string }; cloud?: boolean; path: string; published?: boolean; rawUrl?: string; readOnly?: boolean }) => <div data-testid="artifact-file-preview" data-artifact-id={artifact?.id} data-artifact-version={artifact?.version} data-cloud={cloud} data-path={path} data-published={published ? "true" : "false"} data-raw-url={rawUrl} data-read-only={readOnly} />,
+	ArtifactFileView: ({ artifact, cloud, noFeedback, path, published, rawUrl, readOnly }: { artifact?: { id?: string; version?: string }; cloud?: boolean; noFeedback?: boolean; path: string; published?: boolean; rawUrl?: string; readOnly?: boolean }) => <div data-testid="artifact-file-preview" data-no-feedback={noFeedback ? "true" : "false"} data-artifact-id={artifact?.id} data-artifact-version={artifact?.version} data-cloud={cloud} data-path={path} data-published={published ? "true" : "false"} data-raw-url={rawUrl} data-read-only={readOnly} />,
 }));
 vi.mock("../hooks/useArtifactFileChanges", () => ({ useArtifactFileChanges: mocks.artifactFileChanges }));
 vi.mock("../hooks/useAgentReadinessQuery", () => ({ useAgentReadinessQuery: () => ({ data: { agents: mocks.agents } }) }));
@@ -797,6 +797,48 @@ describe("ArtifactsView", () => {
 		}
 	});
 
+	it("closes one layer per Escape in a page taking notes: comment mode, then the preview, whatever the page also reports", async () => {
+		onTestFinished(() => useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null }));
+		const user = userEvent.setup();
+		let escape: (() => void) | undefined;
+		const onEscape = vi.spyOn(aoBridge.artifactEscape, "onEscape").mockImplementation((listener) => {
+			escape = listener;
+			return () => undefined;
+		});
+		const html = session("ao-html", "Design review", [{ name: "page.html", kind: "html", updatedAt: "2026-10-11T10:00:00Z" }]);
+		html.artifactFiles![0].inlineUrl = "http://ao-inline-artifact.ao-html.localhost:3002/page.html";
+		html.artifactFiles![0].rawUrl = "http://127.0.0.1:3002/page.html?raw=true";
+		vi.stubGlobal("fetch", vi.fn(async () => new Response("<h1>Design review</h1>")));
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [html] }];
+		try {
+			renderView();
+			await user.click(within(artifactList()).getByRole("button", { name: /^page\.html/ }));
+			const dialog = screen.getByRole("dialog", { name: "page.html" });
+			const page = await waitFor(() => {
+				const frame = dialog.querySelector("iframe");
+				expect(frame).not.toBeNull();
+				return frame!;
+			});
+			await user.click(within(dialog).getByRole("button", { name: "Comment on part of this file" }));
+			await waitFor(() => expect(useArtifactCommentsStore.getState().pickingFor).not.toBeNull());
+			Object.defineProperty(document, "activeElement", { configurable: true, get: () => page });
+
+			// One press: the page reports it, and so does main. Only main's report is handled here.
+			act(() => window.dispatchEvent(new MessageEvent("message", { data: { jsonrpc: "2.0", method: "ao/commentEscape", params: {} }, source: page.contentWindow })));
+			expect(useArtifactCommentsStore.getState().pickingFor).not.toBeNull();
+			act(() => escape?.());
+			await waitFor(() => expect(useArtifactCommentsStore.getState().pickingFor).toBeNull());
+			expect(screen.getByRole("dialog", { name: "page.html" })).toBeInTheDocument();
+
+			act(() => window.dispatchEvent(new MessageEvent("message", { data: { jsonrpc: "2.0", method: "ao/commentEscape", params: {} }, source: page.contentWindow })));
+			act(() => escape?.());
+			await waitFor(() => expect(screen.queryByRole("dialog", { name: "page.html" })).not.toBeInTheDocument());
+		} finally {
+			delete (document as { activeElement?: Element | null }).activeElement;
+			onEscape.mockRestore();
+		}
+	});
+
 	it("closes only a menu opened over the previewed page while focus stayed in it, then the preview", async () => {
 		const user = userEvent.setup();
 		let escape: (() => void) | undefined;
@@ -1427,6 +1469,123 @@ describe("ArtifactsView", () => {
 
 		await user.click(within(artifactList()).getByRole("button", { name: /^pricing\.md/ }));
 		expect(within(screen.getByRole("dialog", { name: "pricing.md" })).getByTestId("artifact-file-preview")).toHaveAttribute("data-published", "true");
+	});
+
+	it("offers its session's chat box in a preview of a live session's file, sending its notes to that session", async () => {
+		const user = userEvent.setup();
+		const review = session("ao-dock", "Review notes", [{ name: "draft.md", updatedAt: "2026-10-11T10:00:00Z" }, { name: "pricing.md", updatedAt: "2026-10-11T10:00:00Z" }]);
+		review.artifactFiles![0].id = "art-draft";
+		review.artifactFiles![0].rawUrl = "http://127.0.0.1:3002/draft.md?raw=true";
+		review.artifactFiles![1].rawUrl = "http://127.0.0.1:3002/pricing.md?raw=true";
+		review.artifactFiles![1].shareUrl = "https://share.test/pricing";
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [review] }];
+		const key = artifactCommentsKey("ao-dock", "draft.md", undefined, "art-draft");
+		useArtifactCommentsStore.getState().add(key, { sessionId: "ao-dock", artifactId: "art-draft", path: "draft.md", name: "draft.md" }, { place: { kind: "selection", quote: "Ship it" }, feedback: "When?" });
+		onTestFinished(() => useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null }));
+		mocks.post.mockResolvedValue({ data: {}, error: undefined });
+		renderView();
+
+		await user.click(within(artifactList()).getByRole("button", { name: /^draft\.md/ }));
+		const dialog = within(screen.getByRole("dialog", { name: "draft.md" }));
+		expect(dialog.getByRole("button", { name: /^Comment on part of this file/ })).toBeInTheDocument();
+		const dock = within(dialog.getByTestId("artifact-chat-dock"));
+		expect(dock.getByTestId("artifact-notes-card")).toHaveTextContent("draft.md");
+		await user.type(dock.getByRole("textbox", { name: "Message the agent…" }), "Fix these{Enter}");
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/send", expect.objectContaining({ params: { path: { sessionId: "ao-dock" } } })));
+		expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined();
+		expect(await dock.findByRole("button", { name: "Open in session" })).toBeInTheDocument();
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+		// A published file's comments are its threads: no notes, no chat box.
+		await user.click(within(artifactList()).getByRole("button", { name: /^pricing\.md/ }));
+		const published = within(screen.getByRole("dialog", { name: "pricing.md" }));
+		expect(published.queryByTestId("artifact-chat-dock")).not.toBeInTheDocument();
+		expect(published.queryByRole("button", { name: /^Comment on part of this file/ })).not.toBeInTheDocument();
+	});
+
+	it("offers no chat box on another member's cloud session file", async () => {
+		const user = userEvent.setup();
+		const cloud = session("cloud-other", "Their notes", [{ name: "theirs.md", kind: "markdown", updatedAt: "2026-10-11T10:00:00Z" }]);
+		cloud.cloud = { orgId: "org-1", createdByUserId: "someone-else" } as WorkspaceSession["cloud"];
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [cloud] }];
+		renderView();
+		await user.click(within(artifactList()).getByRole("button", { name: /^theirs\.md/ }));
+		const dialog = within(screen.getByRole("dialog", { name: "theirs.md" }));
+		expect(dialog.queryByTestId("artifact-chat-dock")).not.toBeInTheDocument();
+		// Nor notes, which would have nowhere to go.
+		expect(dialog.getByTestId("artifact-file-preview")).toHaveAttribute("data-no-feedback", "true");
+	});
+
+	it("offers no chat box for a kept artifact, whose session is gone", async () => {
+		const user = userEvent.setup();
+		mocks.workspaces = [];
+		mocks.kept = [{ projectId: "ao", sessionId: "gone-1", title: "Gone", sessionDeleted: true, artifactFiles: [{ name: "kept.md", path: "kept.md", kind: "markdown", size: 1, updatedAt: "2026-10-11T10:00:00Z", rawUrl: "http://127.0.0.1:3002/kept.md?raw=true" }] }] as KeptArtifactSet[];
+		renderView();
+		await user.click(within(artifactList()).getByRole("button", { name: /^kept\.md/ }));
+		const dialog = within(screen.getByRole("dialog", { name: "kept.md" }));
+		expect(dialog.queryByTestId("artifact-chat-dock")).not.toBeInTheDocument();
+	});
+
+	it("keeps the preview open on Escape while its note box or comment mode is open", async () => {
+		const user = userEvent.setup();
+		const review = session("ao-esc", "Review notes", [{ name: "draft.md", updatedAt: "2026-10-11T10:00:00Z" }]);
+		review.artifactFiles![0].rawUrl = "http://127.0.0.1:3002/draft.md?raw=true";
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [review] }];
+		onTestFinished(() => useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null }));
+		renderView();
+		await user.click(within(artifactList()).getByRole("button", { name: /^draft\.md/ }));
+		const dialog = within(screen.getByRole("dialog", { name: "draft.md" }));
+		await user.click(dialog.getByRole("button", { name: /^Comment on part of this file/ }));
+		expect(useArtifactCommentsStore.getState().pickingFor).not.toBeNull();
+		await user.keyboard("{Escape}");
+		expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
+		expect(screen.getByRole("dialog", { name: "draft.md" })).toBeInTheDocument();
+		// A note shown on the file closes first too; another view's shown note is not this preview's.
+		const key = artifactCommentsKey("ao-esc", "draft.md");
+		act(() => {
+			const id = useArtifactCommentsStore.getState().add(key, { sessionId: "ao-esc", path: "draft.md", name: "draft.md" }, { place: { kind: "file" }, feedback: "Shorter" });
+			useArtifactCommentsStore.getState().setShown({ key, id });
+		});
+		await user.keyboard("{Escape}");
+		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+		expect(screen.getByRole("dialog", { name: "draft.md" })).toBeInTheDocument();
+		act(() => useArtifactCommentsStore.getState().setShown({ key: "another-view", id: "x" }));
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+	});
+
+	it("closes notes on Escape while focus is on a note's pin, then comment mode, then the preview", async () => {
+		const user = userEvent.setup();
+		const review = session("ao-esc2", "Review notes", [{ name: "draft.md", updatedAt: "2026-10-11T10:00:00Z" }]);
+		review.artifactFiles![0].rawUrl = "http://127.0.0.1:3002/draft.md?raw=true";
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [review] }];
+		onTestFinished(() => useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null }));
+		renderView();
+		await user.click(within(artifactList()).getByRole("button", { name: /^draft\.md/ }));
+		const dialog = screen.getByRole("dialog", { name: "draft.md" });
+		await user.click(within(dialog).getByRole("button", { name: /^Comment on part of this file/ }));
+		const key = artifactCommentsKey("ao-esc2", "draft.md");
+		act(() => {
+			const id = useArtifactCommentsStore.getState().add(key, { sessionId: "ao-esc2", path: "draft.md", name: "draft.md" }, { place: { kind: "selection", quote: "Ship" }, feedback: "Shorter" });
+			useArtifactCommentsStore.getState().setShown({ key, id });
+		});
+		// A closed box gives focus back to its pin, in the notes' own layer.
+		const layer = document.createElement("div");
+		layer.setAttribute("data-artifact-comment-ui", "");
+		const pin = document.createElement("button");
+		pin.textContent = "1";
+		layer.append(pin);
+		dialog.append(layer);
+		act(() => pin.focus());
+		await user.keyboard("{Escape}");
+		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+		expect(useArtifactCommentsStore.getState().pickingFor).toBe(key);
+		await user.keyboard("{Escape}");
+		expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
+		expect(screen.getByRole("dialog", { name: "draft.md" })).toBeInTheDocument();
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 	});
 
 	it("reloads an open local page when its agent rewrites it", async () => {

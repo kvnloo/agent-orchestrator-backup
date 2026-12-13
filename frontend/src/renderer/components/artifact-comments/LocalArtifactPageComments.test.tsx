@@ -95,6 +95,43 @@ describe("LocalArtifactPageComments", () => {
 		expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
 	});
 
+	it("closes one layer per press when the page reports the press before main does", () => {
+		render(<Harness annotation={annotationModel()} queue={queueWith([])} />);
+		act(() => useArtifactCommentsStore.getState().setPicking(key));
+		act(() => useArtifactCommentsStore.getState().setShown({ key, id: "c1" }));
+		fromPage("ao/commentEscape", {});
+		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+		// Main's report of the same press, dispatched on the frame, closes nothing more.
+		const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+		act(() => void document.querySelector("iframe")!.dispatchEvent(escape));
+		expect(escape.defaultPrevented).toBe(true);
+		expect(useArtifactCommentsStore.getState().pickingFor).toBe(key);
+	});
+
+	it("lets a closing menu's Escape through to the notes, and an open menu keep it", () => {
+		render(<Harness annotation={annotationModel()} queue={queueWith([])} />);
+		act(() => useArtifactCommentsStore.getState().setPicking(key));
+		const menu = document.body.appendChild(document.createElement("div"));
+		menu.setAttribute("role", "menu");
+		menu.dataset.state = "closed";
+		vi.spyOn(menu, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+		const press = () => {
+			const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+			act(() => void document.querySelector("iframe")!.dispatchEvent(escape));
+			return escape;
+		};
+		try {
+			menu.dataset.state = "open";
+			expect(press().defaultPrevented).toBe(false);
+			expect(useArtifactCommentsStore.getState().pickingFor).toBe(key);
+			menu.dataset.state = "closed";
+			expect(press().defaultPrevented).toBe(true);
+			expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
+		} finally {
+			menu.remove();
+		}
+	});
+
 	it("saves a shown note's changed comment, and removes it with the bin, through the file's list", async () => {
 		const comment: PendingArtifactComment = { id: "c1", createdAt: "2026-11-29T00:00:00Z", place: { kind: "selection", quote: "What happened" }, feedback: "Rename to Impact." };
 		const queue = { ...queueWith([comment]), update: vi.fn(), remove: vi.fn() } as unknown as ArtifactCommentQueue;

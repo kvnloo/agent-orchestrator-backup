@@ -6,6 +6,7 @@ import { aoBridge } from "../../lib/bridge";
 import { isMacPlatform } from "../../lib/platform";
 import { selectionToolbarClass } from "../../lib/selection-toolbar";
 import { cn } from "../../lib/utils";
+import { useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { useKeybindingsStore } from "../../stores/keybindings-store";
 import { ANNOTATION_COMMENT_MAX_LENGTH } from "../chat/ChatSelectionActions";
 import { shortcutKeysDescription } from "../ShortcutKeys";
@@ -18,6 +19,30 @@ function isAddToChatShortcut(event: Pick<KeyboardEvent, "key" | "code" | "ctrlKe
 		key: event.key, code: event.code, ctrl: event.ctrlKey,
 		meta: event.metaKey, shift: event.shiftKey, alt: event.altKey,
 	}, isMacPlatform(), useKeybindingsStore.getState().overrides);
+}
+
+// The boxes open now, each with its element and how it closes.
+const openBoxes = new Set<{ element: () => HTMLElement | null; close: () => void }>();
+
+/**
+ * Escape over an artifact closes its notes one layer at a time, wherever focus
+ * is: a note box open inside `container`, then the note shown on the file with
+ * `key`, then comment mode on it. Whether one closed; if none did, the Escape
+ * goes on to the surface around it.
+ */
+export function closeOneNoteLayer(container: Element | null, key: string | undefined): boolean {
+	for (const box of openBoxes) {
+		const element = box.element();
+		if (!container || !element || !container.contains(element)) continue;
+		box.close();
+		return true;
+	}
+	if (!key) return false;
+	const notes = useArtifactCommentsStore.getState();
+	if (notes.shown?.key === key) notes.setShown(null);
+	else if (notes.pickingFor === key) notes.setPicking(null);
+	else return false;
+	return true;
 }
 
 /**
@@ -98,6 +123,14 @@ export function ArtifactNoteBox({
 		done.current = true;
 		onClose();
 	};
+	const boxRef = useRef<HTMLDivElement>(null);
+	const closeRef = useRef(close);
+	closeRef.current = close;
+	useEffect(() => {
+		const entry = { element: () => boxRef.current, close: () => closeRef.current() };
+		openBoxes.add(entry);
+		return () => void openBoxes.delete(entry);
+	}, []);
 	const addLabel = editing ? t("chat.annotation.save") : t("sideChat.addToChat");
 	// The quoted text, unless the box has its own text selected.
 	const quoteToCopy = (box: HTMLTextAreaElement) => (quote && box.selectionStart === box.selectionEnd ? quote : undefined);
@@ -106,7 +139,16 @@ export function ArtifactNoteBox({
 			<div
 				className={cn(selectionToolbarClass, "w-80 flex-nowrap items-end gap-1 rounded-xl p-1", className)}
 				data-artifact-comment-ui=""
+				data-artifact-note-box=""
 				data-testid="artifact-note-box"
+				ref={boxRef}
+				onKeyDown={(event) => {
+					// Esc from its buttons closes it too, as from its comment.
+					if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+					event.preventDefault();
+					event.stopPropagation();
+					close();
+				}}
 				onMouseDown={(event) => {
 					// Pressing the box's buttons keeps the caret in the comment.
 					if (event.target !== textareaRef.current) event.preventDefault();

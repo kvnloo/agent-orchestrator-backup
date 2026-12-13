@@ -8,6 +8,7 @@ import { useArtifactCommentsStore, usePendingArtifactComments, type PendingArtif
 import { Pressable } from "../ui/pressable";
 import { ArtifactCommentsCountButton } from "./ArtifactCommentsCountButton";
 import { ArtifactNoteBox } from "./ArtifactNoteBox";
+import { placeBeside, useArtifactOverlay } from "./artifact-overlay";
 
 const HIGHLIGHT_NAME = "artifact-comment-pending";
 
@@ -98,7 +99,11 @@ export function useDismissShown(cardRef: RefObject<HTMLElement | null>, open: bo
 	useEffect(() => {
 		if (!open) return;
 		// A dialog over it is its own: Esc and presses there leave the popover open.
-		const inDialog = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest("[role='dialog'], [role='alertdialog']"));
+		// The dialog it is shown in (a preview, full screen) is not one of those.
+		const inDialog = (target: EventTarget | null) => {
+			const dialog = target instanceof Element ? target.closest("[role='dialog'], [role='alertdialog']") : null;
+			return Boolean(dialog && !(cardRef.current && dialog.contains(cardRef.current)));
+		};
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key !== "Escape" || inDialog(event.target)) return;
 			event.preventDefault();
@@ -123,15 +128,15 @@ const SHOWN_GAP = 6;
 /** The popover of the comment shown on the rendered page: under its text, or above it without room, following it as the page scrolls. */
 function ShownCommentPopover({ comment, queue, range }: { comment: PendingArtifactComment; queue: ArtifactCommentQueue; range: Range }) {
 	const cardRef = useRef<HTMLDivElement>(null);
+	const overlay = useArtifactOverlay();
 	useDismissShown(cardRef, true);
 	useLayoutEffect(() => {
 		const card = cardRef.current;
 		if (!card) return;
 		const place = () => {
-			const rect = range.getBoundingClientRect();
-			const below = rect.bottom + SHOWN_GAP;
-			card.style.top = `${below + card.offsetHeight <= window.innerHeight - SHOWN_GAP ? below : Math.max(SHOWN_GAP, rect.top - SHOWN_GAP - card.offsetHeight)}px`;
-			card.style.left = `${Math.min(Math.max(SHOWN_GAP, rect.left), window.innerWidth - card.offsetWidth - SHOWN_GAP)}px`;
+			const at = placeBeside(overlay, range.getBoundingClientRect(), card.offsetWidth, card.offsetHeight, SHOWN_GAP);
+			card.style.top = `${at.top}px`;
+			card.style.left = `${at.left}px`;
 		};
 		place();
 		document.addEventListener("scroll", place, true);
@@ -140,7 +145,7 @@ function ShownCommentPopover({ comment, queue, range }: { comment: PendingArtifa
 			document.removeEventListener("scroll", place, true);
 			window.removeEventListener("resize", place);
 		};
-	}, [range]);
+	}, [overlay, range]);
 	return createPortal(
 		<div
 			className="fixed"
@@ -150,7 +155,7 @@ function ShownCommentPopover({ comment, queue, range }: { comment: PendingArtifa
 		>
 			<ShownLocalNote comment={comment} queue={queue} />
 		</div>,
-		document.body,
+		overlay.container,
 	);
 }
 

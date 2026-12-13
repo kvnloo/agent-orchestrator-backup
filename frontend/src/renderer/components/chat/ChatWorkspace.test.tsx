@@ -31,7 +31,7 @@ import type { ConversationActivity, ConversationItem, ConversationMessage, Conve
 import type { ConversationLocalEcho } from "../../hooks/useConversation";
 import { setApiBaseUrl } from "../../lib/api-client";
 import { useUiStore } from "../../stores/ui-store";
-import { handOffComposerDraft } from "../../lib/chat-context-bus";
+import { handOffComposerDraft, hasChatComposer, hasChatSurface } from "../../lib/chat-context-bus";
 import { STANDALONE_WORKSPACE_ID, type WorkspaceSession } from "../../types/workspace";
 import {
 	getChatComposerMutation,
@@ -9297,6 +9297,19 @@ describe("durable queued edits", () => {
 			items: [{ kind: "message", id: "queued-message", turnId: "queued", role: "user", origin: "human", streaming: false, text: "queued text", sequence: 1, revision: 0, createdAt: "2026-09-07T00:00:00Z" }],
 		};
 	}
+
+	it("keeps its session's chat known as there while a queued message is edited and its box takes no references", async () => {
+		const view = render(<ChatWorkspace snapshot={queuedSnapshot()} onSend={vi.fn()} onEditQueuedTurn={vi.fn()} />);
+		expect(hasChatSurface("queued-draft-session")).toBe(true);
+		await userEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
+		expect(hasChatComposer("queued-draft-session")).toBe(false);
+		expect(hasChatSurface("queued-draft-session")).toBe(true);
+		view.unmount();
+		expect(hasChatSurface("queued-draft-session")).toBe(false);
+		// A reviewer's chat beside the session is not the session's own.
+		render(<ChatWorkspace snapshot={queuedSnapshot()} onSend={vi.fn()} primarySessionSurface={false} />);
+		expect(hasChatSurface("queued-draft-session")).toBe(false);
+	});
 
 	it("hides unrelated Cloud detail when an edited queue entry disappears", async () => {
 		const snapshot = queuedSnapshot();

@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { ArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
+import { heldByEscapeSurface, SAME_ESCAPE_MS } from "../../lib/artifact-escape";
 import { useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { FileAnnotationComposer, fileAnnotationKey, isPickedTarget, type FileAnnotationModel } from "../WorkspaceDiffView";
 import { ShownLocalNote, useDismissShown } from "./LocalArtifactComments";
 import { describeElementBy } from "../ArtifactSelectionAsk";
 import { commentBridgeTheme } from "./useCommentBridge";
+import { placeBeside, useArtifactOverlay } from "./artifact-overlay";
 
 type FrameBox = { x: number; y: number; w: number; h: number };
 
@@ -49,6 +51,7 @@ export function frameScale(frame: HTMLIFrameElement, at: DOMRect): number {
 
 /** Places `popover` beside a box in the frame: under it, or above it without room. */
 function usePlaceBeside(popoverRef: RefObject<HTMLElement | null>, frame: HTMLIFrameElement | null, box: FrameBox | null) {
+	const overlay = useArtifactOverlay();
 	useLayoutEffect(() => {
 		const popover = popoverRef.current;
 		if (!popover || !frame || !box) return;
@@ -56,11 +59,10 @@ function usePlaceBeside(popoverRef: RefObject<HTMLElement | null>, frame: HTMLIF
 			const at = frame.getBoundingClientRect();
 			// The box is in the frame's own CSS px; a Cloud or host page's frame zooms with a scale transform.
 			const scale = frameScale(frame, at);
-			const top = at.top + box.y * scale;
-			const bottom = at.top + (box.y + box.h) * scale;
-			const below = bottom + GAP;
-			popover.style.top = `${below + popover.offsetHeight <= window.innerHeight - GAP ? below : Math.max(GAP, top - GAP - popover.offsetHeight)}px`;
-			popover.style.left = `${Math.min(Math.max(GAP, at.left + box.x * scale), window.innerWidth - popover.offsetWidth - GAP)}px`;
+			const anchor = { top: at.top + box.y * scale, bottom: at.top + (box.y + box.h) * scale, left: at.left + box.x * scale };
+			const placed = placeBeside(overlay, anchor, popover.offsetWidth, popover.offsetHeight, GAP);
+			popover.style.top = `${placed.top}px`;
+			popover.style.left = `${placed.left}px`;
 		};
 		place();
 		const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
@@ -70,7 +72,7 @@ function usePlaceBeside(popoverRef: RefObject<HTMLElement | null>, frame: HTMLIF
 			observer?.disconnect();
 			window.removeEventListener("resize", place);
 		};
-	}, [box, frame, popoverRef]);
+	}, [box, frame, overlay, popoverRef]);
 }
 
 /**
@@ -140,6 +142,41 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 	annotationRef.current = annotation;
 	const stateRef = useRef({ shownId, targetKey });
 	stateRef.current = { shownId, targetKey };
+	// Escape on the page closes one layer: its open box, then a shown note, then comment mode.
+	// Nothing left of them: false, and the Escape goes on (it closes the preview, say).
+	const escapeOneLayer = useCallback((): boolean => {
+		const model = annotationRef.current;
+		const open = model.targets.find((item) => isPickedTarget(item) && fileAnnotationKey(item) === stateRef.current.targetKey);
+		if (open) model.cancel(open);
+		else if (stateRef.current.shownId) setShown(null);
+		else if (useArtifactCommentsStore.getState().pickingFor === key) setPicking(null);
+		else return false;
+		return true;
+	}, [key, setPicking, setShown]);
+	// When the page's own report of a press closed a layer, so main's report of that press,
+	// should it come second, closes nothing more.
+	const pageEscapeAtRef = useRef(Number.NEGATIVE_INFINITY);
+	// Inside a preview or full screen, main reports Escape pressed in the page and dispatches it on
+	// the frame: that press is handled here, first, and the page's own report of it is not.
+	useEffect(() => {
+		if (!frame) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.target !== frame || event.defaultPrevented) return;
+			if (performance.now() - pageEscapeAtRef.current < SAME_ESCAPE_MS) {
+				pageEscapeAtRef.current = Number.NEGATIVE_INFINITY;
+				event.preventDefault();
+				event.stopImmediatePropagation();
+				return;
+			}
+			// An open menu over the page takes it (one closing still matches [role='menu']).
+			if (Array.from(document.querySelectorAll("[role='menu'][data-state='open']")).some((menu) => menu.getClientRects().length > 0)) return;
+			if (!escapeOneLayer()) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [escapeOneLayer, frame]);
 	useEffect(() => {
 		if (!frame) return;
 		const onMessage = (event: MessageEvent) => {
@@ -176,18 +213,17 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 			} else if (method === "ao/commentRect") {
 				if (params.id === stateRef.current.shownId) setShownBox(isBox(params.rect) ? params.rect : null);
 			} else if (method === "ao/commentEscape") {
-				const open = model.targets.find((item) => isPickedTarget(item) && fileAnnotationKey(item) === stateRef.current.targetKey);
-				if (open) model.cancel(open);
-				else if (stateRef.current.shownId) setShown(null);
-				else setPicking(null);
+				// Main reports the same press inside a preview, full screen or Find (above).
+				if (!heldByEscapeSurface(frame) && escapeOneLayer()) pageEscapeAtRef.current = performance.now();
 			}
 		};
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
-	}, [frame, key, path, setPicking, setShown]);
+	}, [escapeOneLayer, frame, key, path, setPicking, setShown]);
 
 	const composerRef = useRef<HTMLDivElement>(null);
 	const cardRef = useRef<HTMLDivElement>(null);
+	const overlay = useArtifactOverlay();
 	usePlaceBeside(composerRef, frame, target ? pickedBox : null);
 	usePlaceBeside(cardRef, frame, shownBox);
 	const shown = shownIndex >= 0 ? comments[shownIndex]! : null;
@@ -205,7 +241,7 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 					>
 						<FileAnnotationComposer annotation={annotation} key={targetKey} target={target} />
 					</div>,
-					document.body,
+					overlay.container,
 				)
 				: null}
 			{shown && shownBox
@@ -218,7 +254,7 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 					>
 						<ShownLocalNote comment={shown} key={shown.id} queue={queue} />
 					</div>,
-					document.body,
+					overlay.container,
 				)
 				: null}
 		</>

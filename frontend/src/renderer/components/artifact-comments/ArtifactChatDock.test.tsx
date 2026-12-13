@@ -1,0 +1,159 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseArtifactCommentMessage } from "../../../shared/artifact-comment-batch";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
+import { TooltipProvider } from "../ui/tooltip";
+import { ArtifactChatDock } from "./ArtifactChatDock";
+
+const KEY = artifactCommentsKey("sess-dock", "plan.md");
+
+function seed() {
+	useArtifactCommentsStore.setState({
+		pending: {
+			[KEY]: { sessionId: "sess-dock", path: "plan.md", name: "plan.md", comments: [{ id: "n1", createdAt: "2026-12-01T10:00:00Z", place: { kind: "selection", quote: "Ship on Friday." }, feedback: "Say which Friday" }] },
+		},
+		sending: [],
+		pickingFor: null,
+		shown: null,
+	});
+}
+
+function Dock(props: Partial<Parameters<typeof ArtifactChatDock>[0]> & { send: Parameters<typeof ArtifactChatDock>[0]["send"] }) {
+	return <TooltipProvider><ArtifactChatDock sessionId="sess-dock" {...props} /></TooltipProvider>;
+}
+
+describe("ArtifactChatDock", () => {
+	beforeEach(seed);
+	afterEach(() => useArtifactCommentsStore.setState({ pending: {}, sending: [] }));
+
+	it("sends the session's notes with what was typed, then offers the session", async () => {
+		const send = vi.fn(async (_message: string) => {});
+		const onOpenSession = vi.fn();
+		render(<Dock onOpenSession={onOpenSession} send={send} />);
+		expect(screen.getByTestId("artifact-notes-card")).toHaveTextContent("plan.md");
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Please fix these{Enter}");
+
+		await waitFor(() => expect(send).toHaveBeenCalledOnce());
+		const parsed = parseArtifactCommentMessage(send.mock.calls[0]![0])!;
+		expect(parsed.message).toBe("Please fix these");
+		expect(parsed.batch.comments.map((comment) => comment.feedback)).toEqual(["Say which Friday"]);
+		expect(useArtifactCommentsStore.getState().pending[KEY]).toBeUndefined();
+		expect(screen.queryByTestId("artifact-notes-card")).not.toBeInTheDocument();
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("");
+		await userEvent.click(screen.getByRole("button", { name: "Open in session" }));
+		expect(onOpenSession).toHaveBeenCalledOnce();
+	});
+
+	it("sends notes alone, and typed text alone", async () => {
+		const send = vi.fn(async (_message: string) => {});
+		render(<Dock send={send} />);
+		await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+		await waitFor(() => expect(send).toHaveBeenCalledOnce());
+		expect(parseArtifactCommentMessage(send.mock.calls[0]![0])?.message).toBe("");
+
+		expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Just a question{Enter}");
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+		expect(send.mock.calls[1]![0]).toBe("Just a question");
+	});
+
+	it("keeps the notes and the text when the send fails", async () => {
+		const send = vi.fn(async (_message: string) => { throw new Error("Session is stopped"); });
+		render(<Dock send={send} />);
+		// (The text typed here stays in memory for the session: later tests use their own.)
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Fix it{Enter}");
+		expect(await screen.findByRole("alert")).toHaveTextContent("Session is stopped");
+		expect(useArtifactCommentsStore.getState().pending[KEY]?.comments).toHaveLength(1);
+		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("Fix it");
+	});
+
+	it("keeps what was typed when the dock closes and opens again", async () => {
+		const send = vi.fn(async (_message: string) => {});
+		const { unmount } = render(<Dock send={send} sessionId="sess-kept" />);
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Half a thought");
+		unmount();
+		render(<Dock send={send} sessionId="sess-kept" />);
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("Half a thought");
+	});
+
+	it("does not offer text again in a dock opened while it is sending, and brings it back if the send fails", async () => {
+		useArtifactCommentsStore.setState({ pending: {} });
+		let fail: (error: Error) => void = () => {};
+		const send = vi.fn((_message: string) => new Promise<void>((_resolve, reject) => { fail = reject; }));
+		const first = render(<Dock send={send} sessionId="sess-inflight" />);
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Fix the header{Enter}");
+		expect(send).toHaveBeenCalledOnce();
+		first.unmount();
+		const second = render(<Dock send={send} sessionId="sess-inflight" />);
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("");
+		second.unmount();
+		await act(async () => fail(new Error("Session is stopped")));
+		render(<Dock send={send} sessionId="sess-inflight" />);
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("Fix the header");
+		expect(send).toHaveBeenCalledOnce();
+	});
+
+	it("adds a new line with Shift+Enter", async () => {
+		const send = vi.fn(async (_message: string) => {});
+		render(<Dock send={send} sessionId="sess-lines" />);
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "One{Shift>}{Enter}{/Shift}Two");
+		expect(send).not.toHaveBeenCalled();
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("One\nTwo");
+	});
+
+	it("leaves out notes a chat message awaiting its outcome holds", async () => {
+		const held = artifactCommentsKey("sess-held", "plan.md");
+		useArtifactCommentsStore.setState({ pending: { [held]: { sessionId: "sess-held", path: "plan.md", name: "plan.md", comments: [{ id: "h1", createdAt: "2026-12-01T10:00:00Z", place: { kind: "file" }, feedback: "Shorter" }] } } });
+		window.localStorage.setItem("ao.artifactComments.carried", JSON.stringify({ "msg-1": { sessionId: "sess-held", typed: "", carried: { ids: ["h1"], text: "x" } } }));
+		try {
+			const send = vi.fn(async (_message: string) => {});
+			render(<Dock send={send} sessionId="sess-held" />);
+			expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+			await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Only this{Enter}");
+			await waitFor(() => expect(send).toHaveBeenCalledOnce());
+			expect(send.mock.calls[0]![0]).toBe("Only this");
+			expect(useArtifactCommentsStore.getState().pending[held]?.comments).toHaveLength(1);
+		} finally {
+			window.localStorage.removeItem("ao.artifactComments.carried");
+		}
+	});
+
+	it("sends as many notes as fit the sender's limit, leaving the rest", async () => {
+		const many = Array.from({ length: 40 }, (_, index) => ({ id: `m${index}`, createdAt: `2026-12-01T10:00:${String(index).padStart(2, "0")}Z`, place: { kind: "selection" as const, quote: `Passage number ${index} of the plan, quoted at some length` }, feedback: "Rewrite this passage more plainly" }));
+		useArtifactCommentsStore.setState({ pending: { [KEY]: { sessionId: "sess-dock", path: "plan.md", name: "plan.md", comments: many } } });
+		const send = vi.fn(async (_message: string) => {});
+		render(<Dock maxBytes={4096} send={send} />);
+		await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+		await waitFor(() => expect(send).toHaveBeenCalledOnce());
+		expect(new TextEncoder().encode(send.mock.calls[0]![0]).length).toBeLessThanOrEqual(4096);
+		const left = useArtifactCommentsStore.getState().pending[KEY]?.comments.length ?? 0;
+		expect(left).toBeGreaterThan(0);
+		expect(left).toBeLessThan(40);
+	});
+
+	it("says when no waiting note fits a message from here, sending nothing", async () => {
+		const tooLong = artifactCommentsKey("sess-long", "plan.md");
+		useArtifactCommentsStore.setState({ pending: { [tooLong]: { sessionId: "sess-long", path: "plan.md", name: "plan.md", comments: [{ id: "l1", createdAt: "2026-12-01T10:00:00Z", place: { kind: "selection", quote: "長".repeat(600) }, feedback: "書".repeat(1000) }] } } });
+		const send = vi.fn(async (_message: string) => {});
+		render(<Dock maxBytes={4096} send={send} sessionId="sess-long" />);
+		await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+		expect(await screen.findByRole("alert")).toHaveTextContent("These notes are too long to send from here.");
+		expect(send).not.toHaveBeenCalled();
+		expect(useArtifactCommentsStore.getState().pending[tooLong]?.comments).toHaveLength(1);
+		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
+	});
+
+	it("sends a slash command, or text no note fits beside, alone, and keeps the notes", async () => {
+		const key = artifactCommentsKey("sess-alone", "plan.md");
+		useArtifactCommentsStore.setState({ pending: { [key]: { sessionId: "sess-alone", path: "plan.md", name: "plan.md", comments: [{ id: "a1", createdAt: "2026-12-01T10:00:00Z", place: { kind: "file" }, feedback: "Shorter." }] } } });
+		const send = vi.fn(async (_message: string) => {});
+		render(<Dock maxBytes={4096} send={send} sessionId="sess-alone" />);
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "/compact{Enter}");
+		await waitFor(() => expect(send).toHaveBeenCalledWith("/compact"));
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1);
+		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
+	});
+});

@@ -65,6 +65,7 @@ import {
 	type Ref,
 	type WheelEvent as ReactWheelEvent,
 } from "react";
+import { registerChatSurface } from "../../lib/chat-context-bus";
 import { createPortal } from "react-dom";
 import { ArrowDown, Bug, Columns2, FlaskConical, ListTodo, Loader2, NotebookPen, Pause, Presentation, Route, ScanSearch, ShieldCheck, TriangleAlert, Undo2, WandSparkles, Wrench } from "@/components/app-icons";
 import { AnimatePresence, motion, Reorder, usePresence, useReducedMotion } from "motion/react";
@@ -1143,6 +1144,8 @@ function ChatWorkspaceContent({
 }) {
 	const draftScopeKey = chatDraftScopeKey(draftScope);
 	const uiSessionId = draftScope.sessionId;
+	// The session's own chat is here for as long as it is mounted, so its artifacts bring no chat box of their own.
+	useLayoutEffect(() => primarySessionSurface ? registerChatSurface(uiSessionId) : undefined, [primarySessionSurface, uiSessionId]);
 	const activeRemoteHostId = remoteHostId ?? session?.hostId;
  const fileNavigationGeneration=useRef(0);
  useEffect(()=>{fileNavigationGeneration.current++;return ()=>{fileNavigationGeneration.current++}},[snapshot.sessionId,activeRemoteHostId,workspaceActiveTabKey]);

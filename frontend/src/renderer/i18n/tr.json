@@ -7100,6 +7100,7 @@
 	"artifactComments.local.count_one": "{{count}} yorum",
 	"artifactComments.local.count_other": "{{count}} yorum",
 	"artifactComments.local.pickOn": "Bu dosyanın bir bölümüne yorum yap",
+	"artifactComments.local.tooLong": "Bu notlar buradan gönderilemeyecek kadar uzun. Oturumun sohbetinden gönderin.",
 	"artifactComments.local.pickOff": "Yorum yapmayı bırak",
 	"automations.whenCalled": "Çağrıldığında",
 	"automations.hook.address": "Adres",

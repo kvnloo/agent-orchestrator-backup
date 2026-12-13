@@ -7120,6 +7120,7 @@
 	"artifactComments.local.count_one": "{{count}} 件のコメント",
 	"artifactComments.local.count_other": "{{count}} 件のコメント",
 	"artifactComments.local.pickOn": "このファイルの一部にコメント",
+	"artifactComments.local.tooLong": "これらのメモは長すぎるため、ここからは送信できません。セッションのチャットから送信してください。",
 	"artifactComments.local.pickOff": "コメントを終了",
 	"automations.whenCalled": "呼び出し時",
 	"automations.hook.address": "アドレス",

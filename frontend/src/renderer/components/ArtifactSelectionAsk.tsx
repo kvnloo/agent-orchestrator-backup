@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { createPortal } from "react-dom";
 import { FileAnnotationComposer, fileAnnotationKey, isPickedTarget, type FileAnnotationModel } from "./WorkspaceDiffView";
 import { PICKED_ELEMENT_PREFIX } from "./artifact-comments/comment-place-label";
+import { placeBeside, useArtifactOverlay } from "./artifact-comments/artifact-overlay";
 
 const HIGHLIGHT_NAME = "artifact-selection";
 const GAP = 4;
@@ -190,16 +191,16 @@ export function ArtifactSelectionAsk({
 
 	// Under the selection; without room there, above it. It follows the
 	// selection as the artifact scrolls and the comment grows.
+	const overlay = useArtifactOverlay();
 	useLayoutEffect(() => {
 		const popover = popoverRef.current;
 		if (!popover || !range) return;
 		const place = () => {
 			const rect = range.getBoundingClientRect();
 			const width = popover.offsetWidth;
-			const height = popover.offsetHeight;
-			const below = rect.bottom + GAP;
-			popover.style.top = `${below + height <= window.innerHeight - GAP ? below : Math.max(GAP, rect.top - GAP - height)}px`;
-			popover.style.left = `${Math.min(Math.max(GAP, rect.left), window.innerWidth - width - GAP)}px`;
+			const at = placeBeside(overlay, rect, width, popover.offsetHeight, GAP);
+			popover.style.top = `${at.top}px`;
+			popover.style.left = `${at.left}px`;
 		};
 		place();
 		const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
@@ -211,7 +212,7 @@ export function ArtifactSelectionAsk({
 			document.removeEventListener("scroll", place, true);
 			window.removeEventListener("resize", place);
 		};
-	}, [range]);
+	}, [overlay, range]);
 
 	if (!target || !range) return outline;
 	return createPortal(
@@ -224,12 +225,13 @@ export function ArtifactSelectionAsk({
 		>
 			<FileAnnotationComposer annotation={annotation} key={fileAnnotationKey(target)} target={target} />
 		</div>,
-		document.body,
+		overlay.container,
 	);
 }
 
 /** A ring around `element` while it is set, following it as the page scrolls or resizes. */
 function useBlockOutline(element: HTMLElement | null) {
+	const overlay = useArtifactOverlay();
 	const [rect, setRect] = useState<DOMRect | null>(null);
 	useLayoutEffect(() => {
 		if (!element) {
@@ -246,13 +248,14 @@ function useBlockOutline(element: HTMLElement | null) {
 		};
 	}, [element]);
 	if (!rect) return null;
+	const origin = overlay.origin();
 	return createPortal(
 		<div
 			aria-hidden="true"
 			className="pointer-events-none fixed z-overlay rounded-sm bg-logo-accent/10 outline-2 outline-offset-2 outline-logo-accent"
 			data-testid="artifact-pick-outline"
-			style={{ height: rect.height, left: rect.left, top: rect.top, width: rect.width }}
+			style={{ height: rect.height, left: rect.left - origin.x, top: rect.top - origin.y, width: rect.width }}
 		/>,
-		document.body,
+		overlay.container,
 	);
 }

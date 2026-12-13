@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isMacPlatform } from "../../lib/platform";
 import { useKeybindingsStore } from "../../stores/keybindings-store";
-import { ArtifactNoteBox } from "./ArtifactNoteBox";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
+import { ArtifactNoteBox, closeOneNoteLayer } from "./ArtifactNoteBox";
 
 /** The platform's primary modifier, as the Add to chat shortcut (Ctrl+L, Cmd+L on a Mac) uses it. */
 const primary = () => (isMacPlatform() ? { metaKey: true } : { ctrlKey: true });
@@ -61,6 +62,13 @@ describe("ArtifactNoteBox", () => {
 		await userEvent.type(textbox, "First{Shift>}{Enter}{/Shift}Second");
 		expect(onAdd).not.toHaveBeenCalled();
 		expect(textbox).toHaveValue("First\nSecond");
+	});
+
+	it("closes on Escape from its own buttons too, adding nothing", () => {
+		const { onAdd, onClose } = setup({ onRemove: vi.fn() });
+		fireEvent.keyDown(screen.getByRole("button", { name: "Remove annotation" }), { key: "Escape" });
+		expect(onClose).toHaveBeenCalledOnce();
+		expect(onAdd).not.toHaveBeenCalled();
 	});
 
 	it("closes on Escape, adding nothing and keeping no draft", async () => {
@@ -130,6 +138,34 @@ describe("ArtifactNoteBox", () => {
 		const setData = vi.fn();
 		fireEvent.copy(textbox, { clipboardData: { setData } });
 		expect(setData).toHaveBeenCalledWith("text/plain", "Cache the session list.");
+	});
+
+	it("closes notes one layer at a time from anywhere: a box open in the container, then the shown note, then comment mode", () => {
+		const key = artifactCommentsKey("sess-1", "notes.md");
+		const { onClose, view } = setup();
+		const outside = document.createElement("div");
+		document.body.append(outside);
+		try {
+			act(() => {
+				useArtifactCommentsStore.getState().setPicking(key);
+				useArtifactCommentsStore.getState().setShown({ key, id: "c1" });
+			});
+			// A box elsewhere is not this container's.
+			expect(closeOneNoteLayer(outside, undefined)).toBe(false);
+			expect(onClose).not.toHaveBeenCalled();
+			expect(closeOneNoteLayer(view.container, key)).toBe(true);
+			expect(onClose).toHaveBeenCalledOnce();
+			view.unmount();
+			expect(closeOneNoteLayer(view.container, key)).toBe(true);
+			expect(useArtifactCommentsStore.getState().shown).toBeNull();
+			expect(useArtifactCommentsStore.getState().pickingFor).toBe(key);
+			expect(closeOneNoteLayer(view.container, key)).toBe(true);
+			expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
+			expect(closeOneNoteLayer(view.container, key)).toBe(false);
+		} finally {
+			outside.remove();
+			useArtifactCommentsStore.setState({ pickingFor: null, shown: null });
+		}
 	});
 
 	it("gives focus back to what opened it, a note's pin, once it goes", async () => {

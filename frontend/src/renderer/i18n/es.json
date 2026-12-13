@@ -7350,6 +7350,7 @@
 	"artifactComments.local.count_many": "{{count}} comentarios",
 	"artifactComments.local.count_other": "{{count}} comentarios",
 	"artifactComments.local.pickOn": "Comentar una parte de este archivo",
+	"artifactComments.local.tooLong": "Estas notas son demasiado largas para enviarlas desde aquí. Envíalas desde el chat de la sesión.",
 	"artifactComments.local.pickOff": "Dejar de comentar",
 	"automations.whenCalled": "Al llamarla",
 	"automations.hook.address": "Dirección",

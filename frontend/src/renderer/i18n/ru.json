@@ -7582,6 +7582,7 @@
 	"artifactComments.local.count_many": "{{count}} комментариев",
 	"artifactComments.local.count_other": "{{count}} комментария",
 	"artifactComments.local.pickOn": "Прокомментировать часть файла",
+	"artifactComments.local.tooLong": "Эти заметки слишком длинные, чтобы отправить их отсюда. Отправьте их из чата сеанса.",
 	"artifactComments.local.pickOff": "Закончить комментирование",
 	"bots.repoSetup.notGitQuestion": "{{name}} ещё не Git-репозиторий и не на GitHub.",
 	"bots.repoSetup.noRemoteQuestion": "{{name}} ещё не на GitHub.",

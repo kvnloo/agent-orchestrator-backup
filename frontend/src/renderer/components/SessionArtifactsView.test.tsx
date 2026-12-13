@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { useArtifactsViewStore } from "../stores/artifacts-view-store";
 import { useUiStore } from "../stores/ui-store";
 import { aoBridge } from "../lib/bridge";
+import { apiClient } from "../lib/api-client";
 import { isMacPlatform } from "../lib/platform";
 
 // The zoom chord is Cmd on macOS and Ctrl elsewhere, never both, as in the app menu.
@@ -19,6 +20,9 @@ import { TooltipProvider } from "./ui/tooltip";
 
 // The signed-in person's control-plane user ID: only a cloud session's creator shares its files.
 vi.mock("../hooks/useCloudMeUserId", () => ({ useCloudMeUserId: () => "me-1" }));
+// Sessions here are chats, whose chat box is beside their artifacts, unless a test says otherwise.
+const chatComposer = vi.hoisted(() => ({ open: true }));
+vi.mock("../lib/chat-context-bus", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/chat-context-bus")>()), useHasChatSurface: () => chatComposer.open }));
 
 // Share is offered only where the control plane serves share links.
 vi.mock("../hooks/useSettings", async (importOriginal) => {
@@ -81,16 +85,19 @@ vi.mock("./ArtifactSnapshotThumbnail", async () => {
 	const { ArtifactThumbnail } = await import("./ArtifactThumbnail");
 	return { ArtifactSnapshotThumbnail: ArtifactThumbnail };
 });
-vi.mock("./ArtifactFileView", () => ({
+vi.mock("./ArtifactFileView", async () => {
+	const { useArtifactOverlay } = await import("./artifact-comments/artifact-overlay");
+	return {
 	ArtifactFileView: ({ active = true, cloud, commentsElsewhere, feedbackRequestKey, initialEditing, onEditingChange, path, published, rawUrl, readOnly, save, sendMessage }: { active?: boolean; cloud?: boolean; commentsElsewhere?: boolean; published?: boolean; feedbackRequestKey?: number; initialEditing?: boolean; onEditingChange?: (editing: boolean) => void; path: string; rawUrl?: string; readOnly?: boolean; save?: typeof capturedSave.current; sendMessage?: (message: string) => Promise<void> }) => (capturedSave.current = save,
-		<div data-active={active ? "true" : "false"} data-editing={initialEditing ? "true" : "false"} data-cloud={cloud ? "true" : ""} data-feedback-key={feedbackRequestKey ?? ""} data-published={published ? "true" : "false"} data-comments-elsewhere={commentsElsewhere ? "true" : "false"} data-raw-url={rawUrl ?? ""} data-read-only={readOnly ? "true" : "false"} data-saves={save ? "true" : "false"} data-artifact-scroll="" data-testid="artifact-view">
+		<div data-active={active ? "true" : "false"} data-editing={initialEditing ? "true" : "false"} data-cloud={cloud ? "true" : ""} data-feedback-key={feedbackRequestKey ?? ""} data-published={published ? "true" : "false"} data-comments-elsewhere={commentsElsewhere ? "true" : "false"} data-raw-url={rawUrl ?? ""} data-read-only={readOnly ? "true" : "false"} data-saves={save ? "true" : "false"} data-artifact-scroll="" data-testid="artifact-view" data-overlay={useArtifactOverlay().container === document.body ? "window" : "frame"}>
 			{`viewer:${path}`}
 			<button type="button" onClick={() => onEditingChange?.(true)}>start editing</button>
 			<button type="button" onClick={() => onEditingChange?.(false)}>stop editing</button>
 			{sendMessage ? <button type="button" onClick={() => void sendMessage("looks good")}>send feedback</button> : null}
 		</div>
 	),
-}));
+	};
+});
 vi.mock("./CloudArtifactFrame", () => ({
 	CloudArtifactFrame: ({ url, source, onAccessRefused, onNavigate }: { url: string; source?: string; onAccessRefused?: () => void; onNavigate?: (path: string) => void }) => (
 		<div data-source={source ?? "cloud"} data-testid="cloud-frame">
@@ -1119,6 +1126,59 @@ describe("SessionArtifactsView", () => {
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(screen.getByTestId("artifact-view")).toBe(viewer);
 		expect(screen.getByRole("button", { name: "Maximize" })).toBeInTheDocument();
+	});
+
+	it("brings a terminal session's chat box beside its artifacts, as it has none of its own", async () => {
+		chatComposer.open = false;
+		onTestFinished(() => { chatComposer.open = true; });
+		const send = vi.fn(async () => ({ data: {}, error: undefined }));
+		vi.spyOn(apiClient, "POST").mockImplementation(send as never);
+		renderView(<SessionArtifactsView session={session()} />);
+		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
+		const dock = within(screen.getByTestId("artifact-chat-dock"));
+		await userEvent.type(dock.getByRole("textbox", { name: "Message the agent…" }), "Looks good{Enter}");
+		await waitFor(() => expect(send).toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/send", expect.objectContaining({ body: { message: "Looks good", userAuthored: true } })));
+		// It is the session already: a send offers nowhere to go.
+		await dock.findByText(/^Sent/);
+		expect(dock.queryByRole("button", { name: "Open in session" })).not.toBeInTheDocument();
+	});
+
+	it("brings the session's chat box into full screen only, leaving it with Open in session after a send", async () => {
+		const send = vi.fn(async () => ({ data: {}, error: undefined }));
+		vi.spyOn(apiClient, "POST").mockImplementation(send as never);
+		renderView(<SessionArtifactsView session={session()} />);
+		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
+		expect(screen.queryByTestId("artifact-chat-dock")).not.toBeInTheDocument();
+
+		await userEvent.click(screen.getByRole("button", { name: "Maximize" }));
+		const overlay = within(screen.getByRole("dialog", { name: "notes.md" }));
+		const dock = within(overlay.getByTestId("artifact-chat-dock"));
+		await userEvent.type(dock.getByRole("textbox", { name: "Message the agent…" }), "Looks good{Enter}");
+		await waitFor(() => expect(send).toHaveBeenCalledWith("/api/v1/sessions/{sessionId}/send", expect.objectContaining({ body: { message: "Looks good", userAuthored: true } })));
+		// Comment boxes go inside full screen, a dialog, and back to the window after it.
+		expect(overlay.getByTestId("artifact-view")).toHaveAttribute("data-overlay", "frame");
+		await userEvent.click(await dock.findByRole("button", { name: "Open in session" }));
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(screen.getByTestId("artifact-view")).toHaveAttribute("data-overlay", "window");
+		expect(screen.queryByTestId("artifact-chat-dock")).not.toBeInTheDocument();
+	});
+
+	it("leaves comment mode before full screen on Escape from full screen's toolbar", async () => {
+		renderView(<SessionArtifactsView session={session()} />);
+		await userEvent.click(screen.getByRole("button", { name: /^notes\.md/ }));
+		await userEvent.click(screen.getByRole("button", { name: "Maximize" }));
+		const overlay = within(screen.getByRole("dialog", { name: "notes.md" }));
+		await userEvent.click(overlay.getByRole("button", { name: "Comment on part of this file" }));
+		expect(useArtifactCommentsStore.getState().pickingFor).not.toBeNull();
+		try {
+			await userEvent.keyboard("{Escape}");
+			expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
+			expect(screen.getByRole("dialog", { name: "notes.md" })).toBeInTheDocument();
+			await userEvent.keyboard("{Escape}");
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		} finally {
+			useArtifactCommentsStore.setState({ pickingFor: null, shown: null });
+		}
 	});
 
 	it("leaves full screen on Escape pressed inside the framed page, which main reports", async () => {
