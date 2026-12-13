@@ -128,4 +128,12 @@ describe("artifact comment batch", () => {
 		expect(carried.counts).toEqual([400, 400]);
 		expect(parseArtifactCommentMessage(carried.message)?.batches.map((batch) => batch.comments.length)).toEqual([400, 400]);
 	});
+
+	it("tells a note on a range of lines, and reads it back", () => {
+		const batch = { path: "app.ts", name: "app.ts", comments: [{ place: { kind: "line" as const, line: 12, endLine: 18, code: "const a = 1;" }, feedback: "Simplify" }, { place: { kind: "line" as const, line: 3 }, feedback: "" }] };
+		const message = formatArtifactCommentBatch(batch);
+		expect(message).toContain("Where: lines 12-18: const a = 1;");
+		expect(message).toContain("Where: line 3\n");
+		expect(parseArtifactCommentBatch(message)?.comments.map((comment) => comment.place)).toEqual([{ kind: "line", line: 12, endLine: 18, code: "const a = 1;" }, { kind: "line", line: 3 }]);
+	});
 });

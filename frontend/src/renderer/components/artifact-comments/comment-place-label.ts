@@ -18,7 +18,9 @@ export function useCommentPlaceLabel() {
 			case "selection":
 				return `“${place.quote.length > 60 ? `${place.quote.slice(0, 60).trimEnd()}…` : place.quote}”`;
 			case "line":
-				return t("artifactComments.local.line", { line: place.line });
+				return place.endLine !== undefined && place.endLine > place.line
+					? t("artifactComments.anchorLines", { start: place.line, end: place.endLine })
+					: t("artifactComments.local.line", { line: place.line });
 			case "media":
 				return place.anchor.kind === "video" ? formatArtifactCommentTime(place.anchor.time ?? 0) : null;
 			case "described":

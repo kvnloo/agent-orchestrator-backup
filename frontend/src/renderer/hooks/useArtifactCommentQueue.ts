@@ -24,7 +24,10 @@ function artifactCommentPlace(target: FileAnnotationTarget): ArtifactCommentPlac
 	if (target.element != null) return { kind: "described", where: target.element };
 	if (target.side !== "file" || target.line != null) {
 		const line = target.newLine ?? target.line;
-		if (line != null) return target.lineText != null ? { kind: "line", line, code: target.lineText } : { kind: "line", line };
+		if (line != null) {
+			const endLine = target.endLine != null && target.endLine > line ? target.endLine : undefined;
+			return { kind: "line", line, ...(endLine === undefined ? {} : { endLine }), ...(target.lineText != null ? { code: target.lineText } : {}) };
+		}
 	}
 	return { kind: "file" };
 }

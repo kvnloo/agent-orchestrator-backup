@@ -66,7 +66,6 @@ export function ArtifactSelectionAsk({
 	onStopPicking,
 	path,
 	picking = false,
-	selectOnlyWhilePicking = false,
 }: {
 	annotation: FileAnnotationModel;
 	containerRef: RefObject<HTMLElement | null>;
@@ -75,8 +74,6 @@ export function ArtifactSelectionAsk({
 	path: string;
 	/** Comment mode: hovering outlines a block of the page, and a click on it opens a comment on it. */
 	picking?: boolean;
-	/** Selected text opens a comment only in comment mode (an unpublished file's comments); otherwise it always does. */
-	selectOnlyWhilePicking?: boolean;
 }) {
 	const [ranges] = useState(() => new Map<string, Range>());
 	const popoverRef = useRef<HTMLDivElement>(null);
@@ -86,8 +83,6 @@ export function ArtifactSelectionAsk({
 	const range = target ? ranges.get(fileAnnotationKey(target)) : undefined;
 	const targetRef = useRef(target);
 	targetRef.current = target;
-	const selectsRef = useRef(!selectOnlyWhilePicking || picking);
-	selectsRef.current = !selectOnlyWhilePicking || picking;
 
 	useEffect(() => {
 		const container = containerRef.current;
@@ -96,7 +91,7 @@ export function ArtifactSelectionAsk({
 		// The selection is final once the pointer or the Shift+arrow key is
 		// released; a drag can end outside the artifact.
 		const capture = (event: Event) => {
-			if (popoverRef.current?.contains(event.target as Node) || !selectsRef.current) return;
+			if (popoverRef.current?.contains(event.target as Node)) return;
 			if (timer !== null) window.clearTimeout(timer);
 			timer = window.setTimeout(() => {
 				timer = null;

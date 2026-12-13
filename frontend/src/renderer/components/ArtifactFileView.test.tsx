@@ -80,7 +80,7 @@ function scrollContainer(): HTMLElement {
 	return element;
 }
 
-/** Turns on comment mode for a file, as the viewer header's Comments button does: only then does selected text open a comment. */
+/** Turns on comment mode for a file, as the viewer header's Comments button does: only then does clicking a block open a note. */
 function commentMode(sessionId: string, path: string, hostId?: string) {
 	act(() => useArtifactCommentsStore.getState().setPicking(artifactCommentsKey(sessionId, path, hostId)));
 }
@@ -447,27 +447,20 @@ describe("ArtifactFileView", () => {
 		expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument();
 	});
 
-	it("opens no comment on selected text of an unpublished file until comment mode is on", async () => {
+	it("opens a note on selected text of an unpublished file with no mode to turn on", async () => {
 		fetchMock.mockResolvedValue(new Response("# Plan\n\nCache the session list.", { status: 200 }));
 		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 200, 120, 16));
 
-		renderWithQuery(<ArtifactFileView artifactName="plan.md" commentButton path="plan.md" rawUrl={RAW_URL} sessionId="sess-1" />);
+		renderWithQuery(<ArtifactFileView artifactName="plan.md" path="plan.md" rawUrl={RAW_URL} sessionId="sess-1" />);
 
 		const paragraph = await screen.findByText("Cache the session list.");
-		const select = () => {
-			const range = document.createRange();
-			range.selectNodeContents(paragraph);
-			window.getSelection()?.removeAllRanges();
-			window.getSelection()?.addRange(range);
-			fireEvent.pointerUp(paragraph);
-		};
-		select();
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		expect(screen.queryByRole("textbox", { name: "Feedback for plan.md · selected text" })).not.toBeInTheDocument();
-
-		commentMode("sess-1", "plan.md");
-		select();
+		const range = document.createRange();
+		range.selectNodeContents(paragraph);
+		window.getSelection()?.removeAllRanges();
+		window.getSelection()?.addRange(range);
+		fireEvent.pointerUp(paragraph);
 		expect(await screen.findByRole("textbox", { name: "Feedback for plan.md · selected text" })).toBeInTheDocument();
+		expect(useArtifactCommentsStore.getState().pickingFor).toBeNull();
 	});
 
 	it("opens feedback on selected text at once where no Comments button is offered, as on an earlier version or a page's source", async () => {
@@ -629,6 +622,33 @@ describe("ArtifactFileView", () => {
 		await waitFor(() => expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument());
 		expect(useArtifactCommentsStore.getState().pending[queueKey]).toBeUndefined();
 		expect(postMock).not.toHaveBeenCalled();
+	});
+
+	it("pins a code line's note beside its line, and opens it from the pin", async () => {
+		fetchMock.mockResolvedValue(new Response('{\n  "batchBy": "folder",\n  "maxBatchSize": 500\n}', { status: 200 }));
+		const key = artifactCommentsKey("sess-line", "config.json");
+		renderWithQuery(<ArtifactFileView artifactName="config.json" path="config.json" rawUrl={RAW_URL} sessionId="sess-line" />);
+		await screen.findByText(/maxBatchSize/);
+		// The code view draws its rows in a shadow tree, as Pierre does.
+		const host = document.createElement("diffs-container");
+		const rows = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+		for (const line of [1, 2, 3]) {
+			const row = document.createElement("div");
+			row.setAttribute("data-line", String(line));
+			row.setAttribute("data-line-type", "context");
+			row.getBoundingClientRect = () => new DOMRect(0, line * 20, 300, 20);
+			rows.append(row);
+		}
+		scrollContainer().firstElementChild!.append(host);
+		let id = "";
+		act(() => { id = useArtifactCommentsStore.getState().add(key, { sessionId: "sess-line", path: "config.json", name: "config.json" }, { place: { kind: "line", line: 2, endLine: 3, code: '"batchBy": "folder",' }, feedback: "Is 500 too big?" }); });
+
+		const pin = await within(scrollContainer()).findByRole("button", { name: /1/ });
+		expect(pin.parentElement).toHaveStyle({ top: "40px" });
+		await userEvent.click(pin);
+		expect(useArtifactCommentsStore.getState().shown).toEqual({ key, id });
+		const box = await screen.findByTestId("artifact-note-box");
+		expect(within(box).getByRole("textbox")).toHaveValue("Is 500 too big?");
 	});
 
 	it("opens a note whose text the file no longer has at the bottom of the view", async () => {

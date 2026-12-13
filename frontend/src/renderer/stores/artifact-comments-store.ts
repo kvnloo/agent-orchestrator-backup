@@ -48,7 +48,7 @@ function isPlace(value: unknown): value is ArtifactCommentPlace {
 	if (!value || typeof value !== "object") return false;
 	const place = value as Record<string, unknown>;
 	if (place.kind === "selection") return typeof place.quote === "string";
-	if (place.kind === "line") return typeof place.line === "number" && (place.code === undefined || typeof place.code === "string");
+	if (place.kind === "line") return typeof place.line === "number" && (place.endLine === undefined || (typeof place.endLine === "number" && place.endLine > place.line)) && (place.code === undefined || typeof place.code === "string");
 	if (place.kind === "media") {
 		const anchor = place.anchor as Record<string, unknown> | null;
 		return Boolean(anchor) && typeof anchor === "object" && (anchor!.kind === "image" || anchor!.kind === "video");

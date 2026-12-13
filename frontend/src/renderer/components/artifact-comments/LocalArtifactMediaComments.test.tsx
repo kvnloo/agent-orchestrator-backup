@@ -94,4 +94,14 @@ describe("LocalArtifactMediaComments", () => {
 		expect(useArtifactCommentsStore.getState().pending[KEY]).toBeUndefined();
 		expect(useArtifactCommentsStore.getState().shown).toBeNull();
 	});
+
+	it("numbers each note's pin as its card does, and names it so", async () => {
+		const owner = { sessionId: "sess-1", path: "shot.png", name: "shot.png" };
+		useArtifactCommentsStore.getState().add(KEY, owner, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.1, y: 0.1, w: 0, h: 0 }) }, feedback: "One" });
+		useArtifactCommentsStore.getState().add(KEY, owner, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.6, y: 0.6, w: 0, h: 0 }) }, feedback: "Two" });
+		render(<TooltipProvider><View /></TooltipProvider>);
+		fireEvent.load(screen.getByRole("img"));
+		expect(await screen.findByRole("button", { name: "Annotation 1" })).toHaveTextContent("1");
+		expect(screen.getByRole("button", { name: "Annotation 2" })).toHaveTextContent("2");
+	});
 });

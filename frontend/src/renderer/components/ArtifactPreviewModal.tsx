@@ -16,6 +16,7 @@ import { ArtifactChatDock, DAEMON_SEND_MAX_BYTES, daemonSessionSender } from "./
 import { closeOneNoteLayer } from "./artifact-comments/ArtifactNoteBox";
 import { ArtifactOverlayContext, overlayInside } from "./artifact-comments/artifact-overlay";
 import { LocalArtifactCommentsButton } from "./artifact-comments/LocalArtifactComments";
+import { localCommentsPickable } from "./artifact-comments/ArtifactComments";
 import { ArtifactPageFeedback } from "./ArtifactPageFeedback";
 import { LOCAL_HOST } from "../lib/hosts";
 import { useNavigateToSession } from "../lib/navigate-to-session";
@@ -132,7 +133,7 @@ export function ArtifactPreviewModal({ artifact, projectName, onClose, onSharedF
 								</DialogClose>
 							</div>
 						) : <div className="relative z-10 flex shrink-0 items-center gap-0.5">
-							{takesNotes ? <LocalArtifactCommentsButton queueKey={notesKey} /> : null}
+							{takesNotes && localCommentsPickable(artifact.path) ? <LocalArtifactCommentsButton queueKey={notesKey} /> : null}
 							{share ? <ShareArtifactButton className="transition-none" file={share} iconOnly name={artifact.name} published={Boolean(artifact.shareUrl)} revision={artifact.updatedAt} /> : null}
 							<ArtifactActionsMenu
 								artifact={artifact}
@@ -210,7 +211,7 @@ function ArtifactPreviewBody({ artifact, live, takesNotes }: { artifact: Artifac
 			void access.refetch();
 		};
 		if (artifact.kind === "html") return <CloudArtifactFrame cacheGroup={`cloud:${artifact.sessionId}:${artifact.path}`} cacheKey={`cloud:${artifact.sessionId}:${artifact.path}:${artifact.updatedAt}`} onAccessRefused={accessRefused} owner={{ sessionId: artifact.sessionId, path: artifact.path, cloud: true }} title={artifact.name} url={pinned.url} />;
-		return <ArtifactFileView artifact={identity} artifactName={artifact.name} artifactRoot={pinned.root} cloud commentButton={takesNotes} noFeedback={artifact.archived || !live} onAccessRefused={accessRefused} path={artifact.path} published={Boolean(artifact.shareUrl)} rawUrl={pinned.url} readOnly sendMessage={async (message) => { await cloudClient.sendSessionMessage(orgId, artifact.sessionId, { text: message }); }} sessionId={artifact.sessionId} />;
+		return <ArtifactFileView artifact={identity} artifactName={artifact.name} artifactRoot={pinned.root} cloud noFeedback={artifact.archived || !live} onAccessRefused={accessRefused} path={artifact.path} published={Boolean(artifact.shareUrl)} rawUrl={pinned.url} readOnly sendMessage={async (message) => { await cloudClient.sendSessionMessage(orgId, artifact.sessionId, { text: message }); }} sessionId={artifact.sessionId} />;
 	}
 	// Another host's page has no inline origin here: it is framed, sandboxed, from its proxy's artifact origin.
 	if (artifact.kind === "html" && artifact.hostId && artifact.hostId !== LOCAL_HOST && artifact.rawUrl) {
@@ -227,5 +228,5 @@ function ArtifactPreviewBody({ artifact, live, takesNotes }: { artifact: Artifac
 		);
 	}
 	if (!contentUrl) return <PanelMessage>{t("artifactLink.noPreview")}</PanelMessage>;
-	return <ArtifactFileView artifact={identity} artifactName={artifact.name} commentButton={takesNotes} hostId={artifact.hostId} path={artifact.path} published={Boolean(artifact.shareUrl)} rawUrl={artifact.rawUrl} noFeedback={artifact.archived || !live} readOnly sessionId={artifact.sessionId} />;
+	return <ArtifactFileView artifact={identity} artifactName={artifact.name} hostId={artifact.hostId} path={artifact.path} published={Boolean(artifact.shareUrl)} rawUrl={artifact.rawUrl} noFeedback={artifact.archived || !live} readOnly sessionId={artifact.sessionId} />;
 }

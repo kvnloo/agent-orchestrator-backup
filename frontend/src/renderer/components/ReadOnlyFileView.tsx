@@ -14,7 +14,7 @@ import { useHostConnection } from "../hooks/useHostConnection";
 import { sessionUiKey } from "../lib/hosts";
 import type { WorkspaceDiffScope, WorkspaceFileDetail } from "../hooks/useSessionWorkspaceFiles";
 import { useUiStore } from "../stores/ui-store";
-import { FileAnnotationComposer, LineFeedbackButtonControl, PanelMessage, type FileAnnotationModel } from "./WorkspaceDiffView";
+import { FileAnnotationComposer, fileAnnotationKey, LineFeedbackButtonControl, PanelMessage, type ActiveFileAnnotationTarget, type FileAnnotationModel } from "./WorkspaceDiffView";
 import { AO_PIERRE_SURFACE_CSS, PIERRE_HIGHLIGHTER } from "./diffs/pierreTheme";
 import { SelectionAskButton } from "./diffs/SelectionAskButton";
 import { codeReference, useCodeSelection } from "./diffs/useCodeSelection";
@@ -130,7 +130,20 @@ export function ReadOnlyFileView({
 	// session has a Chat composer; in edit mode a selection belongs to the editor.
 	const askInChat = useAskInChat(sessionId, hostId);
 	const captureSource = fileReferenceSource(source, commitSha);
-	const codeSelection = useCodeSelection(containerRef, (selection) => captureSource ? askInChat?.({ ...codeReference(detail.path, selection, false), side: side === "before" ? "old" : "file", endSide: side === "before" ? "old" : "file", ...captureSource, scope: source.kind === "snapshot" ? "committed" : scope, previousPath: detail.previousPath, fileFingerprint: detail.fileFingerprint, workspaceVersion: detail.workspaceVersion }) ?? false : false, chatReferences && askInChat !== undefined && captureSource !== undefined && !editing);
+	// An unpublished artifact's selected lines open a note on them, for the session's chat box.
+	const notesOnLines = Boolean(annotation.add) && source.kind === "artifact" && !editing;
+	const codeSelection = useCodeSelection(containerRef, (selection) => notesOnLines ? beginRangeAnnotation(selection.range.start, selection.range.end) : captureSource ? askInChat?.({ ...codeReference(detail.path, selection, false), side: side === "before" ? "old" : "file", endSide: side === "before" ? "old" : "file", ...captureSource, scope: source.kind === "snapshot" ? "committed" : scope, previousPath: detail.previousPath, fileFingerprint: detail.fileFingerprint, workspaceVersion: detail.workspaceVersion }) ?? false : false, notesOnLines || (chatReferences && askInChat !== undefined && captureSource !== undefined && !editing));
+	// Notes on lines open their box once the lines are selected, as notes on text do: no Ask in chat step.
+	const { ask: askAboutSelection, source: selectionSource } = codeSelection;
+	useEffect(() => {
+		if (!notesOnLines) return;
+		const open = () => {
+			const current = selectionSource.get();
+			if (current && !current.dragging) askAboutSelection();
+		};
+		open();
+		return selectionSource.subscribe(open);
+	}, [askAboutSelection, notesOnLines, selectionSource]);
 	const onPostRender = useLatestCallback(() => {
 		gutterHover.restoreAfterRender();
 		onContentReady?.();
@@ -158,14 +171,39 @@ export function ReadOnlyFileView({
 		return <PanelMessage>{t("files.explorer.tooLarge", { size: formatBytes(detail.size) })}</PanelMessage>;
 	}
 	const activeTargets = annotation.targets.filter((target) => target.surface !== "review" && target.path === detail.path && target.side === "file" && target.line != null);
-	const lineAnnotations: LineAnnotation<"feedback">[] | undefined = activeTargets.length > 0
-		? activeTargets.map((target) => ({ lineNumber: target.line as number, metadata: "feedback" }))
+	// A box on a range of lines opens under its last line.
+	const boxLine = (target: (typeof activeTargets)[number]) => target.endLine ?? (target.line as number);
+	// Each box carries its target's key: two can open under the same line.
+	const lineAnnotations: LineAnnotation<string>[] | undefined = activeTargets.length > 0
+		? activeTargets.map((target) => ({ lineNumber: boxLine(target), metadata: fileAnnotationKey(target) }))
 		: undefined;
 	const file: FileContents = {
 		name: detail.path,
 		contents: detail.content,
 		cacheKey: detail.fileFingerprint ?? detail.workspaceVersion ?? `${detail.path}:${detail.size}`,
 	};
+	function beginRangeAnnotation(start: number, end: number): boolean {
+		const first = Math.min(start, end);
+		const last = Math.max(start, end);
+		const lines = detail.content.replace(/\n$/, "").split("\n");
+		const target: ActiveFileAnnotationTarget = {
+			path: detail.path,
+			previousPath: detail.previousPath,
+			side: "file",
+			line: first,
+			...(last > first ? { endLine: last } : {}),
+			lineKind: "context",
+			lineText: lines.slice(first - 1, last).join("\n"),
+			scope,
+			surface: "focused",
+			workspaceVersion: detail.workspaceVersion,
+			fileFingerprint: detail.fileFingerprint,
+		};
+		// Selecting lines whose box is open keeps it, and what is written in it: begin would close it.
+		const key = fileAnnotationKey(target);
+		if (!annotation.targets.some((open) => fileAnnotationKey(open) === key)) annotation.begin(target);
+		return true;
+	}
 	const beginLineAnnotation = (line: number) => {
 		annotation.begin({
 			path: detail.path,
@@ -191,7 +229,7 @@ export function ReadOnlyFileView({
 			onPointerMove={gutterHover.onPointerMove}
 			ref={containerRef}
 		>
-			<File<"feedback">
+			<File<string>
 				disableWorkerPool={typeof Worker === "undefined"}
 				edit={editing}
 				editStateKey={`${sessionUiKey(sessionId, hostId)}:${detail.path}:file:${editorInstanceId}`}
@@ -216,8 +254,9 @@ export function ReadOnlyFileView({
 					unsafeCSS: AO_PIERRE_SURFACE_CSS,
 				}}
 				renderAnnotation={(line) => {
-					const target = activeTargets.find((open) => open.line === line.lineNumber);
-					return target ? <FileAnnotationComposer annotation={annotation} target={target} /> : null;
+					const target = activeTargets.find((open) => fileAnnotationKey(open) === line.metadata);
+					// Pierre keys its slots by place: keyed by its target, a box never takes over another's text.
+					return target ? <FileAnnotationComposer annotation={annotation} key={fileAnnotationKey(target)} target={target} /> : null;
 				}}
 				onEditChange={(event) => onEditChange?.(event.file.contents)}
 				onEditComplete={() => "reject"}
@@ -230,7 +269,7 @@ export function ReadOnlyFileView({
 			/>
 			{annotationReveal.loading ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{t("chat.fileAnnotationLoading")}</p>
 			: annotationReveal.changed || annotationReveal.unverified ? <p role="status" className="px-3 py-2 text-xs text-muted-foreground">{t("chat.fileAnnotationChangedDuringOpen")}</p> : null}
-			<SelectionAskButton onAsk={codeSelection.ask} onDismiss={codeSelection.dismiss} source={codeSelection.source} />
+			{notesOnLines ? null : <SelectionAskButton onAsk={codeSelection.ask} onDismiss={codeSelection.dismiss} source={codeSelection.source} />}
 		</div>
 	);
 }

@@ -34,7 +34,7 @@ import { AppBrowserLinkContext } from "./AppLink";
 import { ArtifactActionsMenu, openCloudArtifactsFolder } from "./ArtifactActionsMenu";
 import { artifactAtPath, deliverableArtifacts } from "../../../../packages/shared/artifacts/deliverables";
 import { ShareArtifactButton, useHostShareLinks, useReconciledShareLinks, useShareAvailable } from "./ShareArtifactPopover";
-import { ArtifactCommentsButton, ArtifactCommentsWorkspace, artifactCommentsKind } from "./artifact-comments/ArtifactComments";
+import { ArtifactCommentsButton, ArtifactCommentsWorkspace, artifactCommentsKind, localCommentsPickable } from "./artifact-comments/ArtifactComments";
 import { LocalArtifactCommentsButton } from "./artifact-comments/LocalArtifactComments";
 import { ArtifactChatDock, DAEMON_SEND_MAX_BYTES, daemonSessionSender } from "./artifact-comments/ArtifactChatDock";
 import { closeOneNoteLayer } from "./artifact-comments/ArtifactNoteBox";
@@ -495,7 +495,6 @@ function ArtifactViewerBody({
 	artifactRoot,
 	cloud = false,
 	cloudVersions,
-	commentButton = false,
 	onAccessRefused,
 	feedbackRequestKey,
 	initialEditing,
@@ -524,8 +523,6 @@ function ArtifactViewerBody({
 	cloud?: boolean;
 	/** A cloud file's versions, kept by the control plane. */
 	cloudVersions?: CloudArtifactVersions;
-	/** The header shows the local Comments button, so selecting the file's text comments only in comment mode. */
-	commentButton?: boolean;
 	/** Saves an edit to the control plane, for a cloud file. */
 	save?: ArtifactSave;
 	/** Takes a fresh access link for a cloud file whose link was refused. */
@@ -593,7 +590,6 @@ function ArtifactViewerBody({
 						noFeedback={noFeedback}
 						published={published}
 						commentsElsewhere={showingPage}
-						commentButton={commentButton && !previewing && !htmlSource}
 						save={save}
 						sendMessage={sendMessage}
 						sessionId={sessionId}
@@ -1077,8 +1073,9 @@ export function SessionArtifactsView({
 		const commentsSlug = shareOwner && shareAvailable && commentsKind && publishedUrl ? sharedArtifactLinkId(publishedUrl) : null;
 		const showingComments = commentsOpen && commentsSlug !== null && commentsKind !== null && previewVersion === null && !showingHtmlSource;
 		const commentsCover = showingComments && commentsShownFor === commentsSlug;
-		// Not published: the button that turns comment mode on, which selecting the file's text then needs.
-		const localCommentButton = !commentsSlug && commentsKind !== null && !archived && !editingFile && previewVersion === null && !showingHtmlSource;
+		// Not published: the button that turns comment mode on, only where comment mode picks something
+		// (a block, a row, an element, a point). Selecting text or lines needs no mode.
+		const localCommentButton = !commentsSlug && commentsKind !== null && localCommentsPickable(selected.path) && !archived && !editingFile && previewVersion === null && !showingHtmlSource;
 		return (
 			<ArtifactViewerFrame fullscreen={fullscreen} label={selected.name} notesKey={artifactCommentsKey(session.id, selected.path, hostId, selected.id)} onEngagedChange={onViewerEngagedChange} onExitFullscreen={exitFullscreen} onKeyDown={onViewerKeyDown}>
 				{/* One header row: back, the file's name menu (its view and file actions), an edit's Save, Share, and full screen. */}
@@ -1204,7 +1201,6 @@ export function SessionArtifactsView({
 							artifactRoot={cloud ? pinned.root : undefined}
 							cloud={cloud}
 							cloudVersions={cloud ? cloudVersions : undefined}
-							commentButton={localCommentButton}
 							onAccessRefused={cloud ? accessRefused : undefined}
 							feedbackRequestKey={request?.feedback && request.path === selected.path ? request.key : undefined}
 							hostId={hostId}

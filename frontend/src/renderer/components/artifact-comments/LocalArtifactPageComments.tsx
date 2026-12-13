@@ -6,7 +6,7 @@ import { useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { FileAnnotationComposer, fileAnnotationKey, isPickedTarget, type FileAnnotationModel } from "../WorkspaceDiffView";
 import { ShownLocalNote, useDismissShown } from "./LocalArtifactComments";
 import { describeElementBy } from "../ArtifactSelectionAsk";
-import { commentBridgeTheme } from "./useCommentBridge";
+import { noteBridgeTheme } from "./useCommentBridge";
 import { placeBeside, useArtifactOverlay } from "./artifact-overlay";
 
 type FrameBox = { x: number; y: number; w: number; h: number };
@@ -95,7 +95,7 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 	const shownId = useArtifactCommentsStore((state) => (state.shown?.key === key ? state.shown.id : null));
 	const setShown = useArtifactCommentsStore((state) => state.setShown);
 	const setPicking = useArtifactCommentsStore((state) => state.setPicking);
-	const [theme] = useState(() => commentBridgeTheme());
+	const [theme] = useState(() => noteBridgeTheme());
 	// Where each picked element is in the frame, by its comment box's key: every open box keeps its place.
 	const [pickedBoxes, setPickedBoxes] = useState<Record<string, FrameBox>>({});
 	// The latest pick's key, whose box follows its element as the page scrolls.

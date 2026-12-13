@@ -39,6 +39,19 @@ export function commentBridgeTheme(): { accent: string; tint: string } {
 }
 
 /**
+ * An unsent note's colors in a page: a chat annotation's, the primary color and its tint. The page
+ * draws its pins' numbers in white, on its own background: the dark theme's near-white primary
+ * would not read there, so in it the page's marks keep the comment accent.
+ */
+export function noteBridgeTheme(): { accent: string; tint: string } {
+	if (document.documentElement.dataset.theme !== "light") return commentBridgeTheme();
+	return {
+		accent: resolveColor("var(--primary)"),
+		tint: resolveColor("color-mix(in srgb, var(--primary) 14%, transparent)"),
+	};
+}
+
+/**
  * Talks to the comments bridge inside a published artifact frame. On every
  * load of the frame it hands the bridge a private MessagePort, and from then
  * on uses only that port: window messages from the frame (or anything else)

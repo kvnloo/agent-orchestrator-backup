@@ -64,6 +64,19 @@ describe("artifact comments store", () => {
 		expect(saved()[moved]?.comments.map((comment) => comment.feedback)).toEqual(["Typo."]);
 	});
 
+	it("keeps a saved line note's range only where its last line follows its first", async () => {
+		const key = artifactCommentsKey("session-1", "app.ts");
+		window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, artifacts: { [key]: { sessionId: "session-1", path: "app.ts", name: "app.ts", comments: [
+			{ id: "r1", place: { kind: "line", line: 2, endLine: 4, code: "two();" }, feedback: "Range", createdAt: "2026-12-01T00:00:00Z" },
+			{ id: "r2", place: { kind: "line", line: 5 }, feedback: "Single", createdAt: "2026-12-01T00:00:00Z" },
+			{ id: "r3", place: { kind: "line", line: 5, endLine: 5 }, feedback: "Same line", createdAt: "2026-12-01T00:00:00Z" },
+			{ id: "r4", place: { kind: "line", line: 5, endLine: 3 }, feedback: "Backwards", createdAt: "2026-12-01T00:00:00Z" },
+			{ id: "r5", place: { kind: "line", line: 5, endLine: "7" }, feedback: "Not a number", createdAt: "2026-12-01T00:00:00Z" },
+		] } } }));
+		const state = await restart();
+		expect(state.pending[key]?.comments.map((comment) => comment.id)).toEqual(["r1", "r2"]);
+	});
+
 	it("keeps the old copy when the new one cannot be written", async () => {
 		const legacyKey = ["", "session-1", "notes.md"].join("\u0000");
 		window.localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify({ [legacyKey]: { name: "notes.md", comments: [{ id: "c1", place: { kind: "file" }, feedback: "Keep.", createdAt: "2026-12-01T00:00:00Z" }] } }));

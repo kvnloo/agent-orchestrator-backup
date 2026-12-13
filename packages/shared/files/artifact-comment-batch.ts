@@ -25,7 +25,7 @@ const MAX_FEEDBACK_LENGTH = 1800;
  */
 export type ArtifactCommentPlace =
 	| { kind: "selection"; quote: string }
-	| { kind: "line"; line: number; code?: string }
+	| { kind: "line"; line: number; endLine?: number; code?: string }
 	| { kind: "media"; anchor: ArtifactCommentAnchor }
 	| { kind: "described"; where: string }
 	| { kind: "file" };
@@ -60,7 +60,8 @@ function where(place: ArtifactCommentPlace): string {
 			return `Where: selected text "${compactText(place.quote, MAX_QUOTE_LENGTH)}"`;
 		case "line": {
 			const code = place.code === undefined ? "" : compactText(place.code, MAX_CODE_LENGTH);
-			return code ? `Where: line ${place.line}: ${code}` : `Where: line ${place.line}`;
+			const at = place.endLine !== undefined && place.endLine > place.line ? `lines ${place.line}-${place.endLine}` : `line ${place.line}`;
+			return code ? `Where: ${at}: ${code}` : `Where: ${at}`;
 		}
 		case "media":
 			return artifactCommentWhere(place.anchor);
@@ -74,11 +75,18 @@ function where(place: ArtifactCommentPlace): string {
 function readWhere(line: string): ArtifactCommentPlace | null {
 	const selection = /^Where: selected text "([\s\S]*)"$/.exec(line);
 	if (selection) return { kind: "selection", quote: selection[1]! };
-	const numbered = /^Where: line (\d+)(?:: ([\s\S]*))?$/.exec(line);
+	const numbered = /^Where: (?:line (\d+)|lines (\d+)-(\d+))(?:: ([\s\S]*))?$/.exec(line);
 	if (numbered) {
-		const number = Number(numbered[1]);
+		const number = Number(numbered[1] ?? numbered[2]);
 		if (!Number.isSafeInteger(number) || number < 1) return null;
-		return numbered[2] === undefined ? { kind: "line", line: number } : { kind: "line", line: number, code: numbered[2] };
+		const end = numbered[3] === undefined ? undefined : Number(numbered[3]);
+		if (end !== undefined && (!Number.isSafeInteger(end) || end <= number)) return null;
+		return {
+			kind: "line",
+			line: number,
+			...(end === undefined ? {} : { endLine: end }),
+			...(numbered[4] === undefined ? {} : { code: numbered[4] }),
+		};
 	}
 	if (line === "Where: the whole file") return { kind: "file" };
 	// An image's or video's place, in the words the agent got.

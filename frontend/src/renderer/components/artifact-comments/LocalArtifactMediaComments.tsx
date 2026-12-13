@@ -110,8 +110,14 @@ export function LocalArtifactMediaComments({ active, crossOrigin, kind, onError,
 				positionKey={positionKey}
 				selected={picked ? artifactCommentAnchorKey(picked) : shownAnchor ? artifactCommentAnchorKey(shownAnchor) : null}
 				src={src}
+				pinText={(anchorKey) => {
+					// The same number as the note's in the chat box's card.
+					const index = comments.findIndex((item) => item.place.kind === "media" && artifactCommentAnchorKey(item.place.anchor) === anchorKey);
+					return index >= 0 ? String(index + 1) : undefined;
+				}}
 				threads={threads}
 				title={title}
+				tone="note"
 			/>
 			{picked || shown ? (
 				<div

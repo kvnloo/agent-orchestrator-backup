@@ -5,7 +5,7 @@ import type { ArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { useArtifactZoomController, useArtifactZoomState } from "../../lib/artifact-zoom";
 import { cn } from "../../lib/utils";
 import { useArtifactCommentsStore, usePendingArtifactComments, type PendingArtifactComment } from "../../stores/artifact-comments-store";
-import { Pressable } from "../ui/pressable";
+import { Button } from "../ui/button";
 import { ArtifactCommentsCountButton } from "./ArtifactCommentsCountButton";
 import { ArtifactNoteBox } from "./ArtifactNoteBox";
 import { placeBeside, useArtifactOverlay } from "./artifact-overlay";
@@ -70,12 +70,13 @@ function ownUi(node: Node): boolean {
  * its comment to change (Save) or a bin that removes it. Esc, or a press
  * elsewhere, closes it as it was.
  */
-export function ShownLocalNote({ comment, queue }: { comment: PendingArtifactComment; queue: ArtifactCommentQueue }) {
+export function ShownLocalNote({ className, comment, queue }: { className?: string; comment: PendingArtifactComment; queue: ArtifactCommentQueue }) {
 	const { t } = useTranslation();
 	const setShown = useArtifactCommentsStore((state) => state.setShown);
 	const close = () => setShown(null);
 	return (
 		<ArtifactNoteBox
+			className={className}
 			initialText={comment.feedback}
 			label={t("chat.annotation.commentLabel")}
 			onAdd={(text) => {
@@ -159,12 +160,30 @@ function ShownCommentPopover({ comment, queue, range }: { comment: PendingArtifa
 	);
 }
 
+/** Whether text is scrolled out of a scroller inside the view of its own, as a PDF's pages are. */
+function scrolledAway(container: HTMLElement, range: Range): boolean {
+	const start = range.startContainer;
+	const element = start.nodeType === Node.ELEMENT_NODE ? start as Element : start.parentElement;
+	const scroller = element?.closest("[data-artifact-scroll]");
+	if (!scroller || scroller === container || !container.contains(scroller)) return false;
+	const rect = range.getBoundingClientRect();
+	const view = scroller.getBoundingClientRect();
+	return rect.bottom < view.top || rect.top > view.bottom;
+}
+
+/** A code view's row for a line, drawn inside its own shadow tree. */
+function codeLineRow(container: HTMLElement, line: number): HTMLElement | null {
+	const rows = container.querySelector("diffs-container")?.shadowRoot;
+	return rows?.querySelector<HTMLElement>(`[data-line="${line}"][data-line-type]`) ?? rows?.querySelector<HTMLElement>(`[data-line="${line}"]`) ?? null;
+}
+
 /**
- * Unsent comments on selected text, shown in the rendered file: the text keeps
- * a light tint and a numbered pin sits in the right margin beside it, until
- * the note goes with a chat message or is removed.
+ * Unsent notes shown in the rendered file: selected text keeps a light tint
+ * and a numbered pin sits in the right margin beside it, as does a code
+ * line's note, until the note goes with a chat message or is removed.
  */
 export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRef: RefObject<HTMLElement | null>; queue: ArtifactCommentQueue }) {
+	const { t } = useTranslation();
 	const queueKey = queue.key;
 	const comments = usePendingArtifactComments(queueKey);
 	const setShown = useArtifactCommentsStore((state) => state.setShown);
@@ -175,7 +194,10 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 	useLayoutEffect(() => {
 		const container = containerRef.current;
 		if (!container) return;
-		const quoted = comments.map((comment, index) => ({ comment, number: index + 1 })).filter(({ comment }) => comment.place.kind === "selection");
+		const numbered = comments.map((comment, index) => ({ comment, number: index + 1 }));
+		const quoted = numbered.filter(({ comment }) => comment.place.kind === "selection");
+		// A code or JSON file's line notes, beside their first line while it is drawn.
+		const lined = numbered.filter(({ comment }) => comment.place.kind === "line");
 		const { Highlight, registry } = highlights();
 		let frame = 0;
 		const place = () => {
@@ -190,7 +212,12 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 				else registry.delete(HIGHLIGHT_NAME);
 			}
 			const box = container.getBoundingClientRect();
-			setPins(found.map(({ id, number, range }) => ({ id, number, top: range.getBoundingClientRect().top - box.top + container.scrollTop })));
+			const lines = lined.flatMap(({ comment, number }) => {
+				const row = comment.place.kind === "line" ? codeLineRow(container, comment.place.line) : null;
+				return row ? [{ id: comment.id, number, top: row.getBoundingClientRect().top - box.top + container.scrollTop }] : [];
+			});
+			const quotes = found.filter(({ range }) => !scrolledAway(container, range));
+			setPins([...quotes.map(({ id, number, range }) => ({ id, number, top: range.getBoundingClientRect().top - box.top + container.scrollTop })), ...lines]);
 			setFound(new Map(found.map(({ id, range }) => [id, range])));
 		};
 		const later = () => {
@@ -200,13 +227,22 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 		place();
 		// The page renders after its text arrives, and reflows as the pane resizes.
 		// Its own pins and popover changing do not move the text.
-		const mutations = typeof MutationObserver === "undefined" || quoted.length === 0 ? null : new MutationObserver((list) => {
+		const mutations = typeof MutationObserver === "undefined" || quoted.length + lined.length === 0 ? null : new MutationObserver((list) => {
 			if (list.some((mutation) => !ownUi(mutation.target))) later();
 		});
 		mutations?.observe(container, { childList: true, subtree: true, characterData: true });
 		const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
 		resize?.observe(container);
+		// Code draws its lines in its own shadow tree, which grows the content as they arrive.
+		if (lined.length > 0 && container.firstElementChild) resize?.observe(container.firstElementChild);
+		// A PDF scrolls its pages inside the view: its pins move with them. The view's own
+		// scroll carries the pins with it.
+		const scrolled = (event: Event) => {
+			if (event.target !== container) later();
+		};
+		if (quoted.length + lined.length > 0) container.addEventListener("scroll", scrolled, true);
 		return () => {
+			container.removeEventListener("scroll", scrolled, true);
 			window.cancelAnimationFrame(frame);
 			mutations?.disconnect();
 			resize?.disconnect();
@@ -222,17 +258,26 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 	const lost = shownComment && !shownRange && shownComment.place.kind === "selection" ? <UnplacedNoteBox comment={shownComment} key={shownComment.id} queue={queue} /> : null;
 	if (!container || pins.length === 0) return popover ?? lost;
 	const marks = createPortal(
-		<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-0" data-artifact-comment-ui="">
+		<div className="pointer-events-none absolute inset-x-0 top-0 h-0" data-artifact-comment-ui="">
 			{pins.map((pin) => (
-				<Pressable
-					className="pointer-events-auto absolute right-2 flex size-5 items-center justify-center rounded-full rounded-bl-sm bg-logo-accent text-caption font-semibold text-logo-accent-foreground tabular-nums hover:bg-logo-accent-bright"
-					key={pin.id}
-					onClick={() => setShown({ key: queueKey, id: pin.id })}
-					style={{ top: pin.top }}
-					tabIndex={-1}
-				>
-					{pin.number}
-				</Pressable>
+				// A chat annotation's badge: the note's number in its file's card. The
+				// filled button's own stylesheet sets `position: relative`, which beats
+				// an `absolute` class, so a plain wrapper holds the place.
+				<span className="pointer-events-auto absolute right-2 flex" data-artifact-note-pin="" key={pin.id} style={{ top: pin.top }}>
+					<Button
+						aria-label={t("chat.annotation.badge", { number: pin.number })}
+						aria-pressed={pin.id === shownId}
+						className="rounded-bl-none text-xs font-medium tabular-nums"
+						onClick={() => setShown({ key: queueKey, id: pin.id })}
+						onMouseDown={(event) => event.preventDefault()}
+						shape="pill"
+						size="icon-xs"
+						type="button"
+						variant="primary"
+					>
+						{pin.number}
+					</Button>
+				</span>
 			))}
 			{popover}
 		</div>,
@@ -260,8 +305,9 @@ function UnplacedNoteBox({ comment, queue }: { comment: PendingArtifactComment; 
 	const { available: zoomable } = useArtifactZoomState(useArtifactZoomController());
 	return (
 		<div className={cn("pointer-events-none absolute inset-x-0 z-10 flex justify-center px-3", zoomable ? "bottom-14" : "bottom-4")} data-artifact-comment-ui="">
-			<div className="pointer-events-auto" ref={boxRef}>
-				<ShownLocalNote comment={comment} queue={queue} />
+			{/* As wide as chat's box, or the view where a narrow panel holds less. */}
+			<div className="pointer-events-auto w-full max-w-80" ref={boxRef}>
+				<ShownLocalNote className="w-full" comment={comment} queue={queue} />
 			</div>
 		</div>
 	);
@@ -270,9 +316,10 @@ function UnplacedNoteBox({ comment, queue }: { comment: PendingArtifactComment; 
 /**
  * The viewer header's Comments button for a file that is not published, with
  * the count of its notes waiting in the chat box. It turns comment mode on and off: only then
- * does selecting or clicking part of the file (a block or selected text of a
- * page, a point or box of an image or video) open a comment on it. The
- * published file's own button (ArtifactCommentsButton) shows once it is shared.
+ * does clicking part of the file (a block, a row, an element of a page, a point
+ * or box of an image or video) open a note on it. Selecting text or lines needs
+ * no mode. The published file's own button (ArtifactCommentsButton) shows once
+ * it is shared.
  */
 export function LocalArtifactCommentsButton({ queueKey }: { queueKey: string }) {
 	const { t } = useTranslation();
