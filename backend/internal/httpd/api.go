@@ -82,12 +82,15 @@ type APIDeps struct {
 	ShellTerminals controllers.ShellTerminalService
 	Bots           controllers.BotService
 	BotFolders     controllers.BotFolderService
+	RepoSetup      controllers.RepoSetupService
 	Connectors     controllers.ConnectorService
 	// Conversations is nil until a Chat driver is wired; the controller then
 	// answers 501 rather than panicking, matching the other optional surfaces.
 	Conversations controllers.ConversationService
 	// ConversationSearch is the chat full-text index; nil answers 501.
 	ConversationSearch controllers.ConversationSearch
+	// TaskStatus evaluates GET /sessions/{id}/task; nil answers 501.
+	TaskStatus controllers.TaskStatusFunc
 	// Settings is the daemon-owned preference surface.
 	Settings controllers.SettingsService
 	// ClaudeInChrome reports the Claude in Chrome settings page; nil answers 501.
@@ -223,6 +226,7 @@ type API struct {
 	shellTerms    *controllers.ShellTerminalsController
 	bots          *controllers.BotsController
 	botFolders    *controllers.BotFoldersController
+	repoSetup     *controllers.RepoSetupController
 	connectors    *controllers.ConnectorsController
 	conversations *controllers.ConversationsController
 	settings      *controllers.SettingsController
@@ -311,9 +315,10 @@ func newAPIWithLogger(cfg config.Config, deps APIDeps, log *slog.Logger) *API {
 		shellTerms:    &controllers.ShellTerminalsController{Svc: deps.ShellTerminals},
 		bots:          &controllers.BotsController{Svc: deps.Bots},
 		botFolders:    &controllers.BotFoldersController{Svc: deps.BotFolders},
+		repoSetup:     &controllers.RepoSetupController{Svc: deps.RepoSetup},
 		connectors:    &controllers.ConnectorsController{Svc: deps.Connectors},
-		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents},
-		settings:      &controllers.SettingsController{Svc: deps.Settings, ClaudeInChrome: deps.ClaudeInChrome},
+		conversations: &controllers.ConversationsController{Svc: deps.Conversations, Renders: attachmentstore.New(cfg.DataDir), Search: deps.ConversationSearch, UserMessages: userMessageRecorder(deps.Sessions), Models: deps.Agents, Tasks: deps.TaskStatus},
+		settings:      &controllers.SettingsController{Svc: deps.Settings, ClaudeInChrome: deps.ClaudeInChrome, DataDir: cfg.DataDir, Orchestrators: orchestratorModeMarker(deps.Sessions)},
 		access:        &controllers.AccessController{Registry: deps.Access},
 		dev:           &controllers.DevController{Import: deps.DevImport},
 		browser:       &controllers.BrowserController{Svc: deps.Browser, Chrome: deps.BrowserChrome},
@@ -423,8 +428,9 @@ func (a *API) Register(root chi.Router) {
 					// which takes minutes for a large repository.
 					if pattern := chi.RouteContext(req.Context()).RoutePattern(); pattern == "/api/v1/projects/clone" ||
 						pattern == "/api/v1/projects/clone/prepare" || pattern == "/api/v1/projects/clone/prepare/stream" ||
-						// Setting up a bot repo pushes the whole folder to GitHub.
-						pattern == "/api/v1/bots/repos/apply" || pattern == "/api/v1/bots/repos/apply/stream" {
+						// Setting up a repo pushes the whole folder to GitHub.
+						pattern == "/api/v1/bots/repos/apply" || pattern == "/api/v1/bots/repos/apply/stream" ||
+						pattern == "/api/v1/repo-setup/apply" || pattern == "/api/v1/repo-setup/apply/stream" {
 						clone.ServeHTTP(w, req)
 						return
 					}
@@ -541,6 +547,7 @@ func (a *API) Register(root chi.Router) {
 			a.shellTerms.Register(r)
 			a.bots.Register(r)
 			a.botFolders.Register(r)
+			a.repoSetup.Register(r)
 			a.connectors.Register(r)
 			a.conversations.Register(r)
 			a.settings.Register(r)
@@ -670,6 +677,11 @@ func agentBrowserURL(raw string) *url.URL {
 
 // userMessageRecorder reuses the session service, which owns session telemetry,
 // to report human chat sends. Nil when the service cannot record.
+func orchestratorModeMarker(sessions any) controllers.OrchestratorModeMarker {
+	marker, _ := sessions.(controllers.OrchestratorModeMarker)
+	return marker
+}
+
 func userMessageRecorder(sessions any) controllers.UserMessageRecorder {
 	recorder, _ := sessions.(controllers.UserMessageRecorder)
 	return recorder
