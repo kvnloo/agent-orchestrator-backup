@@ -151,6 +151,10 @@ export function LocalArtifactMediaComments({ active, crossOrigin, kind, onError,
 								addAt({ kind: "media", anchor: picked }, text);
 								close();
 							}}
+							onAddToChat={(text) => {
+								addAt({ kind: "media", anchor: picked }, text, true);
+								close();
+							}}
 							onClose={close}
 						/>
 					) : shown ? <ShownLocalNote className="w-full" comment={shown} key={shown.id} queue={queue} /> : null}

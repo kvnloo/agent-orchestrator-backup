@@ -56,12 +56,13 @@ export type FileAnnotationModel = {
 	/** Sends the comment on `target` (`text` is that box's local draft), or every written comment when no target is given. */
 	submit: (target?: ActiveFileAnnotationTarget, text?: string) => Promise<void>;
 	/**
-	 * Adds the note on `target` to the chat box, to go with the next message,
-	 * and closes its box. Present for an unpublished artifact's notes; the box
-	 * is then chat's Add to chat box (Enter or the Add to chat shortcut), and
-	 * Esc closes it.
+	 * Leaves a comment thread on `target` (a pin on the file) and closes its
+	 * box. Present for an unpublished artifact; the box is then the note box
+	 * (Add note, Enter), and Esc closes it.
 	 */
 	add?: (target: ActiveFileAnnotationTarget, text: string) => void;
+	/** As `add`, and puts the thread in the session's chat box too (the Add to chat shortcut). */
+	addToChat?: (target: ActiveFileAnnotationTarget, text: string) => void;
 };
 
 /** Closes every open box that `match` picks out, leaving comments elsewhere alone. */
@@ -710,7 +711,7 @@ const COMPOSER_MAX_HEIGHT_PX = 160;
 
 export function FileAnnotationComposer({ annotation, target }: { annotation: FileAnnotationModel; target: ActiveFileAnnotationTarget }) {
 	// An unpublished artifact's note goes to the chat box: chat's Add to chat box.
-	if (annotation.add) return <ArtifactNoteComposer add={annotation.add} annotation={annotation} target={target} />;
+	if (annotation.add) return <ArtifactNoteComposer add={annotation.add} addToChat={annotation.addToChat} annotation={annotation} target={target} />;
 	return <FileFeedbackComposer annotation={annotation} target={target} />;
 }
 
@@ -720,7 +721,7 @@ export function FileAnnotationComposer({ annotation, target }: { annotation: Fil
  * unmount it). A note on the whole file needs a comment; one on a part of
  * the file can be that part alone.
  */
-function ArtifactNoteComposer({ add, annotation, target }: { add: NonNullable<FileAnnotationModel["add"]>; annotation: FileAnnotationModel; target: ActiveFileAnnotationTarget }) {
+function ArtifactNoteComposer({ add, addToChat, annotation, target }: { add: NonNullable<FileAnnotationModel["add"]>; addToChat?: FileAnnotationModel["addToChat"]; annotation: FileAnnotationModel; target: ActiveFileAnnotationTarget }) {
 	const { t } = useTranslation();
 	const wholeFile = target.side === "file" && target.line == null && target.quote == null && target.element == null;
 	const label = isPickedTarget(target) || wholeFile
@@ -736,6 +737,7 @@ function ArtifactNoteComposer({ add, annotation, target }: { add: NonNullable<Fi
 				initialText={annotation.draftFor(target)}
 				label={t("files.feedbackLabel", { target: label })}
 				onAdd={(text) => add(target, text)}
+				onAddToChat={addToChat ? (text) => addToChat(target, text) : undefined}
 				onClose={() => annotation.cancel(target)}
 				onDraft={(text) => annotation.setDraft(target, text)}
 				// What Cmd/Ctrl+C copies once the selection went: the text, or the selected lines.

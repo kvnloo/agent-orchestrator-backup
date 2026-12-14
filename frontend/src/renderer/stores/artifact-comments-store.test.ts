@@ -78,6 +78,34 @@ describe("artifact comments store", () => {
 		expect(state.pending[key]?.comments.map((comment) => comment.id)).toEqual(["r1", "r2"]);
 	});
 
+	it("gives each note an earlier version saved its own thread on the file, still in the chat box, once", async () => {
+		window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, artifacts: { [key]: { ...notes, comments: [
+			{ id: "n1", place: { kind: "selection", quote: "Intro" }, feedback: "Shorter.", createdAt: "2026-12-01T00:00:00Z" },
+			{ id: "n2", place: { kind: "file" }, feedback: "Add a summary.", createdAt: "2026-12-01T00:01:00Z" },
+		] } } }));
+		const state = await restart();
+		const artifact = state.pending[key]!;
+		expect(artifact.threads?.map((thread) => [thread.place, thread.comments.map((comment) => comment.body)])).toEqual([
+			[{ kind: "selection", quote: "Intro" }, ["Shorter."]],
+			[{ kind: "file" }, ["Add a summary."]],
+		]);
+		expect(artifact.comments.map((note) => [note.id, note.threadId])).toEqual([["n1", artifact.threads![0]!.id], ["n2", artifact.threads![1]!.id]]);
+		expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).version).toBe(3);
+		// Read again, the threads are not made twice.
+		expect((await restart()).pending[key]?.threads).toHaveLength(2);
+	});
+
+	it("keeps an artifact's threads across a restart, with no notes in the chat box", async () => {
+		const { addThread, replyThread, setThreadResolved } = useArtifactCommentsStore.getState();
+		const id = addThread(key, notes, { place: { kind: "file" }, body: "Tighten it" });
+		replyThread(key, id, "And the intro");
+		setThreadResolved(key, id, true);
+		const state = await restart();
+		expect(state.pending[key]?.comments).toEqual([]);
+		expect(state.pending[key]?.threads?.[0]).toMatchObject({ id, comments: [{ body: "Tighten it" }, { body: "And the intro" }] });
+		expect(state.pending[key]?.threads?.[0]?.resolvedAt).toBeTruthy();
+	});
+
 	it("keeps the old copy when the new one cannot be written", async () => {
 		const legacyKey = ["", "session-1", "notes.md"].join("\u0000");
 		window.localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify({ [legacyKey]: { name: "notes.md", comments: [{ id: "c1", place: { kind: "file" }, feedback: "Keep.", createdAt: "2026-12-01T00:00:00Z" }] } }));

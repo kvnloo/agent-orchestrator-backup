@@ -28,13 +28,17 @@ describe("ArtifactNoteBox", () => {
 		expect(screen.getByTestId("artifact-note-box").querySelector("blockquote")).toBeNull();
 	});
 
-	it("is chat's Add to chat box: one comment of at most 1000 characters and one labelled Add to chat", () => {
-		const { textbox } = setup();
+	it("is one comment of at most 1000 characters with Add note, and an Add to chat icon where the note can go to chat", () => {
+		const { textbox, view } = setup();
 		expect(screen.getByTestId("artifact-note-box")).toBeInTheDocument();
 		expect(textbox).toHaveAttribute("placeholder", "Add a comment");
 		expect(textbox).toHaveAttribute("maxLength", "1000");
-		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add to chat"]);
-		expect(screen.getByRole("button", { name: "Add to chat" })).toHaveTextContent("Add to chat");
+		expect(textbox).toHaveClass("scrollbar-none", "edge-fade");
+		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add note"]);
+		expect(screen.getByRole("button", { name: "Add note" })).toHaveTextContent("Add note");
+		view.unmount();
+		setup({ onAddToChat: vi.fn() });
+		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add to chat", "Add note"]);
 	});
 
 	it("adds the trimmed comment on Enter", async () => {
@@ -44,10 +48,14 @@ describe("ArtifactNoteBox", () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
-	it("adds the trimmed comment from its Add to chat button", async () => {
-		const { onAdd, textbox } = setup();
+	it("adds the trimmed comment from Add note, or as a note that also goes to chat from the Add to chat icon", async () => {
+		const onAddToChat = vi.fn();
+		const { onAdd, textbox } = setup({ onAddToChat });
 		await userEvent.type(textbox, " Use a TTL ");
 		await userEvent.click(screen.getByRole("button", { name: "Add to chat" }));
+		expect(onAddToChat).toHaveBeenCalledExactlyOnceWith("Use a TTL");
+		expect(onAdd).not.toHaveBeenCalled();
+		await userEvent.click(screen.getByRole("button", { name: "Add note" }));
 		expect(onAdd).toHaveBeenCalledExactlyOnceWith("Use a TTL");
 	});
 
@@ -99,7 +107,7 @@ describe("ArtifactNoteBox", () => {
 
 	it("needs a comment when it requires text, as a whole-file note does", async () => {
 		const { onAdd, textbox } = setup({ requireText: true });
-		const add = screen.getByRole("button", { name: "Add to chat" });
+		const add = screen.getByRole("button", { name: "Add note" });
 		expect(add).toBeDisabled();
 		await userEvent.type(textbox, "   {Enter}");
 		expect(onAdd).not.toHaveBeenCalled();

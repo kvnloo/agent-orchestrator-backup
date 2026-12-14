@@ -6,6 +6,7 @@ import { useFileAnnotation } from "../hooks/useFileAnnotation";
 import type { ArtifactMenuActions } from "../lib/artifact-menu";
 import { useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { LocalUnplacedNote } from "./artifact-comments/LocalArtifactComments";
+import { LocalArtifactThreadsFooter } from "./artifact-comments/LocalArtifactThreadsFooter";
 import { LocalArtifactPageComments } from "./artifact-comments/LocalArtifactPageComments";
 import { FileAnnotationComposer } from "./WorkspaceDiffView";
 
@@ -77,6 +78,7 @@ export function ArtifactPageFeedback({
 			<div className="relative min-h-0 flex-1 overflow-hidden" ref={pageRef}>{children}</div>
 			{local ? <LocalArtifactPageComments annotation={annotation} path={path} queue={queue} wrapperRef={pageRef} /> : null}
 			{local ? <LocalUnplacedNote queue={queue} /> : null}
+			{local ? <LocalArtifactThreadsFooter queue={queue} /> : null}
 		</div>
 	);
 }

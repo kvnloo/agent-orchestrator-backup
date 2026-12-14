@@ -5,7 +5,8 @@ import { mediaPlayback } from "../../lib/media-playback";
 import { PanelMessage } from "../WorkspaceDiffView";
 import { ArtifactCommentsCountButton } from "./ArtifactCommentsCountButton";
 import { ArtifactCommentsMedia } from "./ArtifactCommentsMedia";
-import { ArtifactCommentsPanel, ArtifactCommentsReadOnlyList } from "./ArtifactCommentsPanel";
+import { ArtifactCommentChatContext, ArtifactCommentsPanel, ArtifactCommentsReadOnlyList } from "./ArtifactCommentsPanel";
+import { usePublishedCommentChat } from "./published-comment-chat";
 import {
 	artifactCommentAnchorKey,
 	artifactCommentMarkers,
@@ -154,6 +155,7 @@ export function ArtifactCommentsWorkspace({ kind, mediaKey, onClose, onShown, ou
 	}, [kind, media, setMode]);
 
 	const threads = comments.snapshot?.threads;
+	const chat = usePublishedCommentChat(sendTarget, threads);
 	const groups = useMemo(() => groupArtifactCommentThreads(threads ?? []), [threads]);
 	// A video badge with several moments at it: the popover shows them all, as one group.
 	const pointKeys = element && !element.anchor && element.keys && element.keys.length > 1 ? element.keys : null;
@@ -261,6 +263,7 @@ export function ArtifactCommentsWorkspace({ kind, mediaKey, onClose, onShown, ou
 						style={placement ? { top: placement.top, maxHeight: placement.maxHeight } : undefined}
 					/>
 				) : element ? (
+					<ArtifactCommentChatContext.Provider value={chat}>
 					<ArtifactCommentsPanel
 						className={POPOVER_CLASS}
 						comments={comments}
@@ -279,6 +282,7 @@ export function ArtifactCommentsWorkspace({ kind, mediaKey, onClose, onShown, ou
 						sendTarget={sendTarget}
 						style={placement ? { top: placement.top, maxHeight: placement.maxHeight } : undefined}
 					/>
+					</ArtifactCommentChatContext.Provider>
 				) : null}
 			</div>
 		</div>

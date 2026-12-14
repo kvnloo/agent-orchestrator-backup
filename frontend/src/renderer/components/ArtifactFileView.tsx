@@ -3,6 +3,7 @@ import { useFileAnnotation } from "../hooks/useFileAnnotation";
 import { useArtifactCommentQueue, useQueuedArtifactAnnotation, type ArtifactIdentity } from "../hooks/useArtifactCommentQueue";
 import { useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { LocalArtifactCommentMarks, LocalUnplacedNote } from "./artifact-comments/LocalArtifactComments";
+import { LocalArtifactThreadsFooter } from "./artifact-comments/LocalArtifactThreadsFooter";
 import { LocalMediaCommentsContext } from "./artifact-comments/LocalArtifactMediaComments";
 import type { ArtifactSave } from "../hooks/useSessionWorkspaceFiles";
 import { ArtifactSelectionAsk } from "./ArtifactSelectionAsk";
@@ -179,6 +180,7 @@ export function ArtifactFileView({
 				</div>
 			</div>
 			<div className="shrink-0" ref={setFooterHost} />
+			{local ? <LocalArtifactThreadsFooter queue={queue} /> : null}
 			{noFeedback ? null : <ArtifactSelectionAsk annotation={annotation} containerRef={scrollRef} onStopPicking={stopPicking} path={path} picking={picking} />}
 			{local ? <LocalArtifactCommentMarks containerRef={scrollRef} queue={queue} /> : null}
 			{local ? <LocalUnplacedNote queue={queue} /> : null}

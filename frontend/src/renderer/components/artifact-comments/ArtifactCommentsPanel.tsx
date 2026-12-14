@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, MoreHorizontal, Plus, RotateCcw, Send, X } from "@/components/app-icons";
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, MessageSquarePlus, MoreHorizontal, Plus, RotateCcw, Send, X } from "@/components/app-icons";
 import { formatTimeTerse } from "../../lib/format-time";
 import { cn } from "../../lib/utils";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -26,6 +26,22 @@ import { isPendingId, type ArtifactCommentsState } from "./useArtifactComments";
 import { Pressable } from "../ui/pressable";
 
 export type Viewer = { userId: string; isOwner: boolean };
+
+/** What a thread view does with its comments: the published link's, or an unpublished file's own. */
+export type ArtifactThreadActions = Pick<ArtifactCommentsState, "reply" | "setStatus" | "edit" | "remove" | "markSent">;
+
+/**
+ * Where a thread's comments can go to the session's chat box: each comment's
+ * ⋯ menu has Add to chat, and a comment there is tagged "In chat". Unset
+ * where there is no session chat to add to.
+ */
+export type ArtifactCommentChat = {
+	addToChat: (threadId: string, commentId: string) => void;
+	/** Whether the comment is waiting in the chat box or went with a message. */
+	inChat: (commentId: string) => boolean;
+};
+
+export const ArtifactCommentChatContext = createContext<ArtifactCommentChat | null>(null);
 
 function initials(name: string): string {
 	const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -228,7 +244,7 @@ function ThreadAction({ children, label, onClick }: { children: ReactNode; label
 function CommentItem({ aside, comment, comments, readOnly = false, reply, viewer }: {
 	aside?: ReactNode;
 	comment: ArtifactComment;
-	comments: ArtifactCommentsState;
+	comments: ArtifactThreadActions;
 	readOnly?: boolean;
 	reply: boolean;
 	viewer: Viewer;
@@ -244,6 +260,9 @@ function CommentItem({ aside, comment, comments, readOnly = false, reply, viewer
 	const canEdit = own && !comment.deleted && !pending && !readOnly;
 	// The ⋯ menu: Edit and Delete on your own comments; the owner may delete any.
 	const canDelete = (own || viewer.isOwner) && !comment.deleted && !pending && !readOnly;
+	const chat = useContext(ArtifactCommentChatContext);
+	const canAddToChat = Boolean(chat) && !comment.deleted && !pending && !readOnly;
+	const inChat = Boolean(chat?.inChat(comment.id));
 	const run = async (action: () => Promise<unknown>, done: () => void) => {
 		setBusy(true);
 		setError(null);
@@ -266,8 +285,9 @@ function CommentItem({ aside, comment, comments, readOnly = false, reply, viewer
 	return (
 		<div className={cn("flex flex-col gap-1", reply && "ml-2.5 border-l-2 border-border pl-2.5", pending && "opacity-70")} data-comment-id={comment.id}>
 			<AuthorRow comment={comment} viewer={viewer}>
+				{inChat ? <span className="shrink-0 rounded-sm bg-interactive-active px-1.5 text-caption text-muted-foreground" data-testid="artifact-comment-in-chat">{t("artifactComments.inChat")}</span> : null}
 				{aside}
-				{canEdit || canDelete ? (
+				{canEdit || canDelete || canAddToChat ? (
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
 							<Button aria-label={t("artifactComments.commentActions")} className="-my-1" size="icon-xs" type="button" variant="quiet">
@@ -275,6 +295,12 @@ function CommentItem({ aside, comment, comments, readOnly = false, reply, viewer
 							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end">
+							{canAddToChat ? (
+								<DropdownMenuItem onSelect={() => chat!.addToChat(comment.threadId, comment.id)}>
+									<MessageSquarePlus aria-hidden="true" />
+									{t("sideChat.addToChat")}
+								</DropdownMenuItem>
+							) : null}
 							{canEdit ? <DropdownMenuItem onSelect={() => { setDraft(comment.body); setEditing(true); }}>{t("artifactComments.edit")}</DropdownMenuItem> : null}
 							{canDelete ? <DropdownMenuItem onSelect={() => setConfirmDelete(true)} variant="destructive">{t("artifactComments.delete")}</DropdownMenuItem> : null}
 						</DropdownMenuContent>
@@ -379,8 +405,8 @@ function ThreadLine({ onExpand, thread, viewer }: { onExpand: () => void; thread
 	);
 }
 
-function ThreadView({ comments, readOnly = false, sendTarget, thread, viewer, version }: {
-	comments: ArtifactCommentsState;
+export function ThreadView({ comments, readOnly = false, sendTarget, thread, viewer, version }: {
+	comments: ArtifactThreadActions;
 	/** Only its comments: no reply, resolve, send or ⋯ menu. */
 	readOnly?: boolean;
 	sendTarget?: ArtifactCommentsSendTarget;

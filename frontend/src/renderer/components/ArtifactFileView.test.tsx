@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { FileAnnotationSendBar } from "./WorkspaceDiffView";
 import { useQueuedArtifactAnnotation } from "../hooks/useArtifactCommentQueue";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
+import type { ArtifactCommentPlace } from "../../shared/artifact-comment-batch";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -99,9 +100,15 @@ describe("ArtifactFileView", () => {
 		useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 	});
 
-	/** The notes waiting in the chat box for one file, as the agent will get them. */
+	/** The notes left on one file, each a thread: its place and its comments' text. */
 	const notesOn = (sessionId: string, path: string, hostId?: string) =>
+		useArtifactCommentsStore.getState().pending[artifactCommentsKey(sessionId, path, hostId)]?.threads?.map(({ place, comments }) => ({ place, feedback: comments.map((comment) => comment.body).join("\n\n") }));
+	/** The notes waiting in the chat box for one file, as the agent will get them. */
+	const chatNotesOn = (sessionId: string, path: string, hostId?: string) =>
 		useArtifactCommentsStore.getState().pending[artifactCommentsKey(sessionId, path, hostId)]?.comments.map(({ place, feedback }) => ({ place, feedback }));
+	/** Adds a note to a file as Add note does, returning its thread's id. */
+	const addNote = (key: string, owner: { sessionId: string; path: string; name: string }, place: ArtifactCommentPlace, body: string) =>
+		useArtifactCommentsStore.getState().addThread(key, owner, { place, body });
 
 	const RAW_URL = "http://ao-preview-artifact.abc123.localhost:3001/notes.txt?raw=true";
 
@@ -411,6 +418,7 @@ describe("ArtifactFileView", () => {
 
 		await waitFor(() => expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument());
 		expect(notesOn("sess-1", "plan.md")).toEqual([{ place: { kind: "selection", quote: "Cache the session list." }, feedback: "Use a TTL" }]);
+		expect(chatNotesOn("sess-1", "plan.md")).toEqual([{ place: { kind: "selection", quote: "Cache the session list." }, feedback: "Use a TTL" }]);
 		expect(postMock).not.toHaveBeenCalled();
 	});
 
@@ -422,18 +430,20 @@ describe("ArtifactFileView", () => {
 		await waitFor(() => expect(notesOn("sess-whole", "notes.txt")).toEqual([{ place: { kind: "file" }, feedback: "Tighten it" }]));
 		await waitFor(() => expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument());
 
-		// Opened from its card in the chat box.
+		expect(chatNotesOn("sess-whole", "notes.txt")).toEqual([]);
+
+		// Opened from the threads strip under the file.
 		const key = artifactCommentsKey("sess-whole", "notes.txt");
-		const id = useArtifactCommentsStore.getState().pending[key]!.comments[0]!.id;
+		const id = useArtifactCommentsStore.getState().pending[key]!.threads![0]!.id;
 		act(() => useArtifactCommentsStore.getState().setShown({ key, id }));
-		const box = await screen.findByTestId("artifact-note-box");
-		const textbox = within(box).getByRole("textbox");
-		expect(textbox).toHaveValue("Tighten it");
+		const card = await screen.findByTestId("local-thread-card");
+		await userEvent.click(within(card).getByRole("button", { name: "Comment actions" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+		const textbox = within(card).getByRole("textbox", { name: "Edit" });
 		await userEvent.clear(textbox);
 		await userEvent.type(textbox, "Tighten the intro");
-		await userEvent.click(within(box).getByRole("button", { name: "Save comment" }));
+		await userEvent.click(within(card).getByRole("button", { name: "Save" }));
 		expect(notesOn("sess-whole", "notes.txt")).toEqual([{ place: { kind: "file" }, feedback: "Tighten the intro" }]);
-		expect(useArtifactCommentsStore.getState().shown).toBeNull();
 		expect(postMock).not.toHaveBeenCalled();
 	});
 
@@ -478,7 +488,7 @@ describe("ArtifactFileView", () => {
 		expect(await screen.findByRole("textbox", { name: "Feedback for plan.md · selected text" })).toBeInTheDocument();
 	});
 
-	it("adds a note with Enter from a box with one Add to chat button, no Cancel or Send, and Cmd/Ctrl+Enter sends nothing", async () => {
+	it("adds a note with Enter from a box with Add note and an Add to chat icon, no Cancel or Send, and Cmd/Ctrl+Enter sends nothing", async () => {
 		fetchMock.mockResolvedValue(new Response("# Plan\n\nCache the session list.", { status: 200 }));
 		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 200, 120, 16));
 
@@ -494,7 +504,7 @@ describe("ArtifactFileView", () => {
 
 		const textbox = await screen.findByRole("textbox", { name: "Feedback for plan.md · selected text" });
 		const box = screen.getByTestId("artifact-note-box");
-		expect(within(box).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add to chat"]);
+		expect(within(box).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add to chat", "Add note"]);
 		expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 		await userEvent.type(textbox, "Use a TTL");
 		fireEvent.keyDown(textbox, { key: "Enter", [isMacPlatform() ? "metaKey" : "ctrlKey"]: true });
@@ -502,6 +512,7 @@ describe("ArtifactFileView", () => {
 		fireEvent.keyDown(textbox, { key: "Enter" });
 
 		await waitFor(() => expect(notesOn("sess-1", "plan.md")).toEqual([{ place: { kind: "selection", quote: "Cache the session list." }, feedback: "Use a TTL" }]));
+		expect(chatNotesOn("sess-1", "plan.md")).toEqual([]);
 		expect(postMock).not.toHaveBeenCalled();
 	});
 
@@ -612,15 +623,14 @@ describe("ArtifactFileView", () => {
 
 		await waitFor(() => expect(notesOn("sess-pick", "pick.md")).toEqual([{ place: { kind: "selection", quote: "Ship on Friday." }, feedback: "Say which Friday" }]));
 
-		// Its pin opens it again, to change or remove.
+		// Its pin opens its thread: resolving it takes the pin off the file.
 		const pin = await within(scrollContainer()).findByText("1");
 		await userEvent.click(pin);
-		const box = await screen.findByTestId("artifact-note-box");
-		expect(within(box).getByRole("textbox")).toHaveValue("Say which Friday");
-		expect(within(box).getByRole("button", { name: "Save comment" })).toBeInTheDocument();
-		await userEvent.click(within(box).getByRole("button", { name: "Remove annotation" }));
-		await waitFor(() => expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument());
-		expect(useArtifactCommentsStore.getState().pending[queueKey]).toBeUndefined();
+		const card = await screen.findByTestId("local-thread-card");
+		expect(within(card).getByText("Say which Friday")).toBeInTheDocument();
+		await userEvent.click(within(card).getByRole("button", { name: "Resolve" }));
+		await waitFor(() => expect(within(scrollContainer()).queryByText("1")).not.toBeInTheDocument());
+		expect(useArtifactCommentsStore.getState().pending[queueKey]?.threads?.[0]?.resolvedAt).toBeTruthy();
 		expect(postMock).not.toHaveBeenCalled();
 	});
 
@@ -641,25 +651,23 @@ describe("ArtifactFileView", () => {
 		}
 		scrollContainer().firstElementChild!.append(host);
 		let id = "";
-		act(() => { id = useArtifactCommentsStore.getState().add(key, { sessionId: "sess-line", path: "config.json", name: "config.json" }, { place: { kind: "line", line: 2, endLine: 3, code: '"batchBy": "folder",' }, feedback: "Is 500 too big?" }); });
+		act(() => { id = addNote(key, { sessionId: "sess-line", path: "config.json", name: "config.json" }, { kind: "line", line: 2, endLine: 3, code: '"batchBy": "folder",' }, "Is 500 too big?"); });
 
 		const pin = await within(scrollContainer()).findByRole("button", { name: /1/ });
 		expect(pin.parentElement).toHaveStyle({ top: "40px" });
 		await userEvent.click(pin);
 		expect(useArtifactCommentsStore.getState().shown).toEqual({ key, id });
-		const box = await screen.findByTestId("artifact-note-box");
-		expect(within(box).getByRole("textbox")).toHaveValue("Is 500 too big?");
+		expect(within(await screen.findByTestId("local-thread-card")).getByText("Is 500 too big?")).toBeInTheDocument();
 	});
 
 	it("opens a note whose text the file no longer has at the bottom of the view", async () => {
 		fetchMock.mockResolvedValue(new Response("# Plan\n\nShip on Monday.", { status: 200 }));
 		const key = artifactCommentsKey("sess-lost", "lost.md");
-		const id = useArtifactCommentsStore.getState().add(key, { sessionId: "sess-lost", path: "lost.md", name: "lost.md" }, { place: { kind: "selection", quote: "Ship on Friday." }, feedback: "Say which Friday" });
+		const id = addNote(key, { sessionId: "sess-lost", path: "lost.md", name: "lost.md" }, { kind: "selection", quote: "Ship on Friday." }, "Say which Friday");
 		renderWithQuery(<ArtifactFileView artifactName="lost.md" path="lost.md" rawUrl={RAW_URL} sessionId="sess-lost" />);
 		await screen.findByText("Ship on Monday.");
 		act(() => useArtifactCommentsStore.getState().setShown({ key, id }));
-		const box = await screen.findByTestId("artifact-note-box");
-		expect(within(box).getByRole("textbox")).toHaveValue("Say which Friday");
+		expect(within(await screen.findByTestId("local-thread-card")).getByText("Say which Friday")).toBeInTheDocument();
 	});
 
 	it("offers no send bar for an artifact's notes, and adds only written boxes when asked to send them all", async () => {
@@ -669,7 +677,7 @@ describe("ArtifactFileView", () => {
 		const base = { targets, status: "idle" as const, statusFor: () => "idle" as const, error: "", begin: vi.fn(), draftFor: (target: unknown) => drafts.get(target) ?? "", setDraft: vi.fn(), cancel: vi.fn(), submit: vi.fn(async () => {}) };
 		render(<FileAnnotationSendBar annotation={{ ...base, add }} surface="focused" />);
 		expect(screen.queryByTestId("file-feedback-bar")).not.toBeInTheDocument();
-		const queue = { key: "k", comments: [], add, addAt: vi.fn(), update: vi.fn(), remove: vi.fn() };
+		const queue = { key: "k", comments: [], threads: [], add, addAt: vi.fn() };
 		const { result } = renderHook(() => useQueuedArtifactAnnotation(base, queue));
 		await act(() => result.current.submit());
 		expect(add.mock.calls.map(([, text]) => text)).toEqual(["One", "Two"]);
@@ -757,7 +765,7 @@ describe("ArtifactFileView", () => {
 
 		const textbox = await screen.findByRole("textbox", { name: "Feedback for notes.txt · whole file" });
 		// A note on the whole file is its comment alone: it cannot be empty.
-		expect(screen.getByRole("button", { name: "Add to chat" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled();
 		fireEvent.keyDown(textbox, { key: "Enter" });
 		expect(notesOn("sess-1", "notes.txt")).toBeUndefined();
 		await userEvent.type(textbox, "Please tighten this artifact.");

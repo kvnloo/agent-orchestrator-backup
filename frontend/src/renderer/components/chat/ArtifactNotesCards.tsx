@@ -236,5 +236,7 @@ export function ArtifactNotesCards({ entries, onOpen }: { entries: readonly Sess
 /** Opens a note's artifact in its session's viewer, with the note shown. */
 export function openArtifactNote(entry: SessionArtifactNotes, noteId: string): void {
 	useUiStore.getState().requestWorkspaceFileOpen(entry.artifact.sessionId, entry.artifact.path, entry.artifact.hostId, "artifact");
-	useArtifactCommentsStore.getState().setShown({ key: entry.key, id: noteId });
+	// A note is shown as the thread it came from, on the file.
+	const threadId = entry.artifact.comments.find((note) => note.id === noteId)?.threadId;
+	if (threadId) useArtifactCommentsStore.getState().setShown({ key: entry.key, id: threadId });
 }

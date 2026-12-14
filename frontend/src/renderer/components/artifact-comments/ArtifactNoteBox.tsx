@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CornerDownLeft, Trash2 } from "@/components/app-icons";
+import { CornerDownLeft, MessageSquarePlus, Trash2 } from "@/components/app-icons";
 import { matchesAppShortcut } from "../../../shared/shortcuts";
 import { aoBridge } from "../../lib/bridge";
 import { isMacPlatform } from "../../lib/platform";
+import { syncEdgeFade } from "../../hooks/useEdgeFade";
 import { selectionToolbarClass } from "../../lib/selection-toolbar";
 import { cn } from "../../lib/utils";
 import { useArtifactCommentsStore } from "../../stores/artifact-comments-store";
@@ -47,17 +48,18 @@ export function closeOneNoteLayer(container: Element | null, key: string | undef
 
 /**
  * The note box on a part of an unpublished artifact, drawn as the chat's
- * selection box: the quoted text, then a growing comment and one action, Add
- * to chat (↵), which also takes Enter or the Add to chat shortcut. The note then
- * waits in the session's chat box and goes with the next message. Escape
- * closes the box. Opened on a note already added, it edits it: Save comment,
- * and a bin that removes it.
+ * selection box: the quoted text, then a growing comment and two actions.
+ * Add note (↵, or Enter) leaves a thread on the file, a pin; the Add to chat
+ * icon (or the Add to chat shortcut) leaves it and puts it in the session's
+ * chat box too, to go with the next message. Escape closes the box. Opened on
+ * a note already added, it edits it: Save comment, and a bin that removes it.
  */
 export function ArtifactNoteBox({
 	className,
 	initialText = "",
 	label,
 	onAdd,
+	onAddToChat,
 	onClose,
 	onDraft,
 	onRemove,
@@ -70,6 +72,8 @@ export function ArtifactNoteBox({
 	label?: string;
 	/** Adds (or saves) the note with the box's text, trimmed. */
 	onAdd: (text: string) => void;
+	/** Adds the note and puts it in the chat box: the Add to chat icon and shortcut. Unset while editing. */
+	onAddToChat?: (text: string) => void;
 	onClose: () => void;
 	/** Hears the box's text when it loses focus or goes away, to open with it again. */
 	onDraft?: (text: string) => void;
@@ -114,16 +118,22 @@ export function ArtifactNoteBox({
 	}, []);
 	const empty = !text.trim();
 	const blocked = requireText && empty;
-	const add = () => {
+	const add = (toChat = false) => {
 		if (blocked) return;
 		done.current = true;
-		onAdd(text.trim());
+		if (toChat && onAddToChat && !editing) onAddToChat(text.trim());
+		else onAdd(text.trim());
 	};
 	const close = () => {
 		done.current = true;
 		onClose();
 	};
 	const boxRef = useRef<HTMLDivElement>(null);
+	// A long comment scrolls with no scrollbar, its cut-off edge fading out.
+	useEffect(() => {
+		const box = textareaRef.current;
+		if (box) syncEdgeFade(box);
+	}, [text]);
 	const closeRef = useRef(close);
 	closeRef.current = close;
 	useEffect(() => {
@@ -131,7 +141,8 @@ export function ArtifactNoteBox({
 		openBoxes.add(entry);
 		return () => void openBoxes.delete(entry);
 	}, []);
-	const addLabel = editing ? t("chat.annotation.save") : t("sideChat.addToChat");
+	const addLabel = editing ? t("chat.annotation.save") : t("artifactComments.local.addNote");
+	const chatLabel = t("sideChat.addToChat");
 	// The quoted text, unless the box has its own text selected.
 	const quoteToCopy = (box: HTMLTextAreaElement) => (quote && box.selectionStart === box.selectionEnd ? quote : undefined);
 	return (
@@ -158,7 +169,7 @@ export function ArtifactNoteBox({
 				<div className="flex items-end gap-2">
 					<textarea
 						aria-label={label ?? t("chat.annotation.commentLabel")}
-						className="board-scrollbar max-h-32 min-h-7 min-w-0 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 font-sans text-control leading-5 text-foreground outline-none field-sizing-content placeholder:text-muted-foreground"
+						className="edge-fade scrollbar-none max-h-32 min-h-7 min-w-0 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 font-sans text-control leading-5 text-foreground outline-none field-sizing-content placeholder:text-muted-foreground"
 						maxLength={ANNOTATION_COMMENT_MAX_LENGTH}
 						onBlur={() => {
 							if (!done.current) onDraft?.(text);
@@ -170,6 +181,7 @@ export function ArtifactNoteBox({
 							if (Boolean(next.trim()) !== Boolean(text.trim())) onDraft?.(next);
 							setText(next);
 						}}
+						onScroll={(event) => void syncEdgeFade(event.currentTarget)}
 						onCopy={(event) => {
 							const copied = quoteToCopy(event.currentTarget);
 							if (copied === undefined) return;
@@ -182,10 +194,14 @@ export function ArtifactNoteBox({
 								event.preventDefault();
 								event.stopPropagation();
 								close();
-							} else if ((event.key === "Enter" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) || isAddToChatShortcut(event.nativeEvent)) {
+							} else if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
 								event.preventDefault();
 								event.stopPropagation();
 								if (!event.repeat) add();
+							} else if (isAddToChatShortcut(event.nativeEvent)) {
+								event.preventDefault();
+								event.stopPropagation();
+								if (!event.repeat) add(true);
 							} else if (event.key.toLowerCase() === "c" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
 								// The page selection went when the box took focus: Cmd/Ctrl+C copies the quote.
 								const copied = quoteToCopy(event.currentTarget);
@@ -212,19 +228,23 @@ export function ArtifactNoteBox({
 							<TooltipContent side="top">{t("chat.annotation.remove")}</TooltipContent>
 						</Tooltip>
 					) : null}
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button aria-label={addLabel} className="shrink-0" disabled={blocked} onClick={add} size="sm" type="button" variant="primary">
-								{addLabel}
-								{editing ? null : <CornerDownLeft aria-hidden="true" className="size-icon-sm" />}
-							</Button>
-						</TooltipTrigger>
-						{addKeys ? (
-							<TooltipContent shortcut="add-selection-to-chat" side="top">
-								<span className="sr-only">{shortcutKeysDescription(addKeys)}</span>
+					{onAddToChat && !editing ? (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button aria-label={chatLabel} className="shrink-0" disabled={blocked} onClick={() => add(true)} size="icon-sm" type="button" variant="secondary">
+									<MessageSquarePlus aria-hidden="true" className="size-icon-sm" />
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent shortcut={addKeys ? "add-selection-to-chat" : undefined} side="top">
+								{chatLabel}
+								{addKeys ? <span className="sr-only">{shortcutKeysDescription(addKeys)}</span> : null}
 							</TooltipContent>
-						) : null}
-					</Tooltip>
+						</Tooltip>
+					) : null}
+					<Button aria-label={addLabel} className="shrink-0" disabled={blocked} onClick={() => add()} size="sm" type="button" variant="primary">
+						{addLabel}
+						{editing ? null : <CornerDownLeft aria-hidden="true" className="size-icon-sm" />}
+					</Button>
 				</div>
 			</div>
 		</TooltipProvider>

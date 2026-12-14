@@ -3199,7 +3199,7 @@ describe("ChatWorkspace timeline", () => {
 		selection.addRange(range); fireEvent.pointerUp(document.body);
 		button = screen.getByRole("button", { name: "Add to chat" });
 		const box = button.closest("[data-chat-selection-actions]");
-		expect(box).toHaveClass("bg-overlay", "border-(--color-border-overlay)", "rounded-xl");
+		expect(box).toHaveClass("bg-overlay", "border-(--color-border-overlay)", "rounded-(--radius-overlay)");
 		expect(box).toContainElement(screen.getByRole("textbox", { name: "Comment on the selected text" }));
 		fireEvent.mouseDown(button);
 		expect(selection.toString().trim()).toBe(selectedText);

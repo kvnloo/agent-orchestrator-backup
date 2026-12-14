@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { imageCommentAnchor } from "../../../shared/artifact-comments";
+import type { CloudCpClient } from "../../lib/cloud-cp";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
+import { carryLocalThreads, publishedThreadStart } from "./carry-local-threads";
+
+const key = artifactCommentsKey("sess-1", "plan.md");
+const owner = { sessionId: "sess-1", path: "plan.md", name: "plan.md" };
+
+function fakeClient(failOn?: string) {
+	let made = 0;
+	const createArtifactShareThread = vi.fn(async (_link: string, body: { body: string }) => {
+		if (failOn && body.body.includes(failOn)) throw new Error("refused");
+		made += 1;
+		return { id: `t${made}` };
+	});
+	const replyArtifactShareThread = vi.fn(async () => ({ id: "r" }));
+	const client = {
+		listArtifactShareComments: vi.fn(async () => ({ notModified: false, etag: null, snapshot: { version: 4, threads: [] } })),
+		createArtifactShareThread,
+		replyArtifactShareThread,
+	} as unknown as CloudCpClient;
+	return { client, createArtifactShareThread, replyArtifactShareThread };
+}
+
+describe("carryLocalThreads", () => {
+	afterEach(() => useArtifactCommentsStore.setState({ pending: {}, sending: [] }));
+
+	it("keeps an image box's place, and puts a comment on text on the whole page quoting it", () => {
+		const anchor = imageCommentAnchor({ x: 0.1, y: 0.1, w: 0.2, h: 0.2 });
+		const media = { id: "a", createdAt: "", place: { kind: "media" as const, anchor }, comments: [{ id: "c", body: "Crop", createdAt: "" }] };
+		expect(publishedThreadStart(media)).toEqual({ anchor, body: "Crop" });
+		const text = { id: "b", createdAt: "", place: { kind: "selection" as const, quote: "Ship on Friday." }, comments: [{ id: "c", body: "Which Friday?", createdAt: "" }] };
+		expect(publishedThreadStart(text)).toEqual({
+			anchor: { path: "body", tag: "body", textHash: "e3b0c44298fc1c14", excerpt: "Ship on Friday." },
+			body: "> Ship on Friday.\n\nWhich Friday?",
+		});
+	});
+
+	it("puts each open thread and its replies on the link's version, and takes them off this computer", async () => {
+		const store = useArtifactCommentsStore.getState();
+		const first = store.addThread(key, owner, { place: { kind: "file" }, body: "Tighten it" });
+		store.replyThread(key, first, "And the intro");
+		const resolved = store.addThread(key, owner, { place: { kind: "file" }, body: "Done already" });
+		store.setThreadResolved(key, resolved, true);
+		const { client, createArtifactShareThread, replyArtifactShareThread } = fakeClient();
+
+		expect(await carryLocalThreads(client, "link-1", key)).toEqual({ carried: 1, failed: 0 });
+		expect(createArtifactShareThread).toHaveBeenCalledExactlyOnceWith("link-1", expect.objectContaining({ version: 4, body: "Tighten it", clientId: first }));
+		expect(replyArtifactShareThread).toHaveBeenCalledExactlyOnceWith("link-1", "t1", expect.objectContaining({ body: "And the intro" }));
+		expect(useArtifactCommentsStore.getState().pending[key]?.threads?.map((thread) => thread.id)).toEqual([resolved]);
+	});
+
+	it("leaves a thread the server refuses on this computer", async () => {
+		const store = useArtifactCommentsStore.getState();
+		store.addThread(key, owner, { place: { kind: "file" }, body: "Keeps" });
+		const kept = store.addThread(key, owner, { place: { kind: "file" }, body: "Refused" });
+		expect(await carryLocalThreads(fakeClient("Refused").client, "link-1", key)).toEqual({ carried: 1, failed: 1 });
+		expect(useArtifactCommentsStore.getState().pending[key]?.threads?.map((thread) => thread.id)).toEqual([kept]);
+	});
+});

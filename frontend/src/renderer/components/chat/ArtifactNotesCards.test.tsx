@@ -24,10 +24,10 @@ function seed(): Record<string, PendingArtifact> {
 		},
 		[PLAN]: {
 			sessionId: "sess-1", artifactId: "art-plan", path: "docs/plan.md", name: "plan.md",
-			comments: [{ id: "p1", createdAt: "2026-12-01T10:00:01Z", place: { kind: "line", line: 4 }, feedback: "Done already" }],
+			comments: [{ id: "p1", createdAt: "2026-12-01T10:00:01Z", place: { kind: "line", line: 4 }, feedback: "Done already", threadId: "tp1" }],
 		},
 		// Another host's session of the same id, and another session: not this chat's.
-		[REMOTE]: { sessionId: "sess-1", hostId: "host-2", path: "notes.md", name: "notes.md", comments: [{ id: "r1", createdAt: "2026-12-01T09:00:00Z", place: { kind: "file" }, feedback: "Remote" }] },
+		[REMOTE]: { sessionId: "sess-1", hostId: "host-2", path: "notes.md", name: "notes.md", comments: [{ id: "r1", createdAt: "2026-12-01T09:00:00Z", place: { kind: "file" }, feedback: "Remote", threadId: "tr1" }] },
 		[OTHER]: { sessionId: "sess-2", path: "notes.md", name: "notes.md", comments: [{ id: "o1", createdAt: "2026-12-01T09:00:00Z", place: { kind: "file" }, feedback: "Other" }] },
 	};
 	useArtifactCommentsStore.setState({ pending, sending: [], pickingFor: null, shown: null });
@@ -85,7 +85,7 @@ describe("ArtifactNotesCards", () => {
 		expect(container).toBeEmptyDOMElement();
 	});
 
-	it("opens a note's file in the session's viewer with the note shown, from the card's popover", async () => {
+	it("opens a note's file in the session's viewer with its thread shown, from the card's popover", async () => {
 		seed();
 		const requestWorkspaceFileOpen = vi.fn();
 		useUiStore.setState({ requestWorkspaceFileOpen });
@@ -93,7 +93,7 @@ describe("ArtifactNotesCards", () => {
 		await userEvent.click(within(screen.getAllByTestId("artifact-notes-card")[0]!).getByRole("button", { name: "1 annotation" }));
 		await userEvent.click(await screen.findByRole("button", { name: "Line 4" }));
 		expect(requestWorkspaceFileOpen).toHaveBeenCalledExactlyOnceWith("sess-1", "docs/plan.md", undefined, "artifact");
-		expect(useArtifactCommentsStore.getState().shown).toEqual({ key: PLAN, id: "p1" });
+		expect(useArtifactCommentsStore.getState().shown).toEqual({ key: PLAN, id: "tp1" });
 	});
 
 	it("opens a remote session's note on that host", () => {
@@ -103,7 +103,7 @@ describe("ArtifactNotesCards", () => {
 		const [entry] = sessionArtifactNotes(useArtifactCommentsStore.getState(), "sess-1", "host-2");
 		openArtifactNote(entry!, "r1");
 		expect(requestWorkspaceFileOpen).toHaveBeenCalledExactlyOnceWith("sess-1", "notes.md", "host-2", "artifact");
-		expect(useArtifactCommentsStore.getState().shown).toEqual({ key: REMOTE, id: "r1" });
+		expect(useArtifactCommentsStore.getState().shown).toEqual({ key: REMOTE, id: "tr1" });
 	});
 
 	it("removes one note from the card's popover, and every note of the file with its cross", async () => {

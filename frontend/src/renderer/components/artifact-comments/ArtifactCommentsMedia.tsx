@@ -41,8 +41,9 @@ const NOTE_PIN = "pointer-events-auto absolute flex h-5 min-w-5 -translate-x-1/2
 
 /** The marks' colors: a published thread's (the logo accent) or an unsent note's (as a chat annotation). */
 const TONES = {
-	thread: { pin: PIN, ring: "ring-2 ring-logo-accent ring-offset-1", border: "border-logo-accent", fill: "bg-logo-accent/15" },
-	note: { pin: NOTE_PIN, ring: "ring-2 ring-primary ring-offset-1", border: "border-primary", fill: "bg-primary/15" },
+	thread: { pin: PIN, selected: "ring-2 ring-logo-accent ring-offset-1", border: "border-logo-accent", fill: "bg-logo-accent/15" },
+	// Light pins; the open one is blue.
+	note: { pin: NOTE_PIN, selected: "bg-logo-accent text-logo-accent-foreground hover:bg-logo-accent-bright", border: "border-primary", fill: "bg-primary/15" },
 } as const;
 export type ArtifactCommentsMediaTone = keyof typeof TONES;
 
@@ -469,7 +470,7 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 					<Pressable
 						// A note's pin shows its number, as a chat annotation's badge does, and is named so.
 						aria-label={numbered === undefined ? markerLabel(group) : t("chat.annotation.badge", { number: numbered })}
-						className={cn("text-center", tone.pin, !isPointRegion(region) && "top-0 left-full", isSelected && tone.ring)}
+						className={cn("text-center", tone.pin, !isPointRegion(region) && "top-0 left-full", isSelected && tone.selected)}
 						data-selection-target={isSelected && isPointRegion(region) ? "" : undefined}
 						key={group.path}
 						onClick={() => onSelect(group.path)}
@@ -589,7 +590,7 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 					aria-label={numbers.length > 0
 						? t("chat.annotation.badge", { number: numbers.join(", ") })
 						: t("artifactComments.timelinePoint", { time: formatArtifactCommentTime(point.time), n: point.count })}
-					className={cn("text-center", tone.pin, "top-1/2", isSelected && tone.ring)}
+					className={cn("text-center", tone.pin, "top-1/2", isSelected && tone.selected)}
 					data-selected={isSelected ? "" : undefined}
 					data-selection-target={isSelected ? "" : undefined}
 					data-testid="artifact-comments-timeline-point"

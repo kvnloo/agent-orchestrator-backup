@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { useRef, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
+import { useArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { TooltipProvider } from "../ui/tooltip";
 import { LocalArtifactCommentMarks } from "./LocalArtifactComments";
@@ -11,6 +11,7 @@ const KEY = artifactCommentsKey("sess-pdf", "report.pdf");
 /** A view whose pages scroll inside it, as a PDF's do. */
 function PdfLikeView({ children }: { children?: ReactNode }) {
 	const ref = useRef<HTMLDivElement>(null);
+	const queue = useArtifactCommentQueue({ name: "report.pdf", path: "report.pdf", sessionId: "sess-pdf" });
 	return (
 		<TooltipProvider>
 			<div data-artifact-scroll="" data-testid="view" ref={ref}>
@@ -18,7 +19,7 @@ function PdfLikeView({ children }: { children?: ReactNode }) {
 				{children}
 			</div>
 			{/* Beside the view, as the file view has it: the view's ref is set by the time the marks place. */}
-			<LocalArtifactCommentMarks containerRef={ref} queue={{ key: KEY } as ArtifactCommentQueue} />
+			<LocalArtifactCommentMarks containerRef={ref} queue={queue} />
 		</TooltipProvider>
 	);
 }
@@ -37,7 +38,7 @@ describe("LocalArtifactCommentMarks", () => {
 			return this.dataset.testid ? new DOMRect(0, 0, 400, 400) : new DOMRect(0, 0, 0, 0);
 		});
 		act(() => {
-			useArtifactCommentsStore.getState().add(KEY, { sessionId: "sess-pdf", path: "report.pdf", name: "report.pdf" }, { place: { kind: "selection", quote: "Ship on Friday." }, feedback: "Say which Friday" });
+			useArtifactCommentsStore.getState().addThread(KEY, { sessionId: "sess-pdf", path: "report.pdf", name: "report.pdf" }, { place: { kind: "selection", quote: "Ship on Friday." }, body: "Say which Friday" });
 		});
 		render(<PdfLikeView />);
 		const pin = await screen.findByRole("button", { name: /1/ });

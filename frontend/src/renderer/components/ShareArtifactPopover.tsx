@@ -33,7 +33,11 @@ import { clearSignInSource, noteSignInSource, noteUpgradeSource } from "../lib/c
 import { captureRendererEvent } from "../lib/telemetry";
 import { onArtifactLinksUnpublished, trackPublish } from "../lib/unpublish-artifacts";
 import { cn } from "../lib/utils";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { useUiStore } from "../stores/ui-store";
+import { carryLocalThreads } from "./artifact-comments/carry-local-threads";
+import { useCloudCp } from "../hooks/useCloudCp";
+import { Switch } from "./ui/switch";
 import { STANDALONE_WORKSPACE_ID } from "../types/workspace";
 import { shareAccessIcon } from "./ArtifactShareMark";
 import { type ArtifactAudience, ArtifactGeneralAccess, accessName, accessSentence } from "./share/artifact/ArtifactGeneralAccess";
@@ -669,6 +673,11 @@ function SharePanel({
 	const [privateLinks, setPrivateLinks] = useState(false);
 	// Who a file on this computer is for, set before its Publish uploads it.
 	const [stagedAccess, setStagedAccess] = useState<CloudShareAccess>("restricted");
+	// The threads left on the file before it was published: kept on the new link, or left here. Off unless chosen.
+	const threadsKey = artifactCommentsKey(file.sessionId, file.path, file.hostId, file.artifactId);
+	const openThreads = useArtifactCommentsStore((state) => state.pending[threadsKey]?.threads?.filter((thread) => !thread.resolvedAt).length ?? 0);
+	const [keepThreads, setKeepThreads] = useState(false);
+	const { client: cloudClient } = useCloudCp();
 	const [staged, setStaged] = useState<string[]>([]);
 	// Adding past what one publish can share the link with: said under the field.
 	const [stagedOver, setStagedOver] = useState(false);
@@ -941,12 +950,19 @@ function SharePanel({
 			void captureRendererEvent(...publishResultEvent(result, Boolean(share)));
 			settle(result, links, share);
 			if (result.status === "published" && subjects) void addSubjects(result.share.id, subjects, "artifacts.share.people.teamsFailed");
+			if (result.status === "published" && !share && keepThreads) void keepCommentThreads(result.share.slug);
 		} catch (error) {
 			void captureRendererEvent("ao.artifacts.publish_failed", { is_republish: Boolean(share), reason: "other" });
 			setPhase({ kind: "error", message: errorMessage(error) });
 		} finally {
 			if (pendingShares.get(key) === pending) setPending(key, undefined);
 		}
+	};
+
+	// Puts the file's open threads on its new link. One that does not make it stays on this computer, and is said so.
+	const keepCommentThreads = async (linkId: string) => {
+		const failed = await carryLocalThreads(cloudClient, linkId, threadsKey).then((outcome) => outcome.failed, () => openThreads);
+		if (failed > 0) useUiStore.getState().showGlobalToast(t("artifacts.share.keepThreadsFailed", { count: failed }), undefined, "error");
 	};
 
 	const unpublish = async (shown: Extract<Phase, { kind: "published" }>) => {
@@ -1202,6 +1218,15 @@ function SharePanel({
 								onChange={(next) => setStagedAccess(next === "workspace" ? "restricted" : next)}
 							/>
 						</div>
+					) : null}
+					{openThreads > 0 ? (
+						<label className="mt-3 flex items-center gap-3 text-sm text-foreground" data-testid="share-keep-threads">
+							<span className="flex min-w-0 flex-1 flex-col">
+								<span className="font-medium">{t("artifacts.share.keepThreads")}</span>
+								<span className="text-xs text-muted-foreground">{t("artifacts.share.keepThreadsHint", { count: openThreads })}</span>
+							</span>
+							<Switch checked={keepThreads} onCheckedChange={setKeepThreads} />
+						</label>
 					) : null}
 					{footer(
 						links.unlimited ? null : meta(t("artifacts.share.usage", { left: Math.max(0, links.limit - links.used), limit: links.limit })),

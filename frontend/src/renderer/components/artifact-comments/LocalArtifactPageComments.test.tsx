@@ -11,7 +11,7 @@ import { frameScale, LocalArtifactPageComments } from "./LocalArtifactPageCommen
 const key = artifactCommentsKey("sess-page", "page.html");
 
 function queueWith(comments: PendingArtifactComment[]): ArtifactCommentQueue {
-	return { key, comments, remove: vi.fn() } as unknown as ArtifactCommentQueue;
+	return { key, comments, threads: [] } as unknown as ArtifactCommentQueue;
 }
 
 function annotationModel(): FileAnnotationModel & { begin: ReturnType<typeof vi.fn> } {
@@ -71,7 +71,8 @@ describe("LocalArtifactPageComments", () => {
 
 	it("tells the page its marks and opens a pinned comment's popover where the page says it is", async () => {
 		const comment: PendingArtifactComment = { id: "c1", createdAt: "2026-11-29T00:00:00Z", place: { kind: "selection", quote: "What happened" }, feedback: "Rename to Impact." };
-		render(<Harness annotation={annotationModel()} queue={queueWith([comment])} />);
+		const thread = { id: "c1", place: comment.place, createdAt: comment.createdAt, comments: [{ id: "first", body: "Rename to Impact.", createdAt: comment.createdAt }] };
+		render(<Harness annotation={annotationModel()} queue={{ ...queueWith([comment]), threads: [thread] } as unknown as ArtifactCommentQueue} />);
 		const frame = document.querySelector("iframe")!;
 		const post = vi.spyOn(frame.contentWindow!, "postMessage");
 		act(() => useArtifactCommentsStore.getState().setPicking(key));
@@ -82,11 +83,9 @@ describe("LocalArtifactPageComments", () => {
 		fromPage("ao/commentMark", { id: "c1" });
 		expect(useArtifactCommentsStore.getState().shown).toEqual({ key, id: "c1" });
 		fromPage("ao/commentRect", { id: "c1", rect: { x: 10, y: 20, w: 200, h: 24 } });
-		// The Add to chat box again, holding the note to change or remove.
-		const box = await screen.findByTestId("artifact-note-box");
-		expect(within(box).getByRole("textbox")).toHaveValue("Rename to Impact.");
-		expect(within(box).getByRole("button", { name: "Save comment" })).toBeInTheDocument();
-		expect(within(box).getByRole("button", { name: "Remove annotation" })).toBeInTheDocument();
+		// The note's thread, to reply to, resolve or add to chat.
+		const card = await screen.findByTestId("local-thread-card");
+		expect(within(card).getByText("Rename to Impact.")).toBeInTheDocument();
 
 		// Esc in the page closes the popover, then leaves comment mode.
 		fromPage("ao/commentEscape", {});
@@ -132,23 +131,23 @@ describe("LocalArtifactPageComments", () => {
 		}
 	});
 
-	it("saves a shown note's changed comment, and removes it with the bin, through the file's list", async () => {
+	it("opens a pinned thread where its element is: reply to it, and add a comment to chat from its menu", async () => {
 		const comment: PendingArtifactComment = { id: "c1", createdAt: "2026-11-29T00:00:00Z", place: { kind: "selection", quote: "What happened" }, feedback: "Rename to Impact." };
-		const queue = { ...queueWith([comment]), update: vi.fn(), remove: vi.fn() } as unknown as ArtifactCommentQueue;
+		const thread = { id: "c1", place: comment.place, createdAt: comment.createdAt, comments: [{ id: "first", body: "Rename to Impact.", createdAt: comment.createdAt }] };
+		useArtifactCommentsStore.setState({ pending: { [key]: { sessionId: "sess-page", path: "page.html", name: "page.html", comments: [], threads: [thread] } } });
+		const queue = { ...queueWith([comment]), threads: [thread] } as unknown as ArtifactCommentQueue;
 		render(<Harness annotation={annotationModel()} queue={queue} />);
 		fromPage("ao/commentMark", { id: "c1" });
 		fromPage("ao/commentRect", { id: "c1", rect: { x: 10, y: 20, w: 200, h: 24 } });
-		const textbox = within(await screen.findByTestId("artifact-note-box")).getByRole("textbox");
-		await userEvent.clear(textbox);
-		await userEvent.type(textbox, "  Call it Impact.  {Enter}");
-		expect(queue.update).toHaveBeenCalledWith("c1", "Call it Impact.");
-		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+		const card = await screen.findByTestId("local-thread-card");
+		expect(within(card).getByText("Rename to Impact.")).toBeInTheDocument();
+		await userEvent.type(within(card).getByRole("textbox", { name: "Reply…" }), "Or Outcome.{Enter}");
+		expect(useArtifactCommentsStore.getState().pending[key]?.threads?.[0]?.comments.map((item) => item.body)).toEqual(["Rename to Impact.", "Or Outcome."]);
 
-		fromPage("ao/commentMark", { id: "c1" });
-		fromPage("ao/commentRect", { id: "c1", rect: { x: 10, y: 20, w: 200, h: 24 } });
-		await userEvent.click(within(await screen.findByTestId("artifact-note-box")).getByRole("button", { name: "Remove annotation" }));
-		expect(queue.remove).toHaveBeenCalledWith("c1");
-		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+		await userEvent.click(within(card).getAllByRole("button", { name: "Comment actions" })[0]!);
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Add to chat" }));
+		expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((note) => [note.commentId, note.feedback])).toEqual([["first", "Rename to Impact."]]);
+		expect(await within(card).findByTestId("artifact-comment-in-chat")).toBeInTheDocument();
 	});
 
 	it("keeps each open comment's box where its element is, and a picked element's written box when it is picked again", async () => {

@@ -75,30 +75,25 @@ describe("LocalArtifactMediaComments", () => {
 		expect(useArtifactCommentsStore.getState().pending[KEY]?.comments.map((comment) => comment.feedback)).toEqual([""]);
 	});
 
-	it("opens a shown note in its box to change it, and removes it with the bin", async () => {
-		const id = useArtifactCommentsStore.getState().add(KEY, { sessionId: "sess-1", path: "shot.png", name: "shot.png" }, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.2, y: 0.2, w: 0.2, h: 0.2 }) }, feedback: "Crop this" });
+	it("opens a pinned thread from its pin state, and closes its pin with the thread once its one comment is deleted", async () => {
+		const owner = { sessionId: "sess-1", path: "shot.png", name: "shot.png" };
+		const id = useArtifactCommentsStore.getState().addThread(KEY, owner, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.2, y: 0.2, w: 0.2, h: 0.2 }) }, body: "Crop this" })!;
 		render(<TooltipProvider><View /></TooltipProvider>);
 		fireEvent.load(screen.getByRole("img"));
 		act(() => useArtifactCommentsStore.getState().setShown({ key: KEY, id }));
 
-		const box = await screen.findByTestId("artifact-note-box");
-		const textbox = within(box).getByRole("textbox");
-		expect(textbox).toHaveValue("Crop this");
-		await userEvent.clear(textbox);
-		await userEvent.type(textbox, "Crop the sidebar{Enter}");
-		expect(useArtifactCommentsStore.getState().pending[KEY]?.comments.map((comment) => comment.feedback)).toEqual(["Crop the sidebar"]);
-		await waitFor(() => expect(screen.queryByTestId("artifact-note-box")).not.toBeInTheDocument());
-
-		act(() => useArtifactCommentsStore.getState().setShown({ key: KEY, id }));
-		await userEvent.click(within(await screen.findByTestId("artifact-note-box")).getByRole("button", { name: "Remove annotation" }));
-		expect(useArtifactCommentsStore.getState().pending[KEY]).toBeUndefined();
-		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+		const card = await screen.findByTestId("local-thread-card");
+		expect(within(card).getByText("Crop this")).toBeInTheDocument();
+		await userEvent.click(within(card).getByRole("button", { name: "Comment actions" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+		await waitFor(() => expect(useArtifactCommentsStore.getState().pending[KEY]).toBeUndefined());
 	});
 
-	it("numbers each note's pin as its card does, and names it so", async () => {
+	it("numbers each thread's pin, and names it so", async () => {
 		const owner = { sessionId: "sess-1", path: "shot.png", name: "shot.png" };
-		useArtifactCommentsStore.getState().add(KEY, owner, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.1, y: 0.1, w: 0, h: 0 }) }, feedback: "One" });
-		useArtifactCommentsStore.getState().add(KEY, owner, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.6, y: 0.6, w: 0, h: 0 }) }, feedback: "Two" });
+		useArtifactCommentsStore.getState().addThread(KEY, owner, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.1, y: 0.1, w: 0, h: 0 }) }, body: "One" });
+		useArtifactCommentsStore.getState().addThread(KEY, owner, { place: { kind: "media", anchor: imageCommentAnchor({ x: 0.6, y: 0.6, w: 0, h: 0 }) }, body: "Two" });
 		render(<TooltipProvider><View /></TooltipProvider>);
 		fireEvent.load(screen.getByRole("img"));
 		expect(await screen.findByRole("button", { name: "Annotation 1" })).toHaveTextContent("1");
