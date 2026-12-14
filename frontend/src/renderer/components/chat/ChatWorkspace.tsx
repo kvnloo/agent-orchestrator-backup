@@ -1642,7 +1642,8 @@ function ChatWorkspaceContent({
 	const arrivedMessageIdsRef = useRef<ReadonlySet<string>>(new Set());
 	// What pruning forgot, by message id, with its notes as they were then: a discarded message
 	// that Undo brings back carries them again, if they are still free and unchanged.
-	const forgottenCarriedRef = useRef(new Map<string, { entry: CarriedByMessage; notes: ReadonlyMap<string, string> }>());
+	// `restored`: Undo brought it back without its notes; kept only so its arrival still settles them.
+	const forgottenCarriedRef = useRef(new Map<string, { entry: CarriedByMessage; notes: ReadonlyMap<string, string>; restored?: true }>());
 	// Counts changes to what holds notes (saved messages, what the composer keeps) that the
 	// notes themselves do not show: what Send can take is worked out again on each.
 	const [heldNotesVersion, refreshHeldNotes] = useReducer((count: number) => count + 1, 0);
@@ -1660,7 +1661,11 @@ function ChatWorkspaceContent({
 		for (const id of gone) {
 			if (arrivedMessageIdsRef.current.has(id)) settleCarriedArtifactComments(saved[id]!.carried);
 			// Kept for an undo of a discard, which brings the message back as it was.
-			else forgottenCarriedRef.current.set(id, { entry: saved[id]!, notes: artifactNoteSignatures(saved[id]!.carried.ids) });
+			else {
+				// One Undo brought back without its notes goes again: what it first carried is still what it holds.
+				const earlier = forgottenCarriedRef.current.get(id);
+				forgottenCarriedRef.current.set(id, earlier?.restored ? { entry: earlier.entry, notes: earlier.notes } : { entry: saved[id]!, notes: artifactNoteSignatures(saved[id]!.carried.ids) });
+			}
 		}
 		forgetCarriedByMessage(gone);
 		if (gone.length > 0) refreshHeldNotes();
@@ -1683,13 +1688,17 @@ function ChatWorkspaceContent({
 			const live = liveMessageIds();
 			const saved = readCarriedByMessage();
 			const held = heldArtifactNoteIds(snapshot.sessionId, notesHostRef.current, live);
-			for (const [id, { entry, notes }] of forgottenCarriedRef.current) {
-				if (!live.has(id)) continue;
+			for (const [id, forgotten] of forgottenCarriedRef.current) {
+				const { entry, notes } = forgotten;
+				if (!live.has(id) || forgotten.restored) continue;
 				forgottenCarriedRef.current.delete(id);
 				if (saved[id]) continue;
 				const free = new Set(unchangedArtifactNoteIds(notes));
 				const intact = entry.carried.ids.every((noteId) => free.has(noteId) && !held.has(noteId));
 				setCarriedByMessage(id, intact ? entry : { ...entry, carried: { ids: [], text: entry.typed } });
+				// Brought back without them, the message may still have arrived as first sent: should
+				// it show, the notes it carried then, still unchanged, are settled.
+				if (!intact) forgottenCarriedRef.current.set(id, { ...forgotten, restored: true });
 			}
 		}
 		if (!notesHere) return;

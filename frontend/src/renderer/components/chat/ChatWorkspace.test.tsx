@@ -1053,6 +1053,42 @@ describe("ChatWorkspace timeline", () => {
 			}
 		});
 
+		it("settles a note when a message Undo brought back without it shows it arrived", async () => {
+			const snapshot = chatFixtureLongHistory(8);
+			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");
+			useArtifactCommentsStore.getState().add(key, { sessionId: snapshot.sessionId, path: "notes.md", name: "notes.md" }, { place: { kind: "file" }, feedback: "Shorter." });
+			let finishSecond: () => void = () => {};
+			const onSend = vi.fn()
+				.mockRejectedValueOnce(new Error("The message may have reached the agent."))
+				.mockImplementationOnce(() => new Promise<void>((resolve) => { finishSecond = resolve; }))
+				.mockResolvedValue(undefined);
+			try {
+				const view = render(<ChatWorkspace snapshot={snapshot} onSend={onSend} />);
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "hello");
+				await userEvent.keyboard("{Enter}");
+				const strip = await screen.findByTestId("unsent-message-strip");
+				const clientMessageId = onSend.mock.calls[0]![2] as string;
+				await userEvent.click(within(strip).getByRole("button", { name: "Discard unsent message" }));
+				// Freed, the note goes with the next message, still on its way when Undo brings the first back.
+				await typeInLexicalEditor(screen.getByRole("combobox", { name: "Message the agent" }), "go");
+				await userEvent.keyboard("{Enter}");
+				await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
+				await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+				await screen.findByTestId("unsent-message-strip");
+
+				// The first message arrives as first sent, note and all: the note is settled.
+				const arrived = structuredClone(snapshot);
+				arrived.latestSequence += 1;
+				arrived.items.push({ kind: "message", id: `durable-${clientMessageId}`, sequence: arrived.latestSequence, revision: 0, role: "user", origin: "human", text: "hello", clientMessageId, streaming: false, createdAt: "2026-09-09T00:00:00Z" } as never);
+				view.rerender(<ChatWorkspace snapshot={arrived} onSend={onSend} />);
+				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]).toBeUndefined());
+				await act(async () => finishSecond());
+			} finally {
+				useArtifactCommentsStore.setState({ pending: {}, sending: [] });
+				window.localStorage.removeItem("ao.artifactComments.carried");
+			}
+		});
+
 		it("settles notes a parked message carried when a reopened chat shows it arrived, sending them once", async () => {
 			const snapshot = chatFixtureLongHistory(8);
 			const key = artifactCommentsKey(snapshot.sessionId, "notes.md");

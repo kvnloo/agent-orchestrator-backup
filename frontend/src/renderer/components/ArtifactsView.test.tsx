@@ -682,6 +682,34 @@ describe("ArtifactsView", () => {
 		expect(Object.values(useArtifactCommentsStore.getState().pending).map((entry) => entry.path)).toEqual(["pricing.md"]);
 	});
 
+	it.each(["selection", "card menu"] as const)("keeps notes by a path an unlisted file was renamed from when the file now there is deleted from its %s", async (from) => {
+		const user = userEvent.setup();
+		const moved = session("ao-moved", "Move notes", [{ name: "a.md", updatedAt: "2026-10-11T10:00:00Z" }, { name: "hidden/a.md", updatedAt: "2026-10-11T10:00:00Z" }]);
+		// Only the file now at a.md is listed; the one moved from there is not.
+		Object.assign(moved.artifactFiles![0]!, { id: "art-b", registered: true });
+		Object.assign(moved.artifactFiles![1]!, { id: "art-a", previousPaths: ["a.md"] });
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [moved] }];
+		mocks.del.mockResolvedValue({ data: undefined });
+		const key = artifactCommentsKey("ao-moved", "a.md");
+		useArtifactCommentsStore.getState().add(key, { sessionId: "ao-moved", path: "a.md", name: "a.md" }, { place: { kind: "file" }, feedback: "Whose?" });
+		onTestFinished(() => useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null }));
+		renderView();
+
+		if (from === "selection") {
+			await user.click(screen.getByRole("button", { name: "Select" }));
+			await user.click(screen.getByRole("checkbox", { name: "Select a.md" }));
+			await user.click(screen.getByRole("button", { name: "Delete" }));
+			await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete 1 artifact" }));
+		} else {
+			await user.click(screen.getByRole("button", { name: "More actions: a.md" }));
+			await user.click(screen.getByRole("menuitem", { name: "Delete artifact" }));
+			await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete artifact" }));
+		}
+		await waitFor(() => expect(mocks.del).toHaveBeenCalledTimes(1));
+		// Either file's, so neither's to delete.
+		expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1);
+	});
+
 	it("does not let another member's cloud artifacts be selected", async () => {
 		const user = userEvent.setup();
 		const mine = session("cloud-1", "My notes", [{ name: "mine.md", updatedAt: "2026-10-11T10:00:00Z" }]);
@@ -1502,6 +1530,23 @@ describe("ArtifactsView", () => {
 		const published = within(screen.getByRole("dialog", { name: "pricing.md" }));
 		expect(published.queryByTestId("artifact-chat-dock")).not.toBeInTheDocument();
 		expect(published.queryByRole("button", { name: /^Comment on part of this file/ })).not.toBeInTheDocument();
+	});
+
+	it("follows a previewed file renamed while open, by its identity", async () => {
+		const user = userEvent.setup();
+		const review = session("ao-rename", "Rename notes", [{ name: "draft.md", updatedAt: "2026-10-11T10:00:00Z" }]);
+		Object.assign(review.artifactFiles![0]!, { id: "art-draft", rawUrl: "http://127.0.0.1:3002/draft.md?raw=true" });
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [review] }];
+		onTestFinished(() => useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null }));
+		const view = renderView();
+		await user.click(within(artifactList()).getByRole("button", { name: /^draft\.md/ }));
+		expect(screen.getByRole("dialog", { name: "draft.md" })).toBeInTheDocument();
+
+		const renamed = session("ao-rename", "Rename notes", [{ name: "final.md", updatedAt: "2026-10-11T11:00:00Z" }]);
+		Object.assign(renamed.artifactFiles![0]!, { id: "art-draft", previousPaths: ["draft.md"], rawUrl: "http://127.0.0.1:3002/final.md?raw=true" });
+		mocks.workspaces = [{ id: "ao", name: "AO", path: "/code/ao", sessions: [renamed] }];
+		view.refresh();
+		expect(await screen.findByRole("dialog", { name: "final.md" })).toBeInTheDocument();
 	});
 
 	it("offers no chat box on another member's cloud session file", async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, Check, Loader2 } from "@/components/app-icons";
 import { apiErrorException } from "../../lib/api-error-exception";
@@ -80,8 +80,11 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 	const [error, setError] = useState("");
 	const sending = status === "sending";
 	const enterSends = useUiStore((state) => state.chatSendKeyMode === "enter");
+	// This dock's own send in flight: another's failure leaves it sending, Send held, until its own ends.
+	const ownSend = useRef(false);
 	useEffect(() => {
 		const listener = (failure: SendFailure) => {
+			if (ownSend.current) return;
 			setTextState((current) => current || failure.text);
 			setError(failure.error);
 			setStatus("error");
@@ -118,6 +121,7 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 			return;
 		}
 		setStatus("sending");
+		ownSend.current = true;
 		setError("");
 		// Sent text is no longer kept for the session: a dock opened again while this sends
 		// starts empty rather than offering the same words again. A failure brings it back.
@@ -125,6 +129,7 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 		if (typed) typedBySession.delete(draftKey);
 		try {
 			await send(message);
+			ownSend.current = false;
 			if (carried) settleCarriedArtifactComments(carried);
 			// This dock's text only: what a dock opened meanwhile keeps for the session stays.
 			setTextState("");
@@ -132,6 +137,7 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 		} catch (sendError) {
 			if (carried) releaseCarriedArtifactComments(carried);
 			if (typed && !typedBySession.has(draftKey)) typedBySession.set(draftKey, kept);
+			ownSend.current = false;
 			const failure = { error: apiErrorMessage(sendError, t("remote.sendFailed")), text: typed ? kept : "" };
 			setError(failure.error);
 			setStatus("error");

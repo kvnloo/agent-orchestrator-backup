@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { SessionArtifact } from "../types/workspace";
 import { useTranslation } from "react-i18next";
 import {
 	groupArtifactsByProject,
@@ -58,7 +59,16 @@ export function useAllArtifacts({ enabled = true }: {
 		const shared = sharedArtifactGroup(sharedWithMe, sharedGroupName);
 		return shared ? [...own, shared] : own;
 	}, [workspaces, remoteWorkspaces, orchestratorTitle, kept, noProjectName, hostShareLinks, shareAccess, sharedWithMe, sharedGroupName]);
+	// Every file each session lists, not only the deliverables the groups show, by
+	// `host \0 session`: which notes kept by path are a file's depends on them all.
+	const sessionFiles = useMemo(() => {
+		const files = new Map<string, readonly SessionArtifact[]>();
+		for (const workspace of [...(workspaces ?? []), ...remoteWorkspaces]) {
+			for (const session of workspace.sessions) files.set(`${workspace.hostId ?? ""}\u0000${session.id}`, session.artifactFiles ?? []);
+		}
+		return files;
+	}, [workspaces, remoteWorkspaces]);
 	// A source still on its first read: its artifacts are not in the groups yet.
 	const pending = enabled && (workspaceQuery.isLoading || keptQuery.isLoading || sharedQuery.isLoading || remote.pendingHostIds.length > 0);
-	return { groups, pending, workspaceQuery, workspaces, remote, remoteHosts, hostLabels, sharedQuery, cloudArtifacts };
+	return { groups, pending, workspaceQuery, workspaces, remote, remoteHosts, hostLabels, sharedQuery, cloudArtifacts, sessionFiles };
 }

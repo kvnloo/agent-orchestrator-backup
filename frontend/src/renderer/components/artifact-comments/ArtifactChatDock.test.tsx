@@ -186,6 +186,26 @@ describe("ArtifactChatDock", () => {
 		expect(screen.getByRole("alert")).toHaveTextContent("Session is stopped");
 	});
 
+	it("stays sending, Send held, when another dock's send fails meanwhile", async () => {
+		useArtifactCommentsStore.setState({ pending: {} });
+		const settle: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+		const send = vi.fn((_message: string) => new Promise<void>((resolve, reject) => { settle.push({ resolve, reject }); }));
+		const first = render(<Dock send={send} sessionId="sess-both" />);
+		await userEvent.type(within(first.container).getByRole("textbox", { name: "Message the agent…" }), "One{Enter}");
+		const second = render(<Dock send={send} sessionId="sess-both" />);
+		const box = within(second.container).getByRole("textbox", { name: "Message the agent…" });
+		await userEvent.type(box, "Two{Enter}");
+		expect(send).toHaveBeenCalledTimes(2);
+		await act(async () => settle[0]!.reject(new Error("Session is stopped")));
+		// The second dock's own send is still on its way: one Enter more sends nothing.
+		await userEvent.type(box, "{Enter}");
+		expect(send).toHaveBeenCalledTimes(2);
+		expect(within(second.container).queryByRole("alert")).not.toBeInTheDocument();
+		await act(async () => settle[1]!.resolve());
+		first.unmount();
+		second.unmount();
+	});
+
 	it("does not send text past the sender's limit, keeping it to shorten", async () => {
 		useArtifactCommentsStore.setState({ pending: {} });
 		const send = vi.fn(async (_message: string) => {});

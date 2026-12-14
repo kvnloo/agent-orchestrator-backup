@@ -12,7 +12,10 @@ import { artifactKey, canChangeSessionArtifacts, type ArtifactRow } from "../lib
 import type { ArtifactMenuAction } from "../lib/artifact-menu";
 import { useCloudMeUserId } from "../hooks/useCloudMeUserId";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
-import { artifactRenameContext, listArtifactPaths } from "../lib/artifact-note-paths";
+import { artifactRenameContext, listArtifactPaths, type ListedArtifact } from "../lib/artifact-note-paths";
+
+/** A file its session lists, by identity, path and name. */
+type SessionFile = ListedArtifact & { name: string };
 import { ArtifactChatDock, DAEMON_SEND_MAX_BYTES, daemonSessionSender } from "./artifact-comments/ArtifactChatDock";
 import { closeOneNoteLayer } from "./artifact-comments/ArtifactNoteBox";
 import { ArtifactOverlayContext, overlayInside } from "./artifact-comments/artifact-overlay";
@@ -43,7 +46,7 @@ import { ArtifactFindScope } from "./ArtifactFindScope";
 export function ArtifactPreviewModal({ artifact, projectName, onClose, onSharedFailed, onSharedViewed, sessionArtifacts, sharedUnavailableAction }: {
 	artifact: ArtifactRow | null;
 	/** The files its session lists, the previewed one among them: which notes kept by path are its own. */
-	sessionArtifacts?: readonly ArtifactRow[];
+	sessionArtifacts?: readonly SessionFile[];
 	projectName: string;
 	onClose: () => void;
 	/** Someone else's link opened for this account (see SharedArtifactFrame's onViewed). */
@@ -190,7 +193,7 @@ function notesPlaceable(artifact: ArtifactRow): boolean {
 }
 
 /** `live`: the file's session takes messages from this person, so its notes and feedback can go to it. */
-function ArtifactPreviewBody({ artifact, live, sessionArtifacts, takesNotes }: { artifact: ArtifactRow; live: boolean; sessionArtifacts?: readonly ArtifactRow[]; takesNotes: boolean }) {
+function ArtifactPreviewBody({ artifact, live, sessionArtifacts, takesNotes }: { artifact: ArtifactRow; live: boolean; sessionArtifacts?: readonly SessionFile[]; takesNotes: boolean }) {
 	const { t } = useTranslation();
 	const cloud = Boolean(artifact.cloud);
 	const access = useCloudArtifactAccess({ id: artifact.sessionId, cloud: artifact.cloud }, cloud);
