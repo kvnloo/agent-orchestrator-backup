@@ -20,12 +20,21 @@ afterEach(() => {
 });
 
 describe("ArtifactNoteBox", () => {
-	it("is chat's Add to chat box: one comment line of at most 1000 characters and one ✓", () => {
+	it("shows the text the note is on as a quote, and none for a whole-file note", () => {
+		const { view } = setup({ quote: "the selected passage" });
+		expect(screen.getByTestId("artifact-note-box").querySelector("blockquote")).toHaveTextContent("the selected passage");
+		view.unmount();
+		setup({ requireText: true });
+		expect(screen.getByTestId("artifact-note-box").querySelector("blockquote")).toBeNull();
+	});
+
+	it("is chat's Add to chat box: one comment of at most 1000 characters and one labelled Add to chat", () => {
 		const { textbox } = setup();
 		expect(screen.getByTestId("artifact-note-box")).toBeInTheDocument();
 		expect(textbox).toHaveAttribute("placeholder", "Add a comment");
 		expect(textbox).toHaveAttribute("maxLength", "1000");
 		expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Add to chat"]);
+		expect(screen.getByRole("button", { name: "Add to chat" })).toHaveTextContent("Add to chat");
 	});
 
 	it("adds the trimmed comment on Enter", async () => {
@@ -35,7 +44,7 @@ describe("ArtifactNoteBox", () => {
 		expect(onClose).not.toHaveBeenCalled();
 	});
 
-	it("adds the trimmed comment from its ✓", async () => {
+	it("adds the trimmed comment from its Add to chat button", async () => {
 		const { onAdd, textbox } = setup();
 		await userEvent.type(textbox, " Use a TTL ");
 		await userEvent.click(screen.getByRole("button", { name: "Add to chat" }));

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Trash2 } from "@/components/app-icons";
+import { CornerDownLeft, Trash2 } from "@/components/app-icons";
 import { matchesAppShortcut } from "../../../shared/shortcuts";
 import { aoBridge } from "../../lib/bridge";
 import { isMacPlatform } from "../../lib/platform";
@@ -47,8 +47,8 @@ export function closeOneNoteLayer(container: Element | null, key: string | undef
 
 /**
  * The note box on a part of an unpublished artifact, drawn as the chat's
- * selection box: one growing line for a comment and one action, Add to chat
- * (the ✓), which also takes Enter or the Add to chat shortcut. The note then
+ * selection box: the quoted text, then a growing comment and one action, Add
+ * to chat (↵), which also takes Enter or the Add to chat shortcut. The note then
  * waits in the session's chat box and goes with the next message. Escape
  * closes the box. Opened on a note already added, it edits it: Save comment,
  * and a bin that removes it.
@@ -137,7 +137,7 @@ export function ArtifactNoteBox({
 	return (
 		<TooltipProvider>
 			<div
-				className={cn(selectionToolbarClass, "w-80 flex-nowrap items-end gap-1 rounded-(--radius-overlay) p-1", className)}
+				className={cn(selectionToolbarClass, "w-130 max-w-full flex-col flex-nowrap gap-3 rounded-(--radius-overlay) p-3", className)}
 				data-artifact-comment-ui=""
 				data-artifact-note-box=""
 				data-testid="artifact-note-box"
@@ -154,73 +154,78 @@ export function ArtifactNoteBox({
 					if (event.target !== textareaRef.current) event.preventDefault();
 				}}
 			>
-				<textarea
-					aria-label={label ?? t("chat.annotation.commentLabel")}
-					className="board-scrollbar max-h-32 min-h-7 min-w-0 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 font-sans text-control leading-5 text-foreground outline-none field-sizing-content placeholder:text-muted-foreground"
-					maxLength={ANNOTATION_COMMENT_MAX_LENGTH}
-					onBlur={() => {
-						if (!done.current) onDraft?.(text);
-					}}
-					onChange={(event) => {
-						const next = event.target.value;
-						// Whether there is a comment yet is told as it changes, not only on leaving the box:
-						// a press outside that closes an empty box keeps a written one.
-						if (Boolean(next.trim()) !== Boolean(text.trim())) onDraft?.(next);
-						setText(next);
-					}}
-					onCopy={(event) => {
-						const copied = quoteToCopy(event.currentTarget);
-						if (copied === undefined) return;
-						event.preventDefault();
-						event.clipboardData.setData("text/plain", copied);
-					}}
-					onKeyDown={(event) => {
-						if (event.nativeEvent.isComposing) return;
-						if (event.key === "Escape") {
-							event.preventDefault();
-							event.stopPropagation();
-							close();
-						} else if ((event.key === "Enter" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) || isAddToChatShortcut(event.nativeEvent)) {
-							event.preventDefault();
-							event.stopPropagation();
-							if (!event.repeat) add();
-						} else if (event.key.toLowerCase() === "c" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
-							// The page selection went when the box took focus: Cmd/Ctrl+C copies the quote.
+				{quote ? <blockquote className="line-clamp-3 border-l-2 border-border-strong pl-2.5 text-xs leading-5 break-words text-muted-foreground">{quote}</blockquote> : null}
+				<div className="flex items-end gap-2">
+					<textarea
+						aria-label={label ?? t("chat.annotation.commentLabel")}
+						className="board-scrollbar max-h-32 min-h-7 min-w-0 flex-1 resize-none self-center border-0 bg-transparent px-2 py-1 font-sans text-control leading-5 text-foreground outline-none field-sizing-content placeholder:text-muted-foreground"
+						maxLength={ANNOTATION_COMMENT_MAX_LENGTH}
+						onBlur={() => {
+							if (!done.current) onDraft?.(text);
+						}}
+						onChange={(event) => {
+							const next = event.target.value;
+							// Whether there is a comment yet is told as it changes, not only on leaving the box:
+							// a press outside that closes an empty box keeps a written one.
+							if (Boolean(next.trim()) !== Boolean(text.trim())) onDraft?.(next);
+							setText(next);
+						}}
+						onCopy={(event) => {
 							const copied = quoteToCopy(event.currentTarget);
 							if (copied === undefined) return;
 							event.preventDefault();
-							void aoBridge.clipboard.writeText(copied);
-						}
-					}}
-					placeholder={t("chat.annotation.commentPlaceholder")}
-					ref={textareaRef}
-					rows={1}
-					value={text}
-				/>
-				{onRemove ? (
+							event.clipboardData.setData("text/plain", copied);
+						}}
+						onKeyDown={(event) => {
+							if (event.nativeEvent.isComposing) return;
+							if (event.key === "Escape") {
+								event.preventDefault();
+								event.stopPropagation();
+								close();
+							} else if ((event.key === "Enter" && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) || isAddToChatShortcut(event.nativeEvent)) {
+								event.preventDefault();
+								event.stopPropagation();
+								if (!event.repeat) add();
+							} else if (event.key.toLowerCase() === "c" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+								// The page selection went when the box took focus: Cmd/Ctrl+C copies the quote.
+								const copied = quoteToCopy(event.currentTarget);
+								if (copied === undefined) return;
+								event.preventDefault();
+								void aoBridge.clipboard.writeText(copied);
+							}
+						}}
+						placeholder={t("chat.annotation.commentPlaceholder")}
+						ref={textareaRef}
+						rows={1}
+						value={text}
+					/>
+					{onRemove ? (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button aria-label={t("chat.annotation.remove")} onClick={() => {
+									done.current = true;
+									onRemove();
+								}} className="shrink-0" size="icon-xs" type="button" variant="destructive-ghost">
+									<Trash2 aria-hidden="true" className="size-icon-sm" />
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent side="top">{t("chat.annotation.remove")}</TooltipContent>
+						</Tooltip>
+					) : null}
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<Button aria-label={t("chat.annotation.remove")} onClick={() => {
-								done.current = true;
-								onRemove();
-							}} size="icon-xs" type="button" variant="destructive-ghost">
-								<Trash2 aria-hidden="true" className="size-icon-sm" />
+							<Button aria-label={addLabel} className="shrink-0" disabled={blocked} onClick={add} size="sm" type="button" variant="primary">
+								{addLabel}
+								{editing ? null : <CornerDownLeft aria-hidden="true" className="size-icon-sm" />}
 							</Button>
 						</TooltipTrigger>
-						<TooltipContent side="top">{t("chat.annotation.remove")}</TooltipContent>
+						{addKeys ? (
+							<TooltipContent shortcut="add-selection-to-chat" side="top">
+								<span className="sr-only">{shortcutKeysDescription(addKeys)}</span>
+							</TooltipContent>
+						) : null}
 					</Tooltip>
-				) : null}
-				<Tooltip>
-					<TooltipTrigger asChild>
-						<Button aria-label={addLabel} disabled={blocked} onClick={add} shape="pill" size="icon-xs" type="button" variant="primary">
-							<Check aria-hidden="true" className="size-icon-sm" />
-						</Button>
-					</TooltipTrigger>
-					<TooltipContent shortcut="add-selection-to-chat" side="top">
-						{addLabel}
-						{addKeys ? <span className="sr-only">{` (${shortcutKeysDescription(addKeys)})`}</span> : null}
-					</TooltipContent>
-				</Tooltip>
+				</div>
 			</div>
 		</TooltipProvider>
 	);
