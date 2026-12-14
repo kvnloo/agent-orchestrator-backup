@@ -49,9 +49,15 @@ const USER_MESSAGE_HEADING = "Message from the user:";
 // comment heading in it: feedback can hold "Comment N:" lines.
 const PARSE_ATTEMPTS = 200;
 
-/** The parse budget for `text`: one attempt per comment heading it holds, and the spare ones. */
+/**
+ * The parse budget for `text`: the spare attempts, and one per comment heading it holds for
+ * each place a file's block could end (feedback quoting a closing line is one more place),
+ * so a message is never refused for reading its comments again at each.
+ */
 function budgetFor(text: string): { left: number } {
-	return { left: PARSE_ATTEMPTS + text.split("\n\nComment ").length - 1 };
+	const headings = text.split("\n\nComment ").length - 1;
+	const ends = text.split(`\n\n${CLOSING}`).length - 1 + text.split(`\n\n${CLOSING_WITH_MESSAGE}`).length - 1;
+	return { left: PARSE_ATTEMPTS + headings * (ends + 1) };
 }
 
 function where(place: ArtifactCommentPlace): string {

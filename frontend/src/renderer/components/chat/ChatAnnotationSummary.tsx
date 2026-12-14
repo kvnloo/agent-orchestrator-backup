@@ -420,7 +420,10 @@ function ChatExcerptPreview({ annotation, index, disabled, onNavigate, bare = fa
 		{bare ? (
 			<Pressable disabled={disabled} onClick={event => { if (event.detail === 0) dragged.current = false; navigate(); }} aria-label={annotation.text || t("chat.excerpt.flowchartAttached")}
 				className="block w-full min-w-0 select-text text-left text-popover-foreground hover:text-foreground">
-				{annotation.plain ? null : text ? (
+				{annotation.plain ? (
+					// A note with no comment still needs something to press to go to its place.
+					annotation.comment ? null : <span className="text-sm text-muted-foreground">{t("artifactComments.local.showInFile")}</span>
+				) : text ? (
 					<span ref={(node) => { preview.current = node; }} id={previewId} className={cn("block whitespace-pre-wrap break-words text-sm leading-[1.55]", !expanded && "line-clamp-5")}>
 						{t("chat.excerpt.quoted", { text: expanded ? text : shortened + (clipped ? "…" : "") })}
 					</span>

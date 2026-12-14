@@ -1,8 +1,9 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseArtifactCommentMessage } from "../../../shared/artifact-comment-batch";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
+import { useUiStore } from "../../stores/ui-store";
 import { TooltipProvider } from "../ui/tooltip";
 import { ArtifactChatDock } from "./ArtifactChatDock";
 
@@ -155,5 +156,60 @@ describe("ArtifactChatDock", () => {
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 		expect(useArtifactCommentsStore.getState().pending[key]?.comments).toHaveLength(1);
 		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
+	});
+
+	it("keeps what a dock opened during a send has typed when that send succeeds", async () => {
+		useArtifactCommentsStore.setState({ pending: {} });
+		let done: () => void = () => {};
+		const send = vi.fn((_message: string) => new Promise<void>((resolve) => { done = resolve; }));
+		const first = render(<Dock send={send} sessionId="sess-newer" />);
+		await userEvent.type(within(first.container).getByRole("textbox", { name: "Message the agent…" }), "First{Enter}");
+		const second = render(<Dock send={send} sessionId="sess-newer" />);
+		await userEvent.type(within(second.container).getByRole("textbox", { name: "Message the agent…" }), "Second thought");
+		await act(async () => done());
+		second.unmount();
+		first.unmount();
+		render(<Dock send={send} sessionId="sess-newer" />);
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("Second thought");
+	});
+
+	it("shows a failed send's text and error in the dock open now, keeping its own text", async () => {
+		useArtifactCommentsStore.setState({ pending: {} });
+		let fail: (error: Error) => void = () => {};
+		const send = vi.fn((_message: string) => new Promise<void>((_resolve, reject) => { fail = reject; }));
+		const first = render(<Dock send={send} sessionId="sess-open" />);
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Fix the header{Enter}");
+		first.unmount();
+		render(<Dock send={send} sessionId="sess-open" />);
+		await act(async () => fail(new Error("Session is stopped")));
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("Fix the header");
+		expect(screen.getByRole("alert")).toHaveTextContent("Session is stopped");
+	});
+
+	it("does not send text past the sender's limit, keeping it to shorten", async () => {
+		useArtifactCommentsStore.setState({ pending: {} });
+		const send = vi.fn(async (_message: string) => {});
+		render(<Dock maxBytes={10} send={send} sessionId="sess-limit" />);
+		await userEvent.type(screen.getByRole("textbox", { name: "Message the agent…" }), "Eleven char{Enter}");
+		expect(send).not.toHaveBeenCalled();
+		expect(screen.getByRole("alert")).toHaveTextContent("too long to send from here");
+		expect(screen.getByRole("textbox", { name: "Message the agent…" })).toHaveValue("Eleven char");
+	});
+
+	it("sends with Cmd/Ctrl+Enter, Enter making a new line, when the chat is set so", async () => {
+		useUiStore.setState({ chatSendKeyMode: "mod-enter" });
+		try {
+			useArtifactCommentsStore.setState({ pending: {} });
+			const send = vi.fn(async (_message: string) => {});
+			render(<Dock send={send} sessionId="sess-mod-enter" />);
+			const textbox = screen.getByRole("textbox", { name: "Message the agent…" });
+			await userEvent.type(textbox, "Two{Enter}lines");
+			expect(send).not.toHaveBeenCalled();
+			expect(textbox).toHaveValue("Two\nlines");
+			await userEvent.keyboard("{Control>}{Enter}{/Control}");
+			await waitFor(() => expect(send).toHaveBeenCalledWith("Two\nlines"));
+		} finally {
+			useUiStore.setState({ chatSendKeyMode: "enter" });
+		}
 	});
 });

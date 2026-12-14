@@ -155,11 +155,15 @@ export function artifactNoteSignatures(ids: readonly string[]): Map<string, stri
 	return signatures;
 }
 
-/** The notes among `signatures` still saved exactly so, and on their way with no message. */
-export function unchangedArtifactNoteIds(signatures: ReadonlyMap<string, string>): string[] {
+/**
+ * The notes among `signatures` still saved exactly so, and on their way with no message,
+ * or `includeSending`, with one too: a message shown to have arrived sent them, whatever
+ * else carries them now.
+ */
+export function unchangedArtifactNoteIds(signatures: ReadonlyMap<string, string>, includeSending = false): string[] {
 	const { sending } = useArtifactCommentsStore.getState();
 	const now = artifactNoteSignatures([...signatures.keys()]);
-	return [...signatures.keys()].filter((id) => !sending.includes(id) && now.get(id) === signatures.get(id));
+	return [...signatures.keys()].filter((id) => (includeSending || !sending.includes(id)) && now.get(id) === signatures.get(id));
 }
 
 export function forgetCarriedByMessage(messageIds: readonly string[]): void {

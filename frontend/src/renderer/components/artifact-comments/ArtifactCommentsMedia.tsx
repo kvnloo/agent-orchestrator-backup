@@ -581,9 +581,14 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 		? artifactCommentTimelinePoints(groups, duration).map((point) => {
 			const isSelected = !pickedHere && point.groups.some((group) => highlighted.has(group.path));
 			const first = point.groups[0]!;
+			// Notes' markers show their numbers, as their pins on an image do: the first, with a +
+			// when more notes share the moment.
+			const numbers = pinText ? point.groups.flatMap((group) => pinText(group.path) ?? []) : [];
 			return (
 				<Pressable
-					aria-label={t("artifactComments.timelinePoint", { time: formatArtifactCommentTime(point.time), n: point.count })}
+					aria-label={numbers.length > 0
+						? t("chat.annotation.badge", { number: numbers.join(", ") })
+						: t("artifactComments.timelinePoint", { time: formatArtifactCommentTime(point.time), n: point.count })}
 					className={cn("text-center", tone.pin, "top-1/2", isSelected && tone.ring)}
 					data-selected={isSelected ? "" : undefined}
 					data-selection-target={isSelected ? "" : undefined}
@@ -595,7 +600,7 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 					type="button"
 				>
 					{/* Like a text page's marker: how many comments are at this moment. */}
-					{point.count > 99 ? "99+" : point.count}
+					{numbers.length > 0 ? `${numbers[0]}${numbers.length > 1 ? "+" : ""}` : point.count > 99 ? "99+" : point.count}
 				</Pressable>
 			);
 		})

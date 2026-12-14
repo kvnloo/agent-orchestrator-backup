@@ -782,6 +782,8 @@ describe("ChatWorkspace timeline", () => {
 				await userEvent.click(screen.getByRole("button", { name: "Retry message safely" }));
 				await waitFor(() => expect(onSteer).toHaveBeenCalledTimes(2));
 				expect(onSteer.mock.calls[1]![2]).toBe(onSteer.mock.calls[0]![2]);
+				// The same steer, word for word: its note, and not the one added since.
+				expect(onSteer.mock.calls[1]![0]).toBe(onSteer.mock.calls[0]![0]);
 				await waitFor(() => expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Add a summary."]));
 			} finally {
 				useArtifactCommentsStore.setState({ pending: {}, sending: [] });

@@ -84,6 +84,7 @@ import { Pressable } from "./ui/pressable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { useEdgeFadeRef } from "../hooks/useEdgeFade";
 import { GridSpacer, useVirtualGridRows } from "../hooks/useVirtualGridRows";
+import { artifactRenameContext, listArtifactPaths } from "../lib/artifact-note-paths";
 
 // Three previews a row; narrow panels drop to two, then one.
 const ARTIFACT_GRID_CLASS = "grid grid-cols-1 gap-4 @lg:grid-cols-2 @2xl:grid-cols-3";
@@ -166,6 +167,9 @@ export function ArtifactsView() {
 		const key = artifactKey(preview.row);
 		return groups.flatMap((group) => group.rows).find((row) => artifactKey(row) === key) ?? preview.row;
 	}, [groups, preview]);
+	// The previewed file's session's files, for which notes kept by path are its own.
+	const previewSessionRows = useMemo(() => !previewRow ? [] : groups.flatMap((group) => group.rows)
+		.filter((row) => !row.kept && row.sessionId === previewRow.sessionId && (row.hostId ?? "") === (previewRow.hostId ?? "")), [groups, previewRow]);
 	const view = useArtifactsViewStore((state) => state.view);
 	const setView = useArtifactsViewStore((state) => state.setView);
 	const pinnedArtifactIds = useArtifactsViewStore((state) => state.pinnedArtifactIds);
@@ -304,7 +308,9 @@ export function ArtifactsView() {
 				: deleteSessionArtifactFile({ path: row.path, sessionId: row.sessionId, hostId: row.hostId })));
 			// Unsent comments on a deleted file have nothing left to point at.
 			rows.forEach((row, index) => {
-				if (results[index]?.status === "fulfilled") useArtifactCommentsStore.getState().pruneArtifact(row.sessionId, row.path, row.hostId, row.id);
+				if (results[index]?.status !== "fulfilled") return;
+				const sessionRows = groups.flatMap((group) => group.rows).filter((other) => !other.kept && other.sessionId === row.sessionId && (other.hostId ?? "") === (row.hostId ?? ""));
+				useArtifactCommentsStore.getState().pruneArtifact(row.sessionId, row.path, row.hostId, row.id, artifactRenameContext(row, listArtifactPaths(sessionRows)).pathShared);
 			});
 			const linksLive = await Promise.all(links.map((link, index) => results[index]?.status === "fulfilled" ? link.unpublish() : 0));
 			warnLinksStillLive(t, linksLive.reduce((sum, count) => sum + count, 0));
@@ -778,6 +784,7 @@ export function ArtifactsView() {
 			</ScrollArea.Root>
 			<ArtifactPreviewModal
 				artifact={previewRow}
+				sessionArtifacts={previewSessionRows}
 				projectName={preview?.projectName ?? ""}
 				onClose={() => setPreview(null)}
 				onSharedViewed={recordSharedView}

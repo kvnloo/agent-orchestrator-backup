@@ -7350,6 +7350,8 @@
 	"artifactComments.local.count_many": "{{count}} comentários",
 	"artifactComments.local.count_other": "{{count}} comentários",
 	"artifactComments.local.pickOn": "Comentar uma parte deste arquivo",
+	"artifactComments.dock.tooLong": "Esta mensagem é longa demais para enviar daqui. Encurte-a ou envie-a pelo chat da sessão.",
+	"artifactComments.local.showInFile": "Mostrar no arquivo",
 	"artifactComments.local.tooLong": "Estas notas são longas demais para enviar daqui. Envie-as pelo chat da sessão.",
 	"artifactComments.local.pickOff": "Parar de comentar",
 	"automations.whenCalled": "Ao ser chamada",

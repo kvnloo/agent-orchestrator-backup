@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseArtifactCommentBatch, parseArtifactCommentMessage } from "../../shared/artifact-comment-batch";
 import { releaseCarriedArtifactComments, settleCarriedArtifactComments, takeSessionArtifactComments } from "../components/chat/ArtifactNotesCards";
+import { artifactRenameContext, listArtifactPaths } from "../lib/artifact-note-paths";
 import { artifactCommentsKey, useArtifactCommentsStore, type PendingArtifactComment } from "./artifact-comments-store";
 
 /** The comments on one artifact that can be sent now: saved, and not already on their way. */
@@ -98,6 +99,15 @@ describe("artifact comments store", () => {
 		}
 	});
 
+	it("keeps both lists when old keys name this computer two ways", async () => {
+		const comment = (id: string, feedback: string) => ({ id, place: { kind: "file" }, feedback, createdAt: "2026-12-01T00:00:00Z" });
+		window.localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify({
+			["\u0000session-1\u0000notes.md"]: { name: "notes.md", comments: [comment("c1", "Unset host."), comment("c2", "Both.")] },
+			["local\u0000session-1\u0000notes.md"]: { name: "notes.md", comments: [comment("c2", "Both, again."), comment("c3", "Local host.")] },
+		}));
+		expect(Object.values((await restart()).pending).map((entry) => entry.comments.map((note) => note.feedback))).toEqual([["Unset host.", "Both.", "Local host."]]);
+	});
+
 	it("reads past malformed saved data, keeping what is whole", async () => {
 		window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 2, artifacts: {
 			ok: { sessionId: "session-1", path: "notes.md", name: "notes.md", comments: [
@@ -108,7 +118,7 @@ describe("artifact comments store", () => {
 			noSession: { path: "x.md", name: "x.md", comments: [{ id: "c3", place: { kind: "file" }, feedback: "x", createdAt: "x" }] },
 			notAnObject: 7,
 		} }));
-		expect(Object.values((await restart()).pending).map((entry) => entry.comments.map((comment) => comment.feedback))).toEqual([["Whole.", "Same id again."]]);
+		expect(Object.values((await restart()).pending).map((entry) => entry.comments.map((comment) => comment.feedback))).toEqual([["Whole."]]);
 		window.localStorage.setItem(STORAGE_KEY, "not json");
 		window.localStorage.setItem(LEGACY_STORAGE_KEY, "[1, 2]");
 		expect((await restart()).pending).toEqual({});
@@ -175,6 +185,42 @@ describe("artifact comments store", () => {
 		// Deleting the untracked file by its path leaves nothing.
 		store.pruneArtifact("session-1", "draft.md");
 		expect(useArtifactCommentsStore.getState().pending).toEqual({});
+	});
+
+	it("keeps notes kept by a path another file was renamed from when the file there now is deleted", () => {
+		const store = useArtifactCommentsStore.getState();
+		// Notes on old.md from before AO tracked files: A moved to new.md, and B now has old.md.
+		const legacy = artifactCommentsKey("session-1", "old.md");
+		store.add(legacy, { sessionId: "session-1", path: "old.md", name: "old.md" }, { place: { kind: "file" }, feedback: "Whose?" });
+		const files = [{ id: "art-a", path: "new.md", previousPaths: ["old.md"] }, { id: "art-b", path: "old.md" }];
+		const shared = artifactRenameContext(files[1]!, listArtifactPaths(files)).pathShared;
+		expect(shared).toBe(true);
+		store.pruneArtifact("session-1", "old.md", undefined, "art-b", shared);
+		expect(useArtifactCommentsStore.getState().pending[legacy]).toBeDefined();
+		store.pruneArtifact("session-1", "old.md", undefined, "art-b");
+		expect(useArtifactCommentsStore.getState().pending[legacy]).toBeUndefined();
+	});
+
+	it("names a tracked file's notes as its session now lists it, renamed with no view open", () => {
+		const store = useArtifactCommentsStore.getState();
+		const tracked = artifactCommentsKey("session-1", "draft.md", undefined, "art-1");
+		store.add(tracked, { sessionId: "session-1", artifactId: "art-1", path: "draft.md", name: "draft.md" }, { place: { kind: "file" }, feedback: "Tighten it." });
+		const untracked = artifactCommentsKey("session-1", "loose.md");
+		store.add(untracked, { sessionId: "session-1", path: "loose.md", name: "loose.md" }, { place: { kind: "file" }, feedback: "Keep." });
+		store.follow("session-1", undefined, [{ id: "art-1", path: "final.md", name: "final.md" }, { path: "loose.md", name: "loose.md" }]);
+		const { pending } = useArtifactCommentsStore.getState();
+		expect(pending[tracked]).toMatchObject({ path: "final.md", name: "final.md" });
+		expect(pending[untracked]).toMatchObject({ path: "loose.md" });
+		expect(saved()[tracked]?.path).toBe("final.md");
+		const carried = takeSessionArtifactComments("session-1", undefined, "", 64 * 1024)!;
+		expect(parseArtifactCommentMessage(carried.text)?.batches.map((batch) => batch.path)).toEqual(["final.md", "loose.md"]);
+	});
+
+	it("takes a path a file was renamed from only while no other file was renamed from it too", () => {
+		const files = [{ id: "art-x", path: "x.html", previousPaths: ["draft.html"] }, { id: "art-y", path: "y.html", previousPaths: ["draft.html"] }, { id: "art-z", path: "z.html", previousPaths: ["zed.html"] }];
+		const listed = listArtifactPaths(files);
+		expect(artifactRenameContext(files[0]!, listed).previousPaths).toEqual([]);
+		expect(artifactRenameContext(files[2]!, listed).previousPaths).toEqual(["zed.html"]);
 	});
 
 	it("names this computer the same way whether a view says local or nothing", () => {

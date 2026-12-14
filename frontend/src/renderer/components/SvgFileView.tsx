@@ -20,7 +20,8 @@ export function SvgFileView({ content, notes = false, path }: { content: string;
 			// On the checkerboard, as there, so a transparent drawing reads.
 			// oxlint-disable-next-line shadcn/no-arbitrary-values, shadcn/no-inline-styles -- the plain view's own 70vh and checkerboard, below
 			<div className="grid h-[70vh] min-h-48 min-w-0 grid-rows-1 overflow-hidden p-3" data-testid="svg-note-view" style={{ background: IMAGE_CHECKERBOARD }}>
-				<LocalArtifactMediaComments key={src} kind="image" onError={() => setFailedSrc(src)} queue={queue} src={src} title={path} />
+				{/* Not remade when the agent rewrites the drawing: a note being written keeps its place and text. */}
+				<LocalArtifactMediaComments kind="image" onError={() => setFailedSrc(src)} queue={queue} src={src} title={path} />
 			</div>
 		);
 	}

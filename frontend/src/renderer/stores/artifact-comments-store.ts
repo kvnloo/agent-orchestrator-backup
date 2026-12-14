@@ -66,6 +66,12 @@ function validComments(comments: unknown): PendingArtifactComment[] {
 		&& (comment.stamp === undefined || typeof comment.stamp === "string"));
 }
 
+/** `kept`, then the comments of `more` it lacks: one comment per id, the first kept. */
+function mergeComments(kept: readonly PendingArtifactComment[], more: readonly PendingArtifactComment[]): PendingArtifactComment[] {
+	const known = new Set<string>();
+	return [...kept, ...more].filter((comment) => !known.has(comment.id) && Boolean(known.add(comment.id)));
+}
+
 function optionalString(value: unknown): string | undefined {
 	return typeof value === "string" && value ? value : undefined;
 }
@@ -86,8 +92,7 @@ function readSaved(raw: string): Record<string, PendingArtifact> {
 		const owner: ArtifactCommentsOwner = { sessionId: entry.sessionId, hostId: artifactCommentsHost(optionalString(entry.hostId)), artifactId: optionalString(entry.artifactId), path: entry.path, name: entry.name };
 		// Keyed again from what it holds, so a hand-edited or stale key cannot misfile it.
 		const key = artifactCommentsKey(owner.sessionId, owner.path, owner.hostId, owner.artifactId);
-		const known = new Set((pending[key]?.comments ?? []).map((comment) => comment.id));
-		pending[key] = { ...owner, comments: [...(pending[key]?.comments ?? []), ...comments.filter((comment) => !known.has(comment.id))] };
+		pending[key] = { ...owner, comments: mergeComments(pending[key]?.comments ?? [], comments) };
 	}
 	return pending;
 }
@@ -104,7 +109,9 @@ function readLegacy(raw: string): Record<string, PendingArtifact> {
 		const valid = validComments(comments);
 		if (typeof name !== "string" || valid.length === 0) continue;
 		const owner: ArtifactCommentsOwner = { sessionId: parts[1], hostId: artifactCommentsHost(parts[0]), path: parts[2], name };
-		pending[artifactCommentsKey(owner.sessionId, owner.path, owner.hostId)] = { ...owner, comments: valid };
+		const key = artifactCommentsKey(owner.sessionId, owner.path, owner.hostId);
+		// Keys could name this computer two ways: lists that meet keep all their comments.
+		pending[key] = { ...owner, comments: mergeComments(pending[key]?.comments ?? [], valid) };
 	}
 	return pending;
 }
@@ -135,8 +142,7 @@ function readPending(): Record<string, PendingArtifact> {
 		if (legacy !== null) {
 			const moved = readLegacy(legacy);
 			for (const [key, entry] of Object.entries(moved)) {
-				const known = new Set((pending[key]?.comments ?? []).map((comment) => comment.id));
-				pending[key] = { ...entry, ...pending[key], comments: [...(pending[key]?.comments ?? []), ...entry.comments.filter((comment) => !known.has(comment.id))] };
+				pending[key] = { ...entry, ...pending[key], comments: mergeComments(pending[key]?.comments ?? [], entry.comments) };
 			}
 			// Gone once the lists it held are written in the new place: now, or at the next save that succeeds.
 			legacyLeft = true;
@@ -202,6 +208,12 @@ type ArtifactCommentsState = {
 	 * path it was renamed from), and takes its current path and name.
 	 */
 	adopt: (key: string, owner: ArtifactCommentsOwner, from: readonly string[]) => void;
+	/**
+	 * Gives the session's tracked files' lists the path and name its artifact
+	 * list has for them now, so a file renamed while no view of it is open is
+	 * named as it is now in the chat box and in what is sent.
+	 */
+	follow: (sessionId: string, hostId: string | undefined, artifacts: readonly { id?: string; path: string; name: string }[]) => void;
 	/** Marks comments as on their way: out of view and out of any other send, still saved. */
 	markSending: (ids: readonly string[]) => void;
 	/** Their send failed: back in view, to send again. */
@@ -212,7 +224,8 @@ type ArtifactCommentsState = {
 	/** Drops every comment on a session's artifacts, as when the session is deleted. */
 	pruneSession: (sessionId: string, hostId?: string) => void;
 	/** Drops the comments on one of a session's files, as when the file is deleted: by its identity when AO tracks it. */
-	pruneArtifact: (sessionId: string, path: string, hostId?: string, artifactId?: string) => void;
+	/** `pathShared`: another file was renamed from `path`, so notes kept by that path alone may be its (`artifactRenameContext`). */
+	pruneArtifact: (sessionId: string, path: string, hostId?: string, artifactId?: string, pathShared?: boolean) => void;
 };
 
 /** `pending` with `key`'s list set to `comments` (gone when empty), saved. */
@@ -304,6 +317,20 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 		if (state.shown && sources.includes(state.shown.key)) moved.shown = { key, id: state.shown.id };
 		return moved;
 	}),
+	follow: (sessionId, hostId, artifacts) => set((state) => {
+		const host = artifactCommentsHost(hostId);
+		const byId = new Map(artifacts.flatMap((artifact) => artifact.id ? [[artifact.id, artifact] as const] : []));
+		let pending = state.pending;
+		for (const [key, entry] of Object.entries(state.pending)) {
+			const now = entry.artifactId && entry.sessionId === sessionId && entry.hostId === host ? byId.get(entry.artifactId) : undefined;
+			if (!now || (now.path === entry.path && now.name === entry.name)) continue;
+			if (pending === state.pending) pending = { ...pending };
+			pending[key] = { ...entry, path: now.path, name: now.name };
+		}
+		if (pending === state.pending) return state;
+		savePending(pending);
+		return { pending };
+	}),
 	markSending: (ids) => set((state) => {
 		const added = ids.filter((id) => !state.sending.includes(id));
 		return added.length > 0 ? { sending: [...state.sending, ...added] } : state;
@@ -322,9 +349,10 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 		return { pending: withComments(state.pending, key, artifact, artifact.comments.filter((comment) => state.sending.includes(comment.id))) };
 	}),
 	pruneSession: (sessionId, hostId) => set((state) => pruned(state, (entry) => entry.sessionId === sessionId && entry.hostId === artifactCommentsHost(hostId))),
-	pruneArtifact: (sessionId, path, hostId, artifactId) => set((state) => pruned(state, (entry) => entry.sessionId === sessionId && entry.hostId === artifactCommentsHost(hostId)
-		// A tracked file's list is its own wherever it was last seen; one kept by path is the file's at that path.
-		&& (entry.artifactId ? entry.artifactId === (artifactId || undefined) || (!artifactId && entry.path === path) : entry.path === path))),
+	pruneArtifact: (sessionId, path, hostId, artifactId, pathShared = false) => set((state) => pruned(state, (entry) => entry.sessionId === sessionId && entry.hostId === artifactCommentsHost(hostId)
+		// A tracked file's list is its own wherever it was last seen; one kept by path is the file's at that path,
+		// unless another file was renamed from it: then it may be that file's, and stays.
+		&& (entry.artifactId ? entry.artifactId === (artifactId || undefined) || (!artifactId && entry.path === path) : !pathShared && entry.path === path))),
 }));
 
 const NO_COMMENTS: readonly PendingArtifactComment[] = [];

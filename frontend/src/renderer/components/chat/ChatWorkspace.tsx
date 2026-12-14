@@ -125,7 +125,7 @@ import { revealSelectedTab, useTabScrollEdges } from "../../hooks/useTabScrollEd
 import { useSidebarChromeClearanceRef } from "../../hooks/useSidebarChromeGeometry";
 import { apiErrorCode, apiErrorMessage, getApiBaseUrl, subscribeApiBaseUrl } from "../../lib/api-client";
 import { SEND_REJECTION_CODES } from "../../lib/composer-send-failure";
-import { artifactCommentsHost } from "../../stores/artifact-comments-store";
+import { artifactCommentsHost, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import type { components } from "../../../api/schema";
 import { aoBridge } from "../../lib/bridge";
 import { isDialogOrMenuOpen } from "../../lib/dom-selectors";
@@ -1169,6 +1169,11 @@ function ChatWorkspaceContent({
 	const artifactNotes = notesHere ? sessionNotes : NO_ARTIFACT_NOTES;
 	const notesHostRef = useRef(activeRemoteHostId);
 	notesHostRef.current = activeRemoteHostId;
+	// A file renamed while no view of it is open: its notes take the name it has now.
+	const notedArtifacts = notesHere ? session?.artifactFiles : undefined;
+	useEffect(() => {
+		if (notedArtifacts) useArtifactCommentsStore.getState().follow(snapshot.sessionId, activeRemoteHostId, notedArtifacts);
+	}, [activeRemoteHostId, notedArtifacts, snapshot.sessionId]);
 	const chatLogin = useChatLogin({
 		snapshot,
 		retryable: retryableTurns,
@@ -1706,7 +1711,9 @@ function ChatWorkspaceContent({
 		// A retry or recovery carries what its first attempt did, and nothing added since:
 		// that attempt may have arrived as it was.
 		if (earlier) {
-			if (earlier.typed !== typed || earlier.carried.ids.length === 0) return null;
+			// One that carried notes sends their text again, even once they are settled (an
+			// accepted send the composer still holds): a changed message under its id would be refused.
+			if (earlier.typed !== typed || earlier.carried.text === typed) return null;
 			remarkCarriedArtifactComments(earlier.carried);
 			return earlier.carried;
 		}
@@ -1727,8 +1734,13 @@ function ChatWorkspaceContent({
 	const settleCarried = useCallback((messageId: string | undefined, carried: CarriedArtifactComments, outcome: "accepted" | "refused" | "unknown") => {
 		if (outcome === "accepted") settleCarriedArtifactComments(carried);
 		else releaseCarriedArtifactComments(carried);
-		if (outcome !== "unknown" && messageId) forgetCarriedByMessage([messageId]);
-	}, []);
+		if (outcome === "unknown" || !messageId) return;
+		const saved = outcome === "accepted" && draftPersistenceAvailable ? readCarriedByMessage()[messageId] : undefined;
+		// Accepted: the composer may still hold the message, to retry if it could not note that.
+		// Its text is kept, without notes, until the composer lets it go (pruneCarried).
+		if (saved) setCarriedByMessage(messageId, { ...saved, carried: { ids: [], text: saved.carried.text } });
+		else forgetCarriedByMessage([messageId]);
+	}, [draftPersistenceAvailable]);
 	const sendWithRoute = useStableCallback(
 		async (
 			capturedQueueEdit: typeof queueEdit,
@@ -1972,7 +1984,8 @@ function ChatWorkspaceContent({
 		for (const [id, { notes }] of forgottenCarriedRef.current) {
 			if (!acceptedClientMessageIds.has(id)) continue;
 			forgottenCarriedRef.current.delete(id);
-			settleCarriedArtifactComments({ ids: unchangedArtifactNoteIds(notes), text: "" });
+			// Settled even while another send carries one: that send's refusal must not bring it back.
+			settleCarriedArtifactComments({ ids: unchangedArtifactNoteIds(notes, true), text: "" });
 		}
 	}, [acceptedClientMessageIds, notesHere]);
 	// Messages a closed chat left that its composer no longer keeps (discarded, or sent): their notes

@@ -84,6 +84,7 @@ export function ArtifactActionsMenu({
 	artifact,
 	downloadUrl,
 	hostId,
+	notesPathShared,
 	session,
 	viewingHistoricalVersion = false,
 	iconOnly = false,
@@ -105,6 +106,8 @@ export function ArtifactActionsMenu({
 	downloadUrl?: string;
 	hostId?: string;
 	session: Pick<WorkspaceSession, "id" | "cloud">;
+	/** Another of the session's files was renamed from this one's path: deleting it keeps the notes kept by that path alone. */
+	notesPathShared?: boolean;
 	viewingHistoricalVersion?: boolean;
 	iconOnly?: boolean;
 	/** Draws the icon-only trigger as a vertical ellipsis. */
@@ -174,7 +177,7 @@ export function ArtifactActionsMenu({
 				? cloudClient.deleteSessionArtifact(session.cloud.orgId, session.id, artifact.path).catch((error: unknown) => { throw artifactChangeError(error, t("artifacts.viewOnly")); })
 				: deleteSessionArtifactFile({ path: artifact.path, sessionId: session.id, hostId }));
 			// Unsent comments on it have nothing left to point at.
-			useArtifactCommentsStore.getState().pruneArtifact(session.id, artifact.path, session.cloud ? undefined : hostId, artifact.id);
+			useArtifactCommentsStore.getState().pruneArtifact(session.id, artifact.path, session.cloud ? undefined : hostId, artifact.id, notesPathShared);
 			return links.unpublish();
 		},
 		onSuccess: async (linksLive) => {

@@ -7102,6 +7102,8 @@
 	"artifactComments.local.count_one": "{{count}} 条评论",
 	"artifactComments.local.count_other": "{{count}} 条评论",
 	"artifactComments.local.pickOn": "评论此文件的某一部分",
+	"artifactComments.dock.tooLong": "此消息太长，无法从这里发送。请缩短，或从会话的聊天中发送。",
+	"artifactComments.local.showInFile": "在文件中显示",
 	"artifactComments.local.tooLong": "这些备注太长，无法从这里发送。请从会话的聊天中发送。",
 	"artifactComments.local.pickOff": "停止评论",
 	"automations.whenCalled": "被调用时",

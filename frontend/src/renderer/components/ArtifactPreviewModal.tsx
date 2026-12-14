@@ -1,5 +1,5 @@
 import { ArrowUpRight, ExternalLink, MessageSquarePlus } from "@/components/app-icons";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { isInlineArtifactUrl } from "../../shared/agent-page-url";
 import { useArtifactFileChanges } from "../hooks/useArtifactFileChanges";
@@ -11,7 +11,8 @@ import { useArtifactFrameEscape } from "../lib/artifact-escape";
 import { artifactKey, canChangeSessionArtifacts, type ArtifactRow } from "../lib/artifacts";
 import type { ArtifactMenuAction } from "../lib/artifact-menu";
 import { useCloudMeUserId } from "../hooks/useCloudMeUserId";
-import { artifactCommentsKey } from "../stores/artifact-comments-store";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
+import { artifactRenameContext, listArtifactPaths } from "../lib/artifact-note-paths";
 import { ArtifactChatDock, DAEMON_SEND_MAX_BYTES, daemonSessionSender } from "./artifact-comments/ArtifactChatDock";
 import { closeOneNoteLayer } from "./artifact-comments/ArtifactNoteBox";
 import { ArtifactOverlayContext, overlayInside } from "./artifact-comments/artifact-overlay";
@@ -39,8 +40,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 import { ArtifactFindScope } from "./ArtifactFindScope";
 
-export function ArtifactPreviewModal({ artifact, projectName, onClose, onSharedFailed, onSharedViewed, sharedUnavailableAction }: {
+export function ArtifactPreviewModal({ artifact, projectName, onClose, onSharedFailed, onSharedViewed, sessionArtifacts, sharedUnavailableAction }: {
 	artifact: ArtifactRow | null;
+	/** The files its session lists, the previewed one among them: which notes kept by path are its own. */
+	sessionArtifacts?: readonly ArtifactRow[];
 	projectName: string;
 	onClose: () => void;
 	/** Someone else's link opened for this account (see SharedArtifactFrame's onViewed). */
@@ -138,6 +141,7 @@ export function ArtifactPreviewModal({ artifact, projectName, onClose, onSharedF
 							<ArtifactActionsMenu
 								artifact={artifact}
 								hostId={artifact.hostId}
+								notesPathShared={artifactRenameContext(artifact, listArtifactPaths(sessionArtifacts ?? [artifact])).pathShared}
 								session={{ id: artifact.sessionId, cloud: artifact.cloud }}
 								iconOnly
 								verticalDots
@@ -167,7 +171,7 @@ export function ArtifactPreviewModal({ artifact, projectName, onClose, onSharedF
 						<ArtifactFindScope identity={artifactKey(artifact)} enabled={!artifact.cloud && !artifact.hostId && !artifact.shared}>
 							{artifact.shared
 								? <SharedArtifactFrame key={artifactKey(artifact)} linkId={artifact.shared.linkId} onFailed={onSharedFailed} onViewed={onSharedViewed} title={artifact.name} unavailableAction={sharedUnavailableAction} />
-								: <ArtifactPreviewBody artifact={artifact} key={artifactKey(artifact)} live={live} takesNotes={takesNotes} />}
+								: <ArtifactPreviewBody artifact={artifact} key={artifactKey(artifact)} live={live} sessionArtifacts={sessionArtifacts} takesNotes={takesNotes} />}
 						</ArtifactFindScope>
 						</ArtifactOverlayContext.Provider>
 					</div>
@@ -186,7 +190,7 @@ function notesPlaceable(artifact: ArtifactRow): boolean {
 }
 
 /** `live`: the file's session takes messages from this person, so its notes and feedback can go to it. */
-function ArtifactPreviewBody({ artifact, live, takesNotes }: { artifact: ArtifactRow; live: boolean; takesNotes: boolean }) {
+function ArtifactPreviewBody({ artifact, live, sessionArtifacts, takesNotes }: { artifact: ArtifactRow; live: boolean; sessionArtifacts?: readonly ArtifactRow[]; takesNotes: boolean }) {
 	const { t } = useTranslation();
 	const cloud = Boolean(artifact.cloud);
 	const access = useCloudArtifactAccess({ id: artifact.sessionId, cloud: artifact.cloud }, cloud);
@@ -194,8 +198,20 @@ function ArtifactPreviewBody({ artifact, live, takesNotes }: { artifact: Artifac
 	const { client: cloudClient } = useCloudCp(cloud);
 	const page = artifact.kind === "html" && artifact.inlineUrl && isInlineArtifactUrl(artifact.inlineUrl) ? artifact.inlineUrl : undefined;
 	const contentUrl = artifactContentUrl(artifact.sessionId, artifact.path, artifact.rawUrl);
-	// Comments follow the file by its identity, as in its session's viewer.
-	const identity = useMemo(() => ({ id: artifact.id, version: artifact.updatedAt }), [artifact.id, artifact.updatedAt]);
+	// Comments follow the file by its identity, as in its session's viewer, taking
+	// notes kept by path by the same rules.
+	const renamed = useMemo(() => artifactRenameContext(artifact, listArtifactPaths(sessionArtifacts ?? [artifact])), [artifact, sessionArtifacts]);
+	const notesHost = artifact.cloud ? undefined : artifact.hostId;
+	useEffect(() => {
+		if (sessionArtifacts) useArtifactCommentsStore.getState().follow(artifact.sessionId, notesHost, sessionArtifacts);
+	}, [artifact.sessionId, notesHost, sessionArtifacts]);
+	const previousPaths = renamed.previousPaths.join("\u0000");
+	const identity = useMemo(() => ({
+		id: artifact.id,
+		version: artifact.updatedAt,
+		previousPaths: previousPaths ? previousPaths.split("\u0000") : [],
+		...(renamed.pathShared ? { pathShared: true } : {}),
+	}), [artifact.id, artifact.updatedAt, previousPaths, renamed.pathShared]);
 	// The preview has no file menu: Add feedback is not offered here.
 	const menuActions = useRef<ArtifactMenuAction[]>([]);
 	// A file the agent rewrites while it is open shows the new content. The

@@ -137,7 +137,7 @@ export function ArtifactNoteBox({
 	return (
 		<TooltipProvider>
 			<div
-				className={cn(selectionToolbarClass, "w-80 flex-nowrap items-end gap-1 rounded-xl p-1", className)}
+				className={cn(selectionToolbarClass, "w-80 flex-nowrap items-end gap-1 rounded-(--radius-overlay) p-1", className)}
 				data-artifact-comment-ui=""
 				data-artifact-note-box=""
 				data-testid="artifact-note-box"
@@ -161,7 +161,13 @@ export function ArtifactNoteBox({
 					onBlur={() => {
 						if (!done.current) onDraft?.(text);
 					}}
-					onChange={(event) => setText(event.target.value)}
+					onChange={(event) => {
+						const next = event.target.value;
+						// Whether there is a comment yet is told as it changes, not only on leaving the box:
+						// a press outside that closes an empty box keeps a written one.
+						if (Boolean(next.trim()) !== Boolean(text.trim())) onDraft?.(next);
+						setText(next);
+					}}
 					onCopy={(event) => {
 						const copied = quoteToCopy(event.currentTarget);
 						if (copied === undefined) return;

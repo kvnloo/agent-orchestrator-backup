@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowUp, Check, Loader2 } from "@/components/app-icons";
 import { apiErrorException } from "../../lib/api-error-exception";
@@ -6,6 +6,7 @@ import { apiErrorMessage } from "../../lib/api-client";
 import { clientForSessionHost } from "../../lib/host-clients";
 import { cn } from "../../lib/utils";
 import { artifactCommentsHost } from "../../stores/artifact-comments-store";
+import { useUiStore } from "../../stores/ui-store";
 import {
 	ArtifactNotesCards,
 	heldArtifactNoteIds,
@@ -38,6 +39,17 @@ export function daemonSessionSender(sessionId: string, hostId: string | undefine
 // preview or leaving full screen does not lose it.
 const typedBySession = new Map<string, string>();
 
+// The docks open for each session, told when a send from any of them fails: one opened
+// while it sent shows the error, and the text if it has none of its own.
+type SendFailure = { error: string; text: string };
+const failureListeners = new Map<string, Set<(failure: SendFailure) => void>>();
+
+function sendFailed(draftKey: string, failure: SendFailure) {
+	for (const listener of failureListeners.get(draftKey) ?? []) listener(failure);
+}
+
+const utf8 = new TextEncoder();
+
 /**
  * A small chat box for an artifact viewed away from its session's chat (full
  * screen, the Artifacts page): the session's notes waiting to be sent, one
@@ -67,6 +79,21 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 	const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
 	const [error, setError] = useState("");
 	const sending = status === "sending";
+	const enterSends = useUiStore((state) => state.chatSendKeyMode === "enter");
+	useEffect(() => {
+		const listener = (failure: SendFailure) => {
+			setTextState((current) => current || failure.text);
+			setError(failure.error);
+			setStatus("error");
+		};
+		const listeners = failureListeners.get(draftKey) ?? new Set();
+		failureListeners.set(draftKey, listeners);
+		listeners.add(listener);
+		return () => {
+			listeners.delete(listener);
+			if (listeners.size === 0) failureListeners.delete(draftKey);
+		};
+	}, [draftKey]);
 	// Notes a chat message awaiting its outcome carried wait for that message's retry.
 	// Read from storage when the notes change (a message carrying some marks them), not per keystroke.
 	const held = useMemo(() => heldArtifactNoteIds(sessionId, hostId), [hostId, notes, sessionId]);
@@ -84,6 +111,12 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 			return;
 		}
 		if (!carried && !typed) return;
+		const message = carried?.text ?? typed;
+		if (maxBytes !== undefined && utf8.encode(message).length > maxBytes) {
+			setError(t("artifactComments.dock.tooLong"));
+			setStatus("error");
+			return;
+		}
 		setStatus("sending");
 		setError("");
 		// Sent text is no longer kept for the session: a dock opened again while this sends
@@ -91,15 +124,18 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 		const kept = text;
 		if (typed) typedBySession.delete(draftKey);
 		try {
-			await send(carried?.text ?? typed);
+			await send(message);
 			if (carried) settleCarriedArtifactComments(carried);
-			setText("");
+			// This dock's text only: what a dock opened meanwhile keeps for the session stays.
+			setTextState("");
 			setStatus("sent");
 		} catch (sendError) {
 			if (carried) releaseCarriedArtifactComments(carried);
 			if (typed && !typedBySession.has(draftKey)) typedBySession.set(draftKey, kept);
-			setError(apiErrorMessage(sendError, t("remote.sendFailed")));
+			const failure = { error: apiErrorMessage(sendError, t("remote.sendFailed")), text: typed ? kept : "" };
+			setError(failure.error);
 			setStatus("error");
+			sendFailed(draftKey, failure);
 		}
 	};
 	return (
@@ -125,7 +161,9 @@ export function ArtifactChatDock({ className, hostId, maxBytes, onOpenSession, s
 						if (status !== "sending") setStatus("idle");
 					}}
 					onKeyDown={(event) => {
-						if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing) {
+						if (event.key !== "Enter" || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return;
+						// Enter sends, or Cmd/Ctrl+Enter, as the chat's setting says.
+						if (enterSends || event.metaKey || event.ctrlKey) {
 							event.preventDefault();
 							void submit();
 						}

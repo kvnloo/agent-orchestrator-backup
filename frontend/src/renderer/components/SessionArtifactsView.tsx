@@ -41,7 +41,7 @@ import { closeOneNoteLayer } from "./artifact-comments/ArtifactNoteBox";
 import { ArtifactOverlayContext } from "./artifact-comments/artifact-overlay";
 import type { ArtifactIdentity } from "../hooks/useArtifactCommentQueue";
 import { ArtifactPageFeedback } from "./ArtifactPageFeedback";
-import { artifactCommentsKey } from "../stores/artifact-comments-store";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { sharedArtifactLinkId } from "../../../../packages/shared/artifacts/shared-artifact-link";
 import { ArtifactGalleryCard } from "./ArtifactGalleryCard";
 import { ArtifactFindScope } from "./ArtifactFindScope";
@@ -55,6 +55,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { BrowserIcon } from "./icons";
 import { PanelMessage, RetryButton } from "./WorkspaceDiffView";
 import { GridSpacer, useVirtualGridRows } from "../hooks/useVirtualGridRows";
+import { artifactRenameContext, listArtifactPaths, type ListedArtifactPaths } from "../lib/artifact-note-paths";
 
 export type ArtifactOpenRequest = { feedback?: boolean; key: number; path: string };
 
@@ -656,21 +657,18 @@ function ArtifactViewerBody({
  * The session's files as listed now: their paths, and the paths each tracked
  * one was renamed from, so a path one file left is not taken for another's.
  */
-type ListedArtifactPaths = { paths: ReadonlySet<string>; renamedFrom: ReadonlyMap<string, readonly string[]> };
 const ListedArtifactPathsContext = createContext<ListedArtifactPaths>({ paths: new Set(), renamedFrom: new Map() });
 
 /**
  * The artifact's identity and version, kept the same object while they are,
- * for its comments' list. A path it was renamed from that another listed file
- * now has is that file's: comments kept under it are not this one's. And
- * comments kept under its own path, when another file was renamed from that
- * path, may be either file's: neither takes them, and they stay in the chat
- * box under that path's name for the user to send or remove.
+ * for its comments' list, with which notes kept by path are its own
+ * (`artifactRenameContext`).
  */
 function useArtifactIdentity(artifact: SessionArtifact): ArtifactIdentity {
 	const listed = useContext(ListedArtifactPathsContext);
-	const previousPaths = (artifact.previousPaths ?? []).filter((previous) => !listed.paths.has(previous)).join("\u0000");
-	const pathShared = (listed.renamedFrom.get(artifact.path) ?? []).some((other) => other !== artifact.id);
+	const context = artifactRenameContext(artifact, listed);
+	const previousPaths = context.previousPaths.join("\u0000");
+	const pathShared = context.pathShared;
 	return useMemo(() => ({
 		id: artifact.id,
 		previousPaths: previousPaths ? previousPaths.split("\u0000") : [],
@@ -951,13 +949,10 @@ export function SessionArtifactsView({
 	// A file renamed while it is open, or opened by a link from before its
 	// rename, is found by the path it had.
 	const listed = selectedPath === null ? undefined : artifactAtPath(artifacts, selectedPath);
-	const listedPaths = useMemo((): ListedArtifactPaths => {
-		const renamedFrom = new Map<string, string[]>();
-		for (const artifact of artifacts) {
-			for (const previous of artifact.id ? artifact.previousPaths ?? [] : []) renamedFrom.set(previous, [...(renamedFrom.get(previous) ?? []), artifact.id!]);
-		}
-		return { paths: new Set(artifacts.map((artifact) => artifact.path)), renamedFrom };
-	}, [artifacts]);
+	const listedPaths = useMemo(() => listArtifactPaths(artifacts), [artifacts]);
+	// Notes on a file renamed while it was not open take the name it has now.
+	const notesHost = cloud ? undefined : hostId;
+	useEffect(() => useArtifactCommentsStore.getState().follow(session.id, notesHost, artifacts), [artifacts, notesHost, session.id]);
 	// The awaited file is listed once the lookup finds it, under its own path
 	// or, renamed since the link was written, under a new one.
 	if (awaitedPath !== null && listed) setAwaitedPath(null);
@@ -1089,7 +1084,7 @@ export function SessionArtifactsView({
 					>
 						<ChevronLeft aria-hidden="true" className="size-icon-sm" />
 					</Button>
-					<ArtifactActionsMenu artifact={selected} viewingHistoricalVersion={previewVersion !== null} downloadUrl={listed?.rawUrl} className="w-fit min-w-0 max-w-full shrink justify-start" hostId={hostId} key={selected.path} session={session}>
+					<ArtifactActionsMenu artifact={selected} viewingHistoricalVersion={previewVersion !== null} downloadUrl={listed?.rawUrl} className="w-fit min-w-0 max-w-full shrink justify-start" hostId={hostId} key={selected.path} notesPathShared={artifactRenameContext(selected, listedPaths).pathShared} session={session}>
 						<ArtifactViewMenuItems
 							fileActions={fileMenuActions}
 							history={(fileMediaKind(selected.path) ? session.cloud || (hostId && !hostServesMediaVersions) : selectedFile.data?.binary) ? null : (
@@ -1240,7 +1235,8 @@ export function SessionArtifactsView({
 				</div>
 				{/* Full screen hides the session's chat, and a session in a terminal has none: its notes
 				    and a line to the agent come along. */}
-				{(fullscreen || !hasChatSurface) && owner && !archived && !commentsSlug ? (
+				{/* Not on a published file, whether or not its comments can be shown now. */}
+				{(fullscreen || !hasChatSurface) && owner && !archived && !publishedUrl ? (
 					<ArtifactChatDock hostId={hostId} maxBytes={cloud ? undefined : DAEMON_SEND_MAX_BYTES} onOpenSession={fullscreen ? exitFullscreen : undefined} send={dockSend} sessionId={session.id} />
 				) : null}
 			</ArtifactViewerFrame>
@@ -1282,6 +1278,7 @@ export function SessionArtifactsView({
 								actions={artifact.bundle ? null : <ArtifactActionsMenu
 									artifact={artifact}
 									hostId={hostId}
+									notesPathShared={artifactRenameContext(artifact, listedPaths).pathShared}
 									session={session}
 									iconOnly
 									variant="sidebar"

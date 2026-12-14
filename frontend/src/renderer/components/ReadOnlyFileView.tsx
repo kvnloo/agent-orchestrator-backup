@@ -137,12 +137,36 @@ export function ReadOnlyFileView({
 	const { ask: askAboutSelection, source: selectionSource } = codeSelection;
 	useEffect(() => {
 		if (!notesOnLines) return;
+		// A selection made with Shift and the arrow keys is still growing while Shift is held:
+		// its box opens once Shift is let go, as a dragged one's does on release.
+		let extending = false;
 		const open = () => {
 			const current = selectionSource.get();
-			if (current && !current.dragging) askAboutSelection();
+			if (current && !current.dragging && !extending) askAboutSelection();
 		};
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Shift") extending = true;
+		};
+		const onKeyUp = (event: KeyboardEvent) => {
+			if (event.key !== "Shift") return;
+			extending = false;
+			open();
+		};
+		// Focus leaving the window loses the key's release: Shift counts as let go.
+		const onBlur = () => {
+			extending = false;
+		};
+		document.addEventListener("keydown", onKeyDown, true);
+		document.addEventListener("keyup", onKeyUp, true);
+		window.addEventListener("blur", onBlur);
 		open();
-		return selectionSource.subscribe(open);
+		const unsubscribe = selectionSource.subscribe(open);
+		return () => {
+			unsubscribe();
+			document.removeEventListener("keydown", onKeyDown, true);
+			document.removeEventListener("keyup", onKeyUp, true);
+			window.removeEventListener("blur", onBlur);
+		};
 	}, [askAboutSelection, notesOnLines, selectionSource]);
 	const onPostRender = useLatestCallback(() => {
 		gutterHover.restoreAfterRender();

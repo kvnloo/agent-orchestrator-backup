@@ -129,8 +129,18 @@ describe("ArtifactNoteBox", () => {
 		const added = setup();
 		await userEvent.type(added.textbox, "Whole thought{Enter}");
 		expect(added.onAdd).toHaveBeenCalledOnce();
+		// Told once, when it first held a comment; nothing once added.
+		expect(added.onDraft.mock.calls).toEqual([["W"]]);
 		added.view.unmount();
-		expect(added.onDraft).not.toHaveBeenCalled();
+		expect(added.onDraft.mock.calls).toEqual([["W"]]);
+	});
+
+	it("tells as it is typed whether it holds a comment, so a press outside keeps a written one", async () => {
+		const { onDraft, textbox } = setup();
+		await userEvent.type(textbox, "Ok");
+		expect(onDraft.mock.calls).toEqual([["O"]]);
+		await userEvent.clear(textbox);
+		expect(onDraft.mock.calls).toEqual([["O"], [""]]);
 	});
 
 	it("copies the quote it is on when its own text has nothing selected", () => {

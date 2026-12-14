@@ -106,7 +106,8 @@ export function useDismissShown(cardRef: RefObject<HTMLElement | null>, open: bo
 			return Boolean(dialog && !(cardRef.current && dialog.contains(cardRef.current)));
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape" || inDialog(event.target)) return;
+			// An Escape that ends an IME composition is the editor's, not a close.
+			if (event.key !== "Escape" || event.isComposing || inDialog(event.target)) return;
 			event.preventDefault();
 			setShown(null);
 		};
@@ -142,9 +143,13 @@ function ShownCommentPopover({ comment, queue, range }: { comment: PendingArtifa
 		place();
 		document.addEventListener("scroll", place, true);
 		window.addEventListener("resize", place);
+		// Its box grows as the comment wraps: placed again, so it stays in view.
+		const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+		resized?.observe(card);
 		return () => {
 			document.removeEventListener("scroll", place, true);
 			window.removeEventListener("resize", place);
+			resized?.disconnect();
 		};
 	}, [overlay, range]);
 	return createPortal(
@@ -200,7 +205,19 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 		const lined = numbered.filter(({ comment }) => comment.place.kind === "line");
 		const { Highlight, registry } = highlights();
 		let frame = 0;
+		// Code draws its rows in a shadow tree the page's observers do not see into: watched
+		// once it is there, so a row growing or one added above a line note (a note box
+		// opening, its text wrapping) moves the note's pin.
+		let watchedRows: ShadowRoot | null = null;
+		const watchRows = () => {
+			const rows = lined.length > 0 ? container.querySelector("diffs-container")?.shadowRoot : null;
+			if (!rows || rows === watchedRows) return;
+			watchedRows = rows;
+			rowMutations?.observe(rows, { childList: true, subtree: true });
+			for (const child of rows.children) resize?.observe(child);
+		};
 		const place = () => {
+			watchRows();
 			// The page's text is read once for every comment.
 			const index = quoted.length > 0 ? quoteIndex(container) : undefined;
 			const found = quoted.flatMap(({ comment, number }) => {
@@ -224,7 +241,6 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 			window.cancelAnimationFrame(frame);
 			frame = window.requestAnimationFrame(place);
 		};
-		place();
 		// The page renders after its text arrives, and reflows as the pane resizes.
 		// Its own pins and popover changing do not move the text.
 		const mutations = typeof MutationObserver === "undefined" || quoted.length + lined.length === 0 ? null : new MutationObserver((list) => {
@@ -233,6 +249,8 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 		mutations?.observe(container, { childList: true, subtree: true, characterData: true });
 		const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
 		resize?.observe(container);
+		const rowMutations = typeof MutationObserver === "undefined" || lined.length === 0 ? null : new MutationObserver(later);
+		place();
 		// Code draws its lines in its own shadow tree, which grows the content as they arrive.
 		if (lined.length > 0 && container.firstElementChild) resize?.observe(container.firstElementChild);
 		// A PDF scrolls its pages inside the view: its pins move with them. The view's own
@@ -245,6 +263,7 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 			container.removeEventListener("scroll", scrolled, true);
 			window.cancelAnimationFrame(frame);
 			mutations?.disconnect();
+			rowMutations?.disconnect();
 			resize?.disconnect();
 			highlights().registry?.delete(HIGHLIGHT_NAME);
 		};

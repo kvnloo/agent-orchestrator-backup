@@ -19,7 +19,8 @@ import { ShownLocalNote, useDismissShown } from "./LocalArtifactComments";
  */
 export const LocalMediaCommentsContext = createContext<ArtifactCommentQueue | null>(null);
 
-const BOX_CLASS = "absolute right-2 z-overlay max-w-[calc(100%-1rem)]";
+// The box itself takes the stage's width less its margins, at most its own: never wider than a narrow pane.
+const BOX_CLASS = "absolute right-2 z-overlay w-80 max-w-[calc(100%-1rem)]";
 
 /** An unsent comment drawn as an open thread of one, so the media draws its pin, box or seek-bar badge. */
 function asThread(comment: PendingArtifactComment): ArtifactCommentThread | null {
@@ -86,7 +87,21 @@ export function LocalArtifactMediaComments({ active, crossOrigin, kind, onError,
 		const stage = stageRef.current;
 		const card = cardRef.current;
 		if ((!picked && !shown) || !stage || !card) return setPlacement(null);
-		setPlacement(placeCommentsPopover(selection, stage.clientHeight, card.offsetHeight));
+		const place = () => {
+			// The selection is measured on screen, where a zoomed file is scaled; the box is placed
+			// inside the stage, which is not: the selection is brought back to the stage's scale.
+			const onScreen = stage.getBoundingClientRect().height;
+			const scale = onScreen > 0 && stage.clientHeight > 0 ? onScreen / stage.clientHeight : 1;
+			const local = selection && scale !== 1 ? { top: selection.top / scale, bottom: selection.bottom / scale } : selection;
+			setPlacement(placeCommentsPopover(local, stage.clientHeight, card.offsetHeight));
+		};
+		place();
+		// The box grows as its comment wraps, and the stage with the pane: placed again so it stays in.
+		if (typeof ResizeObserver === "undefined") return;
+		const resized = new ResizeObserver(place);
+		resized.observe(card);
+		resized.observe(stage);
+		return () => resized.disconnect();
 	}, [picked, selection, shown]);
 	useDismissShown(cardRef, Boolean(shown));
 	const close = () => setPicked(null);
@@ -129,6 +144,7 @@ export function LocalArtifactMediaComments({ active, crossOrigin, kind, onError,
 				>
 					{picked ? (
 						<ArtifactNoteBox
+							className="w-full"
 							key={artifactCommentAnchorKey(picked)}
 							label={t("chat.annotation.commentLabel")}
 							onAdd={(text) => {
@@ -137,7 +153,7 @@ export function LocalArtifactMediaComments({ active, crossOrigin, kind, onError,
 							}}
 							onClose={close}
 						/>
-					) : shown ? <ShownLocalNote comment={shown} key={shown.id} queue={queue} /> : null}
+					) : shown ? <ShownLocalNote className="w-full" comment={shown} key={shown.id} queue={queue} /> : null}
 				</div>
 			) : null}
 		</div>
