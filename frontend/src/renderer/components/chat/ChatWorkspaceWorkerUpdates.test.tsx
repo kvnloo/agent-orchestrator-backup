@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ChatWorkspace } from "./ChatWorkspace";
-import { formatMessageTimestamp } from "./ChatTimelineItems";
+import { formatMessageTimestamp, formatTime } from "./ChatTimelineItems";
 import { ChatLinkProvider, useChatLinkWorkspaces } from "./ChatMarkdown";
 import { usePlainReferences } from "./WorkerUpdates";
 import { workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
@@ -611,7 +611,8 @@ describe("background turns in the orchestrator chat", () => {
 		expect(within(rows[0]!).getByText("Noted.")).toBeInTheDocument();
 		// The line's header carries the date, so worker update rows under it show only the time.
 		const update = within(rows[0]!).getByTestId("worker-update");
-		expect(within(update).getByText(/\d{2}:\d{2}/).textContent).toMatch(/^\d{2}:\d{2}$/);
+		expect(within(update).getByText(formatTime(at(1)))).toBeInTheDocument();
+		expect(within(update).queryByText(formatMessageTimestamp(at(1)))).toBeNull();
 	});
 
 	it("keeps a report that still needs the user in view, and folds it once that worker moves on", () => {
