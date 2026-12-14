@@ -263,7 +263,8 @@ function ArtifactZoomControls({ controller }: { controller: ArtifactZoomControll
 		<div
 			aria-label={t("artifacts.zoom")}
 			className={cn(
-				"absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-px rounded-lg border border-(--color-border-overlay) bg-overlay p-0.5 text-popover-foreground shadow-(--shadow-popover)",
+				// Above an unpublished file's threads footer, when it has one.
+				"absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-px rounded-lg [:has([data-testid=local-threads-footer])>&]:bottom-14 border border-(--color-border-overlay) bg-overlay p-0.5 text-popover-foreground shadow-(--shadow-popover)",
 				"transition-opacity duration-(--duration-normal) ease-out motion-reduce:transition-none",
 				// Hidden, it still takes the pointer: hovering where it sits brings it
 				// back, even over a framed page whose own pointer moves never reach here.

@@ -113,9 +113,12 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 					{t("artifactComments.local.review")}
 					{open ? <ChevronDown aria-hidden="true" className="size-icon-sm" /> : <ChevronUp aria-hidden="true" className="size-icon-sm" />}
 				</Button>
-				<Button disabled={toAdd.length === 0} onClick={addAll} size="xs" type="button" variant="secondary">
-					{t("artifactComments.local.addAllToChat", { count: toAdd.length })}
-				</Button>
+				{/* Nothing left to add once every open thread is in the chat box. */}
+				{toAdd.length > 0 ? (
+					<Button onClick={addAll} size="xs" type="button" variant="secondary">
+						{t("artifactComments.local.addAllToChat", { count: toAdd.length })}
+					</Button>
+				) : null}
 			</div>
 		</div>
 	);
