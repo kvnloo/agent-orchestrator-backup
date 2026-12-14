@@ -32419,6 +32419,8 @@ components:
           type: string
         resolveError:
           type: string
+        rootManaged:
+          type: boolean
         sessionPrefix:
           type: string
       required:

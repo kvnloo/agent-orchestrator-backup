@@ -684,6 +684,8 @@ export type WorkspaceSummary = {
 	autoSpawnPauses?: import("../hooks/useAutoSpawnPauseNotice").AutoSpawnPause[];
 	/** How Orchestrator V2 shows the project; absent from daemons that predate V2. */
 	identity?: import("../../api/schema").components["schemas"]["OrchestratorIdentityView"];
+	/** The project's folder is one Orchestrator owns (a V2-made orchestrator's): it holds only Orchestrator's own files, never a repo. */
+	rootManaged?: boolean;
 	workspaceRepos?: WorkspaceRepoSummary[];
 	type?: "main" | "worktree";
 	orchestratorAgent?: AgentProvider;

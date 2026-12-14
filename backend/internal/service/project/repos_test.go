@@ -3,6 +3,7 @@ package project_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -495,5 +496,36 @@ func TestAddRepoRetryFinishesAFailedIgnoreCommit(t *testing.T) {
 	}
 	if committed := gitIn(t, owned.Path, "show", "HEAD:.gitignore"); !strings.Contains(committed, "site") {
 		t.Fatalf("committed .gitignore = %q, want the site entry", committed)
+	}
+}
+
+// The project list marks a project whose folder Orchestrator owns, so V2's
+// setup never suggests that folder as a repo to work in.
+func TestListMarksOrchestratorOwnedRoots(t *testing.T) {
+	ctx := context.Background()
+	f := newRepoFixture(t)
+	if _, err := f.mgr.Add(ctx, project.AddInput{Path: f.repo(t, "ao"), ProjectID: ptr("ao")}); err != nil {
+		t.Fatalf("add project: %v", err)
+	}
+	if _, err := f.mgr.Add(ctx, project.AddInput{Name: ptr("Docs bot"), Repos: []project.AddRepoInput{}}); err != nil {
+		t.Fatalf("create owned project: %v", err)
+	}
+	list, err := f.mgr.List(ctx)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	managed := map[domain.ProjectID]bool{}
+	for _, summary := range list {
+		managed[summary.ID] = summary.RootManaged
+	}
+	if len(managed) != 2 || managed["ao"] || !managed["docs-bot"] {
+		t.Fatalf("rootManaged by project = %v, want only docs-bot", managed)
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := strings.Count(string(raw), `"rootManaged":true`); got != 1 {
+		t.Fatalf("list JSON carries rootManaged %d times, want once: %s", got, raw)
 	}
 }

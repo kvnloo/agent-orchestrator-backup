@@ -15,6 +15,9 @@ type Summary struct {
 	// AutoSpawnPauses lists the harnesses whose automatic starts (tracker
 	// intake, schedules) stopped after three identical failures in a row.
 	AutoSpawnPauses []domain.AutoSpawnPause `json:"autoSpawnPauses,omitempty"`
+	// RootManaged is set when Path is a git root Orchestrator owns: it holds
+	// only Orchestrator's own files, so it is never a repo to work in.
+	RootManaged bool `json:"rootManaged,omitempty"`
 	// Bot is how Orchestrator V2 shows the project. V1 ignores it.
 	Identity *IdentityView `json:"identity,omitempty"`
 }

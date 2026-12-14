@@ -113,6 +113,28 @@ describe("BotSetup", () => {
 		expect(choices.slice(2)).toEqual(["Open a local folder", "Clone a repo", "Add later", "Continue"]);
 	});
 
+	it("never suggests a folder Orchestrator owns, such as another orchestrator's", () => {
+		state.workspaces = [
+			{ id: "p1", name: "api", path: "/src/api", kind: "local", sessions: [] },
+			{ id: "nova", name: "Nova", path: "/home/.ao/projects/nova", kind: "local", sessions: [], rootManaged: true },
+		];
+		render(<Harness />);
+		const choices = within(reposCard()).getAllByRole("button").map((button) => button.textContent);
+		expect(choices).toContain("Bapi");
+		expect(choices.some((choice) => choice?.includes("Nova"))).toBe(false);
+	});
+
+	it("doesn't suggest an orchestrator's own project as one of its repos", () => {
+		state.workspaces = [
+			{ id: "p1", name: "api", path: "/src/api", kind: "local", sessions: [] },
+			{ id: "self", name: "Self", path: "/src/self", kind: "local", sessions: [] },
+		];
+		render(<Harness withBot={{ ...bot, id: "self" }} />);
+		const choices = within(reposCard()).getAllByRole("button").map((button) => button.textContent);
+		expect(choices).toContain("Bapi");
+		expect(choices.some((choice) => choice?.includes("Self"))).toBe(false);
+	});
+
 	it("picks several repos, by click, letter and a local folder, then saves them on Continue", async () => {
 		render(<Harness />);
 		const card = reposCard();

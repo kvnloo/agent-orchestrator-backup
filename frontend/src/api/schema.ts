@@ -11306,6 +11306,7 @@ export interface components {
             orchestratorAgent?: string;
             path: string;
             resolveError?: string;
+            rootManaged?: boolean;
             sessionPrefix: string;
         };
         PromoteQueuedTurnResponse: {

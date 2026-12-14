@@ -422,11 +422,15 @@ export function BotSetup({ bot, record, onRecord }: {
 	const step = openSetupStep(record);
 	const busy = ops.savingRepos || checking;
 
+	// This machine's projects, as folders to suggest. Never the orchestrator's own
+	// project, nor any folder Orchestrator owns (a V2-made orchestrator's): those
+	// hold only Orchestrator's files, not a repo to coordinate.
 	const projects = useMemo(
 		() => workspaces
 			.filter((workspace) => !workspace.hostId && workspace.kind !== CLOUD_PROJECT_KIND && workspace.id !== STANDALONE_WORKSPACE_ID && !workspace.standaloneAgent && workspace.path)
+			.filter((workspace) => !workspace.rootManaged && workspace.id !== bot.id)
 			.map((workspace) => ({ path: workspace.path, name: workspace.name })),
-		[workspaces],
+		[workspaces, bot.id],
 	);
 	const candidates = useMemo(() => botRepoCandidates(ops.recentRepos, projects), [ops.recentRepos, projects]);
 	// Repos picked before Continue; it starts from the bot's own.

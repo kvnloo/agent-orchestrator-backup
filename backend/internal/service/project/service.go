@@ -214,6 +214,7 @@ func (m *Service) List(ctx context.Context) ([]Summary, error) {
 			SessionPrefix:     resolveSessionPrefix(row),
 			OrchestratorAgent: row.Config.Orchestrator.Harness,
 			FolderMissing:     folderMissing,
+			RootManaged:       row.RootManaged,
 		})
 		if view, ok := views[row.ID]; ok {
 			out[len(out)-1].Identity = &view
