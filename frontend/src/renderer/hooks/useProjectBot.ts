@@ -93,7 +93,7 @@ export function useEnsureChatOrchestrator(projectId: string, hostId?: string, en
 
 /**
  * Creates a project for a new orchestrator: an Orchestrator-owned root with no
- * repos yet, and its bot already set up in the chosen look. Resolves to the
+ * repos yet, and its identity already set up in the chosen look. Resolves to the
  * project's id.
  */
 export function useCreateOrchestratorProject() {
@@ -101,7 +101,7 @@ export function useCreateOrchestratorProject() {
 	return useMutation({
 		mutationFn: async ({ name, color }: { name: string; color: string }) => {
 			const { data, error } = await apiClient.POST("/api/v1/projects", {
-				body: { path: "", name, repos: [], config: { bot: { color, setUp: true } } },
+				body: { path: "", name, repos: [], config: { identity: { color, setUp: true } } },
 			});
 			if (error) throw error;
 			return data.project.id;
