@@ -656,4 +656,14 @@ describe("AgentModelCombobox", () => {
 		expect(onChange).toHaveBeenCalledWith("gemini-4-neon-high");
 		expect(onEffortChange).toHaveBeenCalledWith("high");
 	});
+
+	it("shows a folded Cursor thinking model at its saved effort, not its family's default", () => {
+		const onEffortChange = vi.fn();
+		renderCombobox([
+			{ id: "claude-4.6-opus", label: "Claude Opus 4.6", isDefault: true, efforts: ["high", "max"], defaultEffort: "high" },
+			{ id: "claude-4.6-opus-thinking", label: "Claude Opus 4.6 Thinking", efforts: ["high", "max"], defaultEffort: "high" },
+		], { agentId: "cursor", value: "claude-4.6-opus-thinking", preserveDefaultSelection: true, tuning: { effort: "max", onEffortChange } });
+		expect(screen.getByRole("button", { name: "Worker model" })).toHaveTextContent("Max");
+		expect(onEffortChange).not.toHaveBeenCalled();
+	});
 });

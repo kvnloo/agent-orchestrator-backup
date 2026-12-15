@@ -211,7 +211,7 @@ export function AgentModelCombobox({
 	const effectiveModel = explicitModel || defaultModel;
 	const found = families ? findModelVariant(families, effectiveModel) : undefined;
 	// A folded model saved with its effort apart shows at that effort; a variant id keeps its own.
-	const variant = found && explicitEffort && found.family.id === effectiveModel && found.family.efforts.includes(explicitEffort)
+	const variant = found && explicitEffort && found.variant.source === effectiveModel && found.family.efforts.includes(explicitEffort)
 		? { family: found.family, variant: pickModelVariant(found.family, { ...found.variant, effort: explicitEffort }) }
 		: found;
 	// The row a Cursor variant id shows as is its model's.

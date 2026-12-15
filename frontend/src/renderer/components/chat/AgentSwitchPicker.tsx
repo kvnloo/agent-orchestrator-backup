@@ -214,7 +214,7 @@ function variantSource(
 	const unavailable = new Set(models.filter((model) => model.unavailableReason).map((model) => model.id));
 	const found = findModelVariant(families, selectedId);
 	// A folded model saved with its effort apart shows at that effort; a variant id keeps its own.
-	const selected = found && savedEffort && found.family.id === selectedId && found.family.efforts.includes(savedEffort)
+	const selected = found && savedEffort && found.variant.source === selectedId && found.family.efforts.includes(savedEffort)
 		? { family: found.family, variant: pickModelVariant(found.family, { ...found.variant, effort: savedEffort }) }
 		: found;
 	const family = selected?.family;
