@@ -10162,11 +10162,6 @@ export interface components {
         ControllersListKeptArtifactsResponse: {
             sets: components["schemas"]["ControllersKeptArtifactsView"][];
         };
-        ControllersMarkSessionReadRequest: {
-            unread?: boolean;
-            /** Format: date-time */
-            upTo?: null | string;
-        };
         ControllersMoveImportTranscript: {
             agentSessionId: string;
             /** @description The folder the transcript was in on Orchestrator Cloud. For Claude Code its paths, and the sandbox's working directory, become this machine's. */
@@ -11815,6 +11810,11 @@ export interface components {
              * @enum {string}
              */
             status: "read";
+        };
+        MarkSessionReadRequest: {
+            unread?: boolean;
+            /** Format: date-time */
+            upTo?: null | string;
         };
         MemoryPressureResponse: {
             /** Format: double */
@@ -39746,7 +39746,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ControllersMarkSessionReadRequest"];
+                "application/json": components["schemas"]["MarkSessionReadRequest"];
             };
         };
         responses: {
