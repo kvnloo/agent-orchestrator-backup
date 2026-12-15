@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { TooltipProvider } from "../ui/tooltip";
-import { LocalArtifactCommentMarks, revealRange } from "./LocalArtifactComments";
+import { LocalArtifactCommentMarks, revealRange, useDismissShown } from "./LocalArtifactComments";
 
 const KEY = artifactCommentsKey("sess-pdf", "report.pdf");
 
@@ -101,5 +101,53 @@ describe("revealRange", () => {
 		const { range, scroller } = scrollerWith(100);
 		revealRange(range);
 		expect(scroller.scrollTop).toBe(500);
+	});
+});
+
+function DismissableCard() {
+	const ref = useRef<HTMLDivElement>(null);
+	useDismissShown(ref, true);
+	return (
+		<>
+			<div data-artifact-comment-ui="" data-local-thread-card="" ref={ref}><textarea aria-label="Reply" /></div>
+			<div role="menu" tabIndex={-1}>menu</div>
+			<div data-artifact-comment-ui="" data-artifact-threads-footer="" data-testid="footer">footer</div>
+		</>
+	);
+}
+
+describe("useDismissShown", () => {
+	afterEach(() => useArtifactCommentsStore.setState({ shown: null }));
+	const shown = () => useArtifactCommentsStore.getState().shown;
+	const escape = (target: Element) => {
+		const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+		target.dispatchEvent(event);
+		return event;
+	};
+
+	it("keeps the card open on Esc in a reply with text, holding that Esc, and closes it once the reply is empty", () => {
+		useArtifactCommentsStore.setState({ shown: { key: KEY, id: "t1" } });
+		render(<DismissableCard />);
+		const reply = screen.getByRole("textbox", { name: "Reply" }) as HTMLTextAreaElement;
+		reply.value = "half a reply";
+		expect(escape(reply).defaultPrevented).toBe(true);
+		expect(shown()).not.toBeNull();
+		reply.value = "";
+		escape(reply);
+		expect(shown()).toBeNull();
+	});
+
+	it("leaves Esc in an open menu to the menu", () => {
+		useArtifactCommentsStore.setState({ shown: { key: KEY, id: "t1" } });
+		render(<DismissableCard />);
+		escape(screen.getByRole("menu"));
+		expect(shown()).not.toBeNull();
+	});
+
+	it("closes on a press on the threads strip, which is outside the card", () => {
+		useArtifactCommentsStore.setState({ shown: { key: KEY, id: "t1" } });
+		render(<DismissableCard />);
+		screen.getByTestId("footer").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		expect(shown()).toBeNull();
 	});
 });

@@ -120,13 +120,18 @@ export function ShownLocalNote({ className, comment, queue }: { className?: stri
 	if (!thread) return null;
 	const quote = comment.place.kind === "selection" ? comment.place.quote : undefined;
 	return (
-		<div className={cn(selectionToolbarClass, "w-85 max-w-full flex-col flex-nowrap items-stretch gap-3 rounded-(--radius-overlay) p-3", className)} data-artifact-comment-ui="" data-testid="local-thread-card">
+		<div className={cn(selectionToolbarClass, "w-85 max-w-full flex-col flex-nowrap items-stretch gap-3 rounded-(--radius-overlay) p-3", className)} data-artifact-comment-ui="" data-local-thread-card="" data-testid="local-thread-card">
 			{quote ? <blockquote className="line-clamp-3 border-l-2 border-border-strong pl-2.5 text-xs leading-5 break-words text-muted-foreground">{quote}</blockquote> : null}
 			<ArtifactCommentChatContext.Provider value={chat}>
 				<ThreadView comments={actions} thread={thread} version={0} viewer={LOCAL_VIEWER} />
 			</ArtifactCommentChatContext.Provider>
 		</div>
 	);
+}
+
+/** Whether a thread card's typed reply or edit holds an Esc at `target`, as on a published thread, instead of the card closing. */
+export function escapeHeldByThreadDraft(target: EventTarget | null): boolean {
+	return target instanceof HTMLTextAreaElement && Boolean(target.value.trim()) && Boolean(target.closest("[data-local-thread-card]"));
 }
 
 /** Closes the open comment popover on Esc or a press outside it. */
@@ -143,14 +148,21 @@ export function useDismissShown(cardRef: RefObject<HTMLElement | null>, open: bo
 		const onKeyDown = (event: KeyboardEvent) => {
 			// An Escape that ends an IME composition is the editor's, not a close.
 			if (event.key !== "Escape" || event.isComposing || inDialog(event.target)) return;
+			// An open ⋯ menu closes on Esc by itself.
+			if (event.target instanceof Element && event.target.closest("[role='menu']")) return;
+			if (escapeHeldByThreadDraft(event.target)) {
+				event.preventDefault();
+				return;
+			}
 			event.preventDefault();
 			setShown(null);
 		};
 		const onPointerDown = (event: PointerEvent) => {
 			const target = event.target as Element | null;
 			// A thread's ⋯ menu opens outside the card: picking from it keeps the card open.
-			// A pin's own click opens or closes its thread.
-			if (cardRef.current?.contains(target) || target?.closest?.("[data-artifact-comment-ui], [data-artifact-note-pin], [role='menu']") || inDialog(target)) return;
+			// A pin's own click opens or closes its thread. The threads strip is outside the card.
+			const kept = target?.closest?.("[data-artifact-comment-ui], [data-artifact-note-pin], [role='menu']");
+			if (cardRef.current?.contains(target) || (kept && !kept.hasAttribute("data-artifact-threads-footer")) || inDialog(target)) return;
 			setShown(null);
 		};
 		document.addEventListener("keydown", onKeyDown, true);

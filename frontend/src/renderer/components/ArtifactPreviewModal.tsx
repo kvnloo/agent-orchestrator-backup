@@ -19,7 +19,7 @@ type SessionFile = ListedArtifact & { name: string };
 import { ArtifactChatDock, DAEMON_SEND_MAX_BYTES, daemonSessionSender } from "./artifact-comments/ArtifactChatDock";
 import { closeOneNoteLayer } from "./artifact-comments/ArtifactNoteBox";
 import { ArtifactOverlayContext, overlayInside } from "./artifact-comments/artifact-overlay";
-import { LocalArtifactCommentsButton } from "./artifact-comments/LocalArtifactComments";
+import { escapeHeldByThreadDraft, LocalArtifactCommentsButton } from "./artifact-comments/LocalArtifactComments";
 import { localCommentsPickable } from "./artifact-comments/ArtifactComments";
 import { ArtifactPageFeedback } from "./ArtifactPageFeedback";
 import { LOCAL_HOST } from "../lib/hosts";
@@ -105,7 +105,7 @@ export function ArtifactPreviewModal({ artifact, projectName, onClose, onSharedF
 					onEscapeKeyDown={(event) => {
 						const target = event.target instanceof Element ? event.target : null;
 						// A note box closes itself on an Escape inside it; a pin is the notes' layer, not a box.
-						if (target?.closest("[data-artifact-note-box]")) event.preventDefault();
+						if (target?.closest("[data-artifact-note-box]") || escapeHeldByThreadDraft(target)) event.preventDefault();
 						else if (closeOneNoteLayer(target?.closest("[role='dialog']") ?? null, notesKey || undefined)) event.preventDefault();
 					}}
 					onOpenAutoFocus={(event) => {

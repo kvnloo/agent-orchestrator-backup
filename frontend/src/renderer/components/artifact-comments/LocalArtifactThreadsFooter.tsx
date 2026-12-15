@@ -113,7 +113,7 @@ export function LocalArtifactThreadsFooter({ queue, sendMessage }: { queue: Arti
 		);
 	};
 	return (
-		<div aria-label={t("artifactComments.local.footerLabel")} className="shrink-0 border-t border-border bg-background" data-artifact-comment-ui="" data-testid="local-threads-footer" role="region">
+		<div aria-label={t("artifactComments.local.footerLabel")} className="shrink-0 border-t border-border bg-background" data-artifact-comment-ui="" data-artifact-threads-footer="" data-testid="local-threads-footer" role="region">
 			{open ? (
 				<div className="flex max-h-64 flex-col border-b border-border">
 					<div className="flex items-center gap-2 px-3 pt-2 pb-1">
