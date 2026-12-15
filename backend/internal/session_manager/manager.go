@@ -1415,7 +1415,7 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 	// it to empty, and store the corrected config durably.
 	// Agy and Cursor run a folded model only through its per-effort id, so their
 	// terminals resolve one even when no effort is set.
-	if mode == domain.SessionModeTUI && (cfg.Harness == domain.HarnessClaudeCode || cfg.Harness == domain.HarnessCodex || listsEffortVariants(cfg.Harness) ||
+	if mode == domain.SessionModeTUI && (cfg.Harness == domain.HarnessClaudeCode || cfg.Harness == domain.HarnessCodex || ports.FoldsModelEffortVariants(string(cfg.Harness)) ||
 		strings.TrimSpace(cfg.AgentConfig.Effort) != "" || strings.TrimSpace(agentConfig.Effort) != "") {
 		checked := BeginSpawnStep(ctx, SpawnStepModelCheck)
 		resolved, err := m.resolveTUIAgentConfig(ctx, cfg, project.Config, agentConfig)
@@ -2146,7 +2146,7 @@ func (m *Manager) resolveAgentConfig(ctx context.Context, cfg ports.SpawnConfig,
 
 func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnConfig, project domain.ProjectConfig) (ports.AgentConfig, error) {
 	resolved, err := m.resolveAgentModelAndEffort(ctx, cfg, project)
-	if err != nil || !listsEffortVariants(cfg.Harness) {
+	if err != nil || !ports.FoldsModelEffortVariants(string(cfg.Harness)) {
 		return resolved, err
 	}
 	// Cursor's chat takes a model and effort apart. Agy's ACP servers take the
@@ -2155,12 +2155,6 @@ func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnCon
 		return m.chatEffortVariantConfig(ctx, cfg, resolved), nil
 	}
 	return m.effortVariantConfig(ctx, cfg, resolved)
-}
-
-// listsEffortVariants reports a harness whose CLI lists one model id per
-// reasoning effort. Its catalog API folds them into one model with efforts.
-func listsEffortVariants(harness domain.AgentHarness) bool {
-	return ports.FoldsModelEffortVariants(string(harness))
 }
 
 // chatEffortVariantConfig keeps a Cursor Chat session's model and effort apart,
@@ -2250,7 +2244,7 @@ func (m *Manager) resolveAgentModelAndEffort(ctx context.Context, cfg ports.Spaw
 	// choice is rejected rather than silently dropped.
 	inheritedCatalogEffort := !cfg.EffortOverride && strings.TrimSpace(requested.Effort) == "" &&
 		(cfg.Harness == domain.HarnessPi || cfg.Harness == domain.HarnessPrimeAgent || cfg.Harness == domain.HarnessOMP ||
-			cfg.Harness == domain.HarnessOpenInterpreter || listsEffortVariants(cfg.Harness))
+			cfg.Harness == domain.HarnessOpenInterpreter || ports.FoldsModelEffortVariants(string(cfg.Harness)))
 	clearUnconfirmedInheritedEffort := inheritedCatalogEffort &&
 		(cfg.RequestedMode != domain.SessionModeTUI || modelChangedWithoutExplicitEffort)
 	if cfg.EffortOverride {
