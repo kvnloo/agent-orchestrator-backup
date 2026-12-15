@@ -492,6 +492,29 @@ func TestResolveAgentConfigMapsFoldedModelEffortToVariant(t *testing.T) {
 	}
 }
 
+// TestResolveAgentConfigWithoutCatalogNeverGuessesAnEffortsID asserts agy or
+// Cursor without a catalog refuses a chosen effort rather than guess its id
+// (Cursor lists "gpt-5.5" at xhigh as "gpt-5.5-extra-high"), and leaves an id
+// alone when no effort is chosen or the id names it.
+func TestResolveAgentConfigWithoutCatalogNeverGuessesAnEffortsID(t *testing.T) {
+	m := &Manager{modelCatalog: tuningCatalog{err: errors.New("catalog read failed")}}
+	resolve := func(model, effort string) (ports.AgentConfig, error) {
+		return m.resolveAgentConfig(context.Background(), ports.SpawnConfig{
+			ProjectID: "p", Kind: domain.KindWorker, Harness: domain.HarnessCursor,
+			AgentConfig: ports.AgentConfig{Model: model, Effort: effort}, EffortOverride: effort != "",
+		}, domain.ProjectConfig{})
+	}
+	if _, err := resolve("gpt-5.5", "xhigh"); !errors.Is(err, ports.ErrModelCapabilitiesUnavailable) {
+		t.Fatalf("a chosen effort without a catalog = %v; want ErrModelCapabilitiesUnavailable", err)
+	}
+	for _, tc := range [][2]string{{"gpt-5.5", ""}, {"gpt-5.5-extra-high", ""}, {"gemini-4-neon-low", "low"}} {
+		resolved, err := resolve(tc[0], tc[1])
+		if err != nil || resolved.Model != tc[0] {
+			t.Errorf("%q at %q = %#v, %v; want the id unchanged", tc[0], tc[1], resolved, err)
+		}
+	}
+}
+
 // refreshRecordingCatalog serves a saved catalog and a rediscovered one. It
 // records the spawn's own (saved) reads in refreshes; a rediscovery runs in
 // the background and is reported on refreshed, when set, after release (when

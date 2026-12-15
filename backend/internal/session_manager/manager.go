@@ -2194,10 +2194,12 @@ func (m *Manager) effortVariantConfig(ctx context.Context, cfg ports.SpawnConfig
 	if m.modelCatalog != nil {
 		catalog, err = m.modelCatalog.Models(ctx, string(cfg.Harness), string(cfg.ProjectID), false)
 	}
+	explicit := cfg.EffortOverride || strings.TrimSpace(cfg.AgentConfig.Effort) != ""
 	if err != nil {
-		// Without a catalog only an effort the caller chose is folded into the id.
-		if cfg.EffortOverride || strings.TrimSpace(cfg.AgentConfig.Effort) != "" {
-			resolved.Model = modelvariants.Compose(model, effort)
+		// Only the catalog knows an effort's id ("gpt-5.5" at xhigh is Cursor's
+		// "gpt-5.5-extra-high"), so a chosen effort is refused rather than guessed.
+		if explicit && effort != "" && !namesEffort(model, effort) {
+			return ports.AgentConfig{}, errors.Errorf("%w: model catalog is unavailable to find %q at effort %q", ports.ErrModelCapabilitiesUnavailable, model, effort)
 		}
 		return resolved, nil
 	}
@@ -2216,12 +2218,17 @@ func (m *Manager) effortVariantConfig(ctx context.Context, cfg ports.SpawnConfig
 	if !ok {
 		return resolved, nil
 	}
-	explicit := cfg.EffortOverride || strings.TrimSpace(cfg.AgentConfig.Effort) != ""
 	if explicit && effort != "" && used != effort {
 		return ports.AgentConfig{}, errors.Errorf("%w %q for model %q", ports.ErrUnsupportedEffort, effort, model)
 	}
 	resolved.Model, resolved.Effort = variant, used
 	return resolved, nil
+}
+
+// namesEffort reports a variant id that already names effort ("gemini-4-neon-low" at low).
+func namesEffort(model, effort string) bool {
+	_, named, ok := modelvariants.Split(model)
+	return ok && named == effort
 }
 
 func (m *Manager) resolveAgentModelAndEffort(ctx context.Context, cfg ports.SpawnConfig, project domain.ProjectConfig) (ports.AgentConfig, error) {

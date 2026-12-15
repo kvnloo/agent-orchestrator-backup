@@ -136,17 +136,3 @@ func TestCollapseLeavesReportedEffortsAndModes(t *testing.T) {
 		t.Fatalf("families = %+v", families)
 	}
 }
-
-func TestCompose(t *testing.T) {
-	cases := map[[2]string]string{
-		{"gemini-4-neon", "high"}:     "gemini-4-neon-high",
-		{"gemini-4-neon-high", "low"}: "gemini-4-neon-high",
-		{"gpt-5.5-fast", "xhigh"}:     "gpt-5.5-xhigh-fast",
-		{"gemini-4-neon", ""}:         "gemini-4-neon",
-	}
-	for in, want := range cases {
-		if got := Compose(in[0], in[1]); got != want {
-			t.Errorf("Compose(%q, %q) = %q; want %q", in[0], in[1], got, want)
-		}
-	}
-}

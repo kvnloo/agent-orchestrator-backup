@@ -244,23 +244,6 @@ func (f Family) VariantID(effort string) (string, bool) {
 	return id, ok
 }
 
-// Compose builds a variant id from a model and effort when no catalog is at
-// hand: the effort goes before a trailing "-fast", as Cursor and Antigravity
-// list them. An id that already carries an effort is returned unchanged.
-func Compose(model, effort string) string {
-	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)
-	if model == "" || effort == "" {
-		return model
-	}
-	if _, _, ok := Split(model); ok {
-		return model
-	}
-	if base, found := strings.CutSuffix(model, "-fast"); found {
-		return base + "-" + effort + "-fast"
-	}
-	return model + "-" + effort
-}
-
 var labelEfforts = map[string]string{
 	"none": "none", "minimal": "minimal", "low": "low", "medium": "medium", "high": "high",
 	"xhigh": "xhigh", "max": "max", "ultra": "ultra",
