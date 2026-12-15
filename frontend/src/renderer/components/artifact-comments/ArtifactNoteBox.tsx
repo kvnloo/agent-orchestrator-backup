@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { CornerDownLeft, MessageSquarePlus, Trash2 } from "@/components/app-icons";
+import { CornerDownLeft, Send, Trash2 } from "@/components/app-icons";
 import { matchesAppShortcut } from "../../../shared/shortcuts";
 import { aoBridge } from "../../lib/bridge";
 import { isMacPlatform } from "../../lib/platform";
@@ -232,7 +232,7 @@ export function ArtifactNoteBox({
 						<Tooltip>
 							<TooltipTrigger asChild>
 								<Button aria-label={chatLabel} className="shrink-0" disabled={blocked} onClick={() => add(true)} size="icon-sm" type="button" variant="secondary">
-									<MessageSquarePlus aria-hidden="true" className="size-icon-sm" />
+									<Send aria-hidden="true" className="size-icon-sm" />
 								</Button>
 							</TooltipTrigger>
 							<TooltipContent shortcut={addKeys ? "add-selection-to-chat" : undefined} side="top">

@@ -7455,7 +7455,7 @@
 	"artifactComments.local.footerThreads_many": "{{count}} conversas",
 	"artifactComments.local.footerThreads_other": "{{count}} conversas",
 	"artifactComments.local.review": "Revisar",
-	"artifactComments.local.addAllToChat": "Adicionar {{count}} ao chat",
+	"artifactComments.local.sendAllInChat": "Enviar {{count}} no chat",
 	"artifactComments.local.openThreads": "Conversas abertas",
 	"artifactComments.local.showResolved": "Mostrar resolvidas ({{count}})",
 	"artifactComments.local.footerLabel": "Conversas de comentários deste arquivo",

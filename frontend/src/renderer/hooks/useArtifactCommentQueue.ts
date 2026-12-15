@@ -74,7 +74,7 @@ export function useArtifactCommentQueue({ artifact, hostId, name, path, sessionI
 	}, [key, owner, stamp]);
 	const add = useCallback((target: FileAnnotationTarget, feedback: string, toChat = false) => addAt(artifactCommentPlace(target), feedback, toChat), [addAt]);
 
-	return { key, comments, threads, add, addAt };
+	return { key, owner, comments, threads, add, addAt };
 }
 
 export type ArtifactCommentQueue = ReturnType<typeof useArtifactCommentQueue>;

@@ -7220,7 +7220,7 @@
 	"artifactComments.local.footerThreads_one": "스레드 {{count}}개",
 	"artifactComments.local.footerThreads_other": "스레드 {{count}}개",
 	"artifactComments.local.review": "검토",
-	"artifactComments.local.addAllToChat": "채팅에 {{count}}개 추가",
+	"artifactComments.local.sendAllInChat": "채팅으로 {{count}}개 보내기",
 	"artifactComments.local.openThreads": "열린 스레드",
 	"artifactComments.local.showResolved": "해결됨 보기 ({{count}})",
 	"artifactComments.local.footerLabel": "이 파일의 댓글 스레드",

@@ -7455,7 +7455,7 @@
 	"artifactComments.local.footerThreads_many": "{{count}} fils",
 	"artifactComments.local.footerThreads_other": "{{count}} fils",
 	"artifactComments.local.review": "Revoir",
-	"artifactComments.local.addAllToChat": "Ajouter {{count}} au chat",
+	"artifactComments.local.sendAllInChat": "Envoyer {{count}} dans le chat",
 	"artifactComments.local.openThreads": "Fils ouverts",
 	"artifactComments.local.showResolved": "Afficher les résolus ({{count}})",
 	"artifactComments.local.footerLabel": "Fils de commentaires de ce fichier",

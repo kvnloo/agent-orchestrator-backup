@@ -7202,7 +7202,7 @@
 	"artifactComments.local.footerThreads_one": "{{count}} 个讨论",
 	"artifactComments.local.footerThreads_other": "{{count}} 个讨论",
 	"artifactComments.local.review": "查看",
-	"artifactComments.local.addAllToChat": "将 {{count}} 个添加到聊天",
+	"artifactComments.local.sendAllInChat": "在聊天中发送 {{count}} 个",
 	"artifactComments.local.openThreads": "未解决的讨论",
 	"artifactComments.local.showResolved": "显示已解决 ({{count}})",
 	"artifactComments.local.footerLabel": "此文件的评论讨论",

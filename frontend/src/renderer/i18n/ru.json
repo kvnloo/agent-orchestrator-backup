@@ -7692,7 +7692,7 @@
 	"artifactComments.local.footerThreads_many": "{{count}} обсуждений",
 	"artifactComments.local.footerThreads_other": "{{count}} обсуждения",
 	"artifactComments.local.review": "Просмотр",
-	"artifactComments.local.addAllToChat": "Добавить в чат: {{count}}",
+	"artifactComments.local.sendAllInChat": "Отправить в чат: {{count}}",
 	"artifactComments.local.openThreads": "Открытые обсуждения",
 	"artifactComments.local.showResolved": "Показать решённые ({{count}})",
 	"artifactComments.local.footerLabel": "Обсуждения этого файла",

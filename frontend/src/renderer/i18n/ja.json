@@ -7220,7 +7220,7 @@
 	"artifactComments.local.footerThreads_one": "{{count}} 件のスレッド",
 	"artifactComments.local.footerThreads_other": "{{count}} 件のスレッド",
 	"artifactComments.local.review": "確認",
-	"artifactComments.local.addAllToChat": "{{count}} 件をチャットに追加",
+	"artifactComments.local.sendAllInChat": "{{count}} 件をチャットで送信",
 	"artifactComments.local.openThreads": "未解決のスレッド",
 	"artifactComments.local.showResolved": "解決済みを表示 ({{count}})",
 	"artifactComments.local.footerLabel": "このファイルのコメントスレッド",

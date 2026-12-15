@@ -7200,7 +7200,7 @@
 	"artifactComments.local.footerThreads_one": "{{count}} konu",
 	"artifactComments.local.footerThreads_other": "{{count}} konu",
 	"artifactComments.local.review": "İncele",
-	"artifactComments.local.addAllToChat": "{{count}} tanesini sohbete ekle",
+	"artifactComments.local.sendAllInChat": "{{count}} tanesini sohbette gönder",
 	"artifactComments.local.openThreads": "Açık konular",
 	"artifactComments.local.showResolved": "Çözülenleri göster ({{count}})",
 	"artifactComments.local.footerLabel": "Bu dosyadaki yorum konuları",

@@ -45,13 +45,14 @@ export type CarriedArtifactComments = { ids: readonly string[]; text: string };
  * the agent reads them with what was typed, in the same turn. Notes that do
  * not fit wait for the next message. Null when there are none, or `typed` is
  * a command. Notes in `held` (carried by a message whose outcome is not
- * known yet) stay for that message's retry.
+ * known yet) stay for that message's retry. With `onlyKey`, only that file's notes go.
  */
-export function takeSessionArtifactComments(sessionId: string, hostId: string | undefined, typed: string, maxBytes = CLOUD_CHAT_MESSAGE_BYTES, held: ReadonlySet<string> = new Set()): CarriedArtifactComments | null {
+export function takeSessionArtifactComments(sessionId: string, hostId: string | undefined, typed: string, maxBytes = CLOUD_CHAT_MESSAGE_BYTES, held: ReadonlySet<string> = new Set(), onlyKey?: string): CarriedArtifactComments | null {
 	// A slash command must stay first in its message.
 	if (typed.trimStart().startsWith("/")) return null;
 	const state = useArtifactCommentsStore.getState();
 	const entries = sessionArtifactNotes(state, sessionId, hostId)
+		.filter((entry) => !onlyKey || entry.key === onlyKey)
 		.map((entry) => ({ ...entry, notes: entry.notes.filter((note) => !held.has(note.id)) }))
 		.filter((entry) => entry.notes.length > 0);
 	if (entries.length === 0) return null;

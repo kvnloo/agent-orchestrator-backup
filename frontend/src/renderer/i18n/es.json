@@ -7455,7 +7455,7 @@
 	"artifactComments.local.footerThreads_many": "{{count}} hilos",
 	"artifactComments.local.footerThreads_other": "{{count}} hilos",
 	"artifactComments.local.review": "Revisar",
-	"artifactComments.local.addAllToChat": "Añadir {{count}} al chat",
+	"artifactComments.local.sendAllInChat": "Enviar {{count}} al chat",
 	"artifactComments.local.openThreads": "Hilos abiertos",
 	"artifactComments.local.showResolved": "Mostrar resueltos ({{count}})",
 	"artifactComments.local.footerLabel": "Hilos de comentarios de este archivo",

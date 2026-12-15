@@ -7200,7 +7200,7 @@
 	"artifactComments.local.footerThreads_one": "{{count}} thread",
 	"artifactComments.local.footerThreads_other": "{{count}} threads",
 	"artifactComments.local.review": "Review",
-	"artifactComments.local.addAllToChat": "Add {{count}} to chat",
+	"artifactComments.local.sendAllInChat": "Send {{count}} in chat",
 	"artifactComments.local.openThreads": "Open threads",
 	"artifactComments.local.showResolved": "Show resolved ({{count}})",
 	"artifactComments.local.footerLabel": "Comment threads on this file",

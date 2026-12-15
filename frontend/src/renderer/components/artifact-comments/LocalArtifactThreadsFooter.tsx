@@ -1,13 +1,18 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, ChevronDown, ChevronUp, RotateCcw } from "@/components/app-icons";
+import { Check, ChevronDown, ChevronUp, Loader2, RotateCcw, Send } from "@/components/app-icons";
 import type { ArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
+import { apiErrorMessage } from "../../lib/api-client";
 import { cn } from "../../lib/utils";
 import { useArtifactCommentsStore, useQueuedCommentIds, type LocalArtifactThread } from "../../stores/artifact-comments-store";
 import { Button } from "../ui/button";
 import { Pressable } from "../ui/pressable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+import { heldArtifactNoteIds, releaseCarriedArtifactComments, settleCarriedArtifactComments, takeSessionArtifactComments } from "../chat/ArtifactNotesCards";
+import { DAEMON_SEND_MAX_BYTES, daemonSessionSender, type SessionMessageSender } from "./ArtifactChatDock";
 import { useCommentPlaceLabel } from "./comment-place-label";
+
+const SENT_SHOWN_MS = 2500;
 
 /** A thread waits in the chat box when any of its comments does. */
 function threadQueued(thread: LocalArtifactThread, queued: ReadonlySet<string>): boolean {
@@ -16,14 +21,13 @@ function threadQueued(thread: LocalArtifactThread, queued: ReadonlySet<string>):
 
 /**
  * The strip under an unpublished file with threads on it: how many there are,
- * Review (the list of threads, opening above the strip) and Add N to chat,
- * which puts every open thread not waiting there yet in the session's chat
- * box, sent ones included. Nothing is sent from here: the threads go with the
- * next chat message.
+ * Review (the list of threads, opening above the strip) and Send N in chat,
+ * which sends every open thread on this file to the session's agent now.
+ * `sendMessage` is a cloud session's send; unset, the daemon's.
  */
-export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQueue }) {
+export function LocalArtifactThreadsFooter({ queue, sendMessage }: { queue: ArtifactCommentQueue; sendMessage?: SessionMessageSender }) {
 	const { t } = useTranslation();
-	const { key, threads } = queue;
+	const { key, threads, owner } = queue;
 	const queued = useQueuedCommentIds(key);
 	const placeLabel = useCommentPlaceLabel();
 	const setShown = useArtifactCommentsStore((state) => state.setShown);
@@ -33,10 +37,35 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 	const openThreads = useMemo(() => threads.filter((thread) => !thread.resolvedAt), [threads]);
 	const resolved = useMemo(() => threads.filter((thread) => thread.resolvedAt), [threads]);
 	const toAdd = openThreads.filter((thread) => !threadQueued(thread, queued));
+	const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
+	const [error, setError] = useState("");
+	useEffect(() => {
+		if (status !== "sent") return;
+		const timer = setTimeout(() => setStatus("idle"), SENT_SHOWN_MS);
+		return () => clearTimeout(timer);
+	}, [status]);
 	if (threads.length === 0) return null;
-	const addAll = () => {
+	const sendAll = async () => {
+		if (status === "sending") return;
+		setError("");
 		const store = useArtifactCommentsStore.getState();
 		for (const thread of toAdd) store.addThreadToChat(key, thread.id);
+		const { sessionId, hostId } = owner;
+		const carried = takeSessionArtifactComments(sessionId, hostId, "", sendMessage ? undefined : DAEMON_SEND_MAX_BYTES, heldArtifactNoteIds(sessionId, hostId), key);
+		if (!carried) {
+			setError(t("artifactComments.local.tooLong"));
+			return;
+		}
+		setStatus("sending");
+		try {
+			await (sendMessage ?? daemonSessionSender(sessionId, hostId, t("remote.sendFailed")))(carried.text);
+			settleCarriedArtifactComments(carried);
+			setStatus("sent");
+		} catch (sendError) {
+			releaseCarriedArtifactComments(carried);
+			setError(apiErrorMessage(sendError, t("remote.sendFailed")));
+			setStatus("idle");
+		}
 	};
 	const row = (thread: LocalArtifactThread, number: number | null) => {
 		const first = thread.comments[0];
@@ -110,13 +139,22 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 					{t("artifactComments.local.review")}
 					{open ? <ChevronDown aria-hidden="true" className="size-icon-sm" /> : <ChevronUp aria-hidden="true" className="size-icon-sm" />}
 				</Button>
-				{/* Nothing left to add once every open thread waits in the chat box. */}
-				{toAdd.length > 0 ? (
-					<Button onClick={addAll} size="xs" type="button" variant="secondary">
-						{t("artifactComments.local.addAllToChat", { count: toAdd.length })}
+				<span aria-live="polite" role="status">
+					{status === "sent" ? (
+						<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+							<Check aria-hidden="true" className="size-icon-sm text-success" />
+							{t("browser.sent")}
+						</span>
+					) : null}
+				</span>
+				{openThreads.length > 0 && status !== "sent" ? (
+					<Button disabled={status === "sending"} onClick={() => void sendAll()} size="xs" type="button" variant="secondary">
+						{status === "sending" ? <Loader2 aria-hidden="true" className="size-icon-sm animate-spin" /> : <Send aria-hidden="true" className="size-icon-sm" />}
+						{t("artifactComments.local.sendAllInChat", { count: openThreads.length })}
 					</Button>
 				) : null}
 			</div>
+			{error ? <p className="px-3 pb-2 text-xs text-error" role="alert">{error}</p> : null}
 		</div>
 	);
 }

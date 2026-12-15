@@ -180,7 +180,7 @@ export function ArtifactFileView({
 				</div>
 			</div>
 			<div className="shrink-0" ref={setFooterHost} />
-			{local ? <LocalArtifactThreadsFooter queue={queue} /> : null}
+			{local ? <LocalArtifactThreadsFooter queue={queue} sendMessage={sendMessage} /> : null}
 			{noFeedback ? null : <ArtifactSelectionAsk annotation={annotation} containerRef={scrollRef} onStopPicking={stopPicking} path={path} picking={picking} />}
 			{local ? <LocalArtifactCommentMarks containerRef={scrollRef} queue={queue} /> : null}
 			{local ? <LocalUnplacedNote queue={queue} /> : null}

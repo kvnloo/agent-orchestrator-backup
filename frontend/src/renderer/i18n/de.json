@@ -7220,7 +7220,7 @@
 	"artifactComments.local.footerThreads_one": "{{count}} Thread",
 	"artifactComments.local.footerThreads_other": "{{count}} Threads",
 	"artifactComments.local.review": "Ansehen",
-	"artifactComments.local.addAllToChat": "{{count}} zum Chat hinzufügen",
+	"artifactComments.local.sendAllInChat": "{{count}} im Chat senden",
 	"artifactComments.local.openThreads": "Offene Threads",
 	"artifactComments.local.showResolved": "Erledigte anzeigen ({{count}})",
 	"artifactComments.local.footerLabel": "Kommentar-Threads zu dieser Datei",

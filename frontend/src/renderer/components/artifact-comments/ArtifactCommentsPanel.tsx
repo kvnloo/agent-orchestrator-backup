@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, MessageSquarePlus, MoreHorizontal, Plus, RotateCcw, Send, UserRound, X } from "@/components/app-icons";
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, MoreHorizontal, Plus, RotateCcw, Send, UserRound, X } from "@/components/app-icons";
 import { useCloudSession } from "../../lib/cloud-session";
 import { formatTimeTerse } from "../../lib/format-time";
 import { cn } from "../../lib/utils";
@@ -308,7 +308,7 @@ function CommentItem({ aside, comment, comments, readOnly = false, reply, viewer
 						<DropdownMenuContent align="end" className="z-[calc(var(--z-overlay)+2)]!">
 							{canAddToChat ? (
 								<DropdownMenuItem onSelect={() => chat!.addToChat(comment.threadId, comment.id)}>
-									<MessageSquarePlus aria-hidden="true" />
+									<Send aria-hidden="true" />
 									{t("sideChat.addToChat")}
 								</DropdownMenuItem>
 							) : null}

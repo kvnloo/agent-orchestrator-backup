@@ -78,7 +78,7 @@ export function ArtifactPageFeedback({
 			<div className="relative min-h-0 flex-1 overflow-hidden" ref={pageRef}>{children}</div>
 			{local ? <LocalArtifactPageComments annotation={annotation} path={path} queue={queue} wrapperRef={pageRef} /> : null}
 			{local ? <LocalUnplacedNote queue={queue} /> : null}
-			{local ? <LocalArtifactThreadsFooter queue={queue} /> : null}
+			{local ? <LocalArtifactThreadsFooter queue={queue} sendMessage={sendMessage} /> : null}
 		</div>
 	);
 }
