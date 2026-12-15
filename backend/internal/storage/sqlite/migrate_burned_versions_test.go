@@ -347,6 +347,7 @@ var shippedMigrations = map[int64]string{
 	20261214200000000: "20261214200000000_project_repos_columns.sql",
 	20261214200100000: "20261214200100000_orchestrator_identity_columns.sql",
 	20261215114559574: "20261215114559574_session_reads.sql",
+	20261215125113438: "20261215125113438_session_reads_cdc.sql",
 }
 
 // burnedVersion reports version numbers that must never be (re)used: they
