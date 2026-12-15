@@ -145,6 +145,14 @@ describe("filterDisabledModels", () => {
 		const aliases = [{ id: "opus" }, { id: "sonnet" }];
 		expect(filterDisabledModels(aliases, ["claude-opus-5-5"], [], (item) => `claude-${item.id}-5-5`).models).toEqual([{ id: "sonnet" }]);
 	});
+
+	it("hides a folded model once every effort's own saved id is switched off", () => {
+		const folded = [{ id: "gemini-4-neon", efforts: ["low", "high"] }, { id: "claude-4.6-opus-thinking", efforts: ["high", "max"] }, { id: "gpt-5.5", efforts: ["medium", "xhigh"] }];
+		expect(filterDisabledModels(folded, ["gemini-4-neon-low", "gemini-4-neon-high", "claude-4.6-opus-high-thinking"]).models.map((item) => item.id))
+			.toEqual(["claude-4.6-opus-thinking", "gpt-5.5"]);
+		expect(filterDisabledModels(folded, ["gpt-5.5-extra-high", "claude-4.6-opus-high-thinking", "claude-4.6-opus-max-thinking"]).models.map((item) => item.id))
+			.toEqual(["gemini-4-neon", "gpt-5.5"]);
+	});
 });
 
 describe("claudeChoiceModel", () => {
