@@ -2149,7 +2149,9 @@ func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnCon
 	if err != nil || !listsEffortVariants(cfg.Harness) {
 		return resolved, err
 	}
-	if cfg.RequestedMode == domain.SessionModeChat {
+	// Cursor's chat takes a model and effort apart. Agy's ACP servers take the
+	// listed per-effort id: 1.3 lists only those, and later ones split it.
+	if cfg.RequestedMode == domain.SessionModeChat && ports.FoldsChatModelEffortVariants(string(cfg.Harness)) {
 		return m.chatEffortVariantConfig(ctx, cfg, resolved), nil
 	}
 	return m.effortVariantConfig(ctx, cfg, resolved)
@@ -2161,8 +2163,8 @@ func listsEffortVariants(harness domain.AgentHarness) bool {
 	return ports.FoldsModelEffortVariants(string(harness))
 }
 
-// chatEffortVariantConfig keeps a Chat session's model and effort apart, as its
-// ACP server takes them, and gives a folded model with no effort its default
+// chatEffortVariantConfig keeps a Cursor Chat session's model and effort apart,
+// as its ACP server takes them, and gives a folded model with no effort its default
 // one: the server otherwise keeps whatever level it last saved for the model.
 func (m *Manager) chatEffortVariantConfig(ctx context.Context, cfg ports.SpawnConfig, resolved ports.AgentConfig) ports.AgentConfig {
 	if strings.TrimSpace(resolved.Effort) != "" || strings.TrimSpace(resolved.Model) == "" || m.modelCatalog == nil {
@@ -2197,8 +2199,9 @@ func (m *Manager) effortVariantConfig(ctx context.Context, cfg ports.SpawnConfig
 	explicit := cfg.EffortOverride || strings.TrimSpace(cfg.AgentConfig.Effort) != ""
 	if err != nil {
 		// Only the catalog knows an effort's id ("gpt-5.5" at xhigh is Cursor's
-		// "gpt-5.5-extra-high"), so a chosen effort is refused rather than guessed.
-		if explicit && effort != "" && !namesEffort(model, effort) {
+		// "gpt-5.5-extra-high"), so a terminal's chosen effort is refused rather
+		// than guessed. A chat sends the effort apart, as its server's level option.
+		if explicit && effort != "" && !namesEffort(model, effort) && cfg.RequestedMode != domain.SessionModeChat {
 			return ports.AgentConfig{}, errors.Errorf("%w: model catalog is unavailable to find %q at effort %q", ports.ErrModelCapabilitiesUnavailable, model, effort)
 		}
 		return resolved, nil

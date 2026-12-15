@@ -135,6 +135,13 @@ func FoldsModelEffortVariants(agentID string) bool {
 	return agentID == "agy" || agentID == "cursor"
 }
 
+// FoldsChatModelEffortVariants reports an agent whose chat lists a model once
+// per effort but takes the model and effort apart: Cursor. Agy's chat servers
+// either list models already apart (1.4 on) or take only the per-effort ids (1.3).
+func FoldsChatModelEffortVariants(agentID string) bool {
+	return agentID == "cursor"
+}
+
 func foldedModel(catalog AgentModelCatalog, id string) *AgentModelInfo {
 	for i := range catalog.Models {
 		if catalog.Models[i].ID == id && len(catalog.Models[i].EffortVariants) > 0 {
