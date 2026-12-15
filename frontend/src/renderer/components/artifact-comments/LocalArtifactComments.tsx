@@ -164,11 +164,35 @@ export function useDismissShown(cardRef: RefObject<HTMLElement | null>, open: bo
 
 const SHOWN_GAP = 6;
 
+/**
+ * Scrolls the text a thread is on to the middle of the scroller it is in,
+ * when it is out of that scroller's view: a thread opened from the Review
+ * list, whose text is scrolled away, would otherwise open at the window's
+ * top or bottom edge, away from its text.
+ */
+export function revealRange(range: Range): void {
+	const start = range.startContainer;
+	let scroller = (start.nodeType === Node.ELEMENT_NODE ? start as Element : start.parentElement)?.parentElement ?? null;
+	while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement;
+	if (!scroller) return;
+	const text = range.getBoundingClientRect();
+	const view = scroller.getBoundingClientRect();
+	if (text.top >= view.top && text.bottom <= view.bottom) return;
+	scroller.scrollTop += text.top - view.top - Math.max(0, (view.height - text.height) / 2);
+}
+
 /** The popover of the comment shown on the rendered page: under its text, or above it without room, following it as the page scrolls. */
 function ShownCommentPopover({ comment, queue, range }: { comment: PendingArtifactComment; queue: ArtifactCommentQueue; range: Range }) {
 	const cardRef = useRef<HTMLDivElement>(null);
 	const overlay = useArtifactOverlay();
 	useDismissShown(cardRef, true);
+	// Once, as it opens: its text in view, so the card opens beside it.
+	const revealed = useRef(false);
+	useLayoutEffect(() => {
+		if (revealed.current) return;
+		revealed.current = true;
+		revealRange(range);
+	}, [range]);
 	useLayoutEffect(() => {
 		const card = cardRef.current;
 		if (!card) return;

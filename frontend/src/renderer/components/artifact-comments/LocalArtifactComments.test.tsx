@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { TooltipProvider } from "../ui/tooltip";
-import { LocalArtifactCommentMarks } from "./LocalArtifactComments";
+import { LocalArtifactCommentMarks, revealRange } from "./LocalArtifactComments";
 
 const KEY = artifactCommentsKey("sess-pdf", "report.pdf");
 
@@ -57,5 +57,49 @@ describe("LocalArtifactCommentMarks", () => {
 			await new Promise((resolve) => requestAnimationFrame(resolve));
 		});
 		expect(screen.queryByRole("button", { name: /1/ })).not.toBeInTheDocument();
+	});
+});
+
+describe("revealRange", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		document.body.replaceChildren();
+	});
+
+	/** A 400 px tall scroller showing 0 to 400, holding text at `textTop`. */
+	function scrollerWith(textTop: number) {
+		const scroller = document.createElement("div");
+		scroller.style.overflowY = "auto";
+		const text = document.createElement("p");
+		text.textContent = "Ship on Friday.";
+		scroller.append(text);
+		document.body.append(scroller);
+		vi.spyOn(scroller, "scrollHeight", "get").mockReturnValue(2000);
+		vi.spyOn(scroller, "clientHeight", "get").mockReturnValue(400);
+		vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, textTop, 120, 20));
+		scroller.scrollTop = 500;
+		const range = document.createRange();
+		range.selectNodeContents(text.firstChild!);
+		return { range, scroller };
+	}
+
+	it("scrolls text above or below the view to its middle", () => {
+		const above = scrollerWith(-300);
+		revealRange(above.range);
+		// 300 up to the view's top, then 190 more to put 20 px of text in the middle of 400.
+		expect(above.scroller.scrollTop).toBe(500 - 300 - 190);
+		document.body.replaceChildren();
+		vi.restoreAllMocks();
+
+		const below = scrollerWith(900);
+		revealRange(below.range);
+		expect(below.scroller.scrollTop).toBe(500 + 900 - 190);
+	});
+
+	it("leaves text already in view where it is", () => {
+		const { range, scroller } = scrollerWith(100);
+		revealRange(range);
+		expect(scroller.scrollTop).toBe(500);
 	});
 });

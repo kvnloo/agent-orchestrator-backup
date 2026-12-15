@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { forgetMediaPlayback } from "../../lib/media-playback";
-import { imageCommentAnchor } from "../../../shared/artifact-comments";
+import { imageCommentAnchor, videoCommentAnchor } from "../../../shared/artifact-comments";
 import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
 import { TooltipProvider } from "../ui/tooltip";
 import { LocalArtifactMediaComments } from "./LocalArtifactMediaComments";
@@ -104,4 +104,26 @@ describe("LocalArtifactMediaComments", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Annotation 1" }));
 		await waitFor(() => expect(screen.queryByTestId("local-thread-card")).not.toBeInTheDocument());
 	});
+
+	it("opens a video thread from its timeline marker, and closes it when the marker is pressed again", async () => {
+		vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(1);
+		vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(20);
+		vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+		vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+		const key = artifactCommentsKey("sess-1", "clip.mp4");
+		useArtifactCommentsStore.getState().addThread(key, { sessionId: "sess-1", path: "clip.mp4", name: "clip.mp4" }, { place: { kind: "media", anchor: videoCommentAnchor(9) }, body: "Keep yours" });
+		render(<TooltipProvider><VideoView /></TooltipProvider>);
+		act(() => { document.querySelector("video")!.dispatchEvent(new Event("loadedmetadata")); });
+
+		const marker = await screen.findByTestId("artifact-comments-timeline-point");
+		await userEvent.click(marker);
+		expect(within(await screen.findByTestId("local-thread-card")).getByText("Keep yours")).toBeInTheDocument();
+		await userEvent.click(marker);
+		await waitFor(() => expect(screen.queryByTestId("local-thread-card")).not.toBeInTheDocument());
+	});
 });
+
+function VideoView() {
+	const queue = useArtifactCommentQueue({ name: "clip.mp4", path: "clip.mp4", sessionId: "sess-1" });
+	return <LocalArtifactMediaComments kind="video" queue={queue} src="https://files.test/clip.mp4" title="clip.mp4" />;
+}
