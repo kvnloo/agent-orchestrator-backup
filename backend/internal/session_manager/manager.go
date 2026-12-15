@@ -2167,16 +2167,18 @@ func listsEffortVariants(harness domain.AgentHarness) bool {
 // as its ACP server takes them, and gives a folded model with no effort its default
 // one: the server otherwise keeps whatever level it last saved for the model.
 func (m *Manager) chatEffortVariantConfig(ctx context.Context, cfg ports.SpawnConfig, resolved ports.AgentConfig) ports.AgentConfig {
-	if strings.TrimSpace(resolved.Effort) != "" || strings.TrimSpace(resolved.Model) == "" || m.modelCatalog == nil {
+	if strings.TrimSpace(resolved.Effort) != "" || m.modelCatalog == nil {
 		return resolved
 	}
 	catalog, err := m.modelCatalog.Models(ctx, string(cfg.Harness), string(cfg.ProjectID), false)
 	if err != nil {
 		return resolved
 	}
+	model := strings.TrimSpace(resolved.Model)
 	for _, item := range catalog.Models {
-		if item.ID == strings.TrimSpace(resolved.Model) && len(item.EffortVariants) > 0 {
-			resolved.Effort = item.DefaultEffort
+		// No model is the catalog's default one, named so its effort goes with it.
+		if (item.ID == model || model == "" && item.IsDefault) && len(item.EffortVariants) > 0 {
+			resolved.Model, resolved.Effort = item.ID, item.DefaultEffort
 			break
 		}
 	}

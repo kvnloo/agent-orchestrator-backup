@@ -483,6 +483,12 @@ func TestResolveAgentConfigMapsFoldedModelEffortToVariant(t *testing.T) {
 	if err != nil || chat.Model != "claude-4.6-opus-thinking" || chat.Effort != "high" {
 		t.Fatalf("Cursor chat spawn = %#v, %v; want the model apart at its default effort", chat, err)
 	}
+	chat, err = m.resolveAgentConfig(context.Background(), ports.SpawnConfig{
+		ProjectID: "p", Kind: domain.KindWorker, Harness: domain.HarnessCursor, RequestedMode: domain.SessionModeChat,
+	}, domain.ProjectConfig{})
+	if err != nil || chat.Model != "gemini-4-neon" || chat.Effort != "high" {
+		t.Fatalf("Cursor chat spawn on the default model = %#v, %v; want it named at its default effort", chat, err)
+	}
 	_, err = m.resolveAgentConfig(context.Background(), ports.SpawnConfig{
 		ProjectID: "p", Kind: domain.KindWorker, Harness: domain.HarnessAgy,
 		AgentConfig: ports.AgentConfig{Model: "gemini-4-neon", Effort: "xhigh"}, EffortOverride: true,
