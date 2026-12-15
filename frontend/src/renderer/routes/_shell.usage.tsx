@@ -3,12 +3,6 @@ import { UsageView } from "../components/usage/UsageView";
 
 type UsageSearch = { view?: "aoCloud" };
 
-declare module "@tanstack/history" {
-	interface HistoryState {
-		usageRequest?: number;
-	}
-}
-
 export const Route = createFileRoute("/_shell/usage")({
 	validateSearch: (search: Record<string, unknown>): UsageSearch => (search.view === "aoCloud" ? { view: "aoCloud" } : {}),
 	component: UsageRoute,
