@@ -589,7 +589,8 @@ function applyTurnSettingChoice(settings: TurnSettings, row: TurnSettingRow, val
 		const fastMode = row.fastModels?.includes(value) ? settings.fastMode : undefined;
 		return { ...settings, model: value, reasoningEffort: undefined, fastMode };
 	}
-	if (row.baseModel) settings = { ...settings, model: row.baseModel };
+	// A chat on a per-effort id keeps that id's level until another is sent, so the default is sent too.
+	if (row.baseModel) return { ...settings, model: row.baseModel, [row.target.key]: value } as TurnSettings;
 	if (row.defaultValue !== undefined && value === row.defaultValue) return { ...settings, [row.target.key]: undefined };
 	return { ...settings, [row.target.key]: value } as TurnSettings;
 }
