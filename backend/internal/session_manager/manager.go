@@ -1413,8 +1413,7 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 	// resolveAgentConfig which clears effort for harnesses that do not support it,
 	// so non-effort harnesses with an inherited effort reach this gate, resolve
 	// it to empty, and store the corrected config durably.
-	// Agy and Cursor run a folded model only through its per-effort id, so their
-	// terminals resolve one even when no effort is set.
+	// Agy and Cursor terminals always need the per-effort id.
 	if mode == domain.SessionModeTUI && (cfg.Harness == domain.HarnessClaudeCode || cfg.Harness == domain.HarnessCodex || ports.FoldsModelEffortVariants(string(cfg.Harness)) ||
 		strings.TrimSpace(cfg.AgentConfig.Effort) != "" || strings.TrimSpace(agentConfig.Effort) != "") {
 		checked := BeginSpawnStep(ctx, SpawnStepModelCheck)
@@ -2149,17 +2148,14 @@ func (m *Manager) resolveAgentConfigOnce(ctx context.Context, cfg ports.SpawnCon
 	if err != nil || !ports.FoldsModelEffortVariants(string(cfg.Harness)) {
 		return resolved, err
 	}
-	// Cursor's chat takes a model and effort apart. Agy's ACP servers take the
-	// listed per-effort id: 1.3 lists only those, and later ones split it.
+	// Cursor's chat takes model and effort apart; agy's takes the per-effort id.
 	if cfg.RequestedMode == domain.SessionModeChat && ports.FoldsChatModelEffortVariants(string(cfg.Harness)) {
 		return m.chatEffortVariantConfig(ctx, cfg, resolved), nil
 	}
 	return m.effortVariantConfig(ctx, cfg, resolved)
 }
 
-// chatEffortVariantConfig keeps a Cursor Chat session's model and effort apart,
-// as its ACP server takes them, and gives a folded model with no effort its default
-// one: the server otherwise keeps whatever level it last saved for the model.
+// chatEffortVariantConfig gives a folded Cursor chat model its default effort when none is set.
 func (m *Manager) chatEffortVariantConfig(ctx context.Context, cfg ports.SpawnConfig, resolved ports.AgentConfig) ports.AgentConfig {
 	if strings.TrimSpace(resolved.Effort) != "" || m.modelCatalog == nil {
 		return resolved
@@ -2170,7 +2166,6 @@ func (m *Manager) chatEffortVariantConfig(ctx context.Context, cfg ports.SpawnCo
 	}
 	model := strings.TrimSpace(resolved.Model)
 	for _, item := range catalog.Models {
-		// No model is the catalog's default one, named so its effort goes with it.
 		if (item.ID == model || model == "" && item.IsDefault) && len(item.EffortVariants) > 0 {
 			resolved.Model, resolved.Effort = item.ID, item.DefaultEffort
 			break
@@ -2179,9 +2174,7 @@ func (m *Manager) chatEffortVariantConfig(ctx context.Context, cfg ports.SpawnCo
 	return resolved
 }
 
-// effortVariantConfig maps a folded catalog model and effort back to the
-// variant id the agent's CLI accepts ("gemini-4-neon" at high is
-// "gemini-4-neon-high"). A variant id an older client sends passes through.
+// effortVariantConfig maps a folded model and effort to the CLI's id ("gemini-4-neon-high").
 func (m *Manager) effortVariantConfig(ctx context.Context, cfg ports.SpawnConfig, resolved ports.AgentConfig) (ports.AgentConfig, error) {
 	model, effort := strings.TrimSpace(resolved.Model), strings.TrimSpace(resolved.Effort)
 	if model == "" && effort == "" {
@@ -2194,9 +2187,7 @@ func (m *Manager) effortVariantConfig(ctx context.Context, cfg ports.SpawnConfig
 	}
 	explicit := cfg.EffortOverride || strings.TrimSpace(cfg.AgentConfig.Effort) != ""
 	if err != nil {
-		// Only the catalog knows an effort's id ("gpt-5.5" at xhigh is Cursor's
-		// "gpt-5.5-extra-high"), so a terminal's chosen effort is refused rather
-		// than guessed. A chat sends the effort apart, as its server's level option.
+		// Only the catalog knows an effort's id, so a terminal's effort is refused, not guessed.
 		if explicit && effort != "" && !namesEffort(model, effort) && cfg.RequestedMode != domain.SessionModeChat {
 			return ports.AgentConfig{}, errors.Errorf("%w: model catalog is unavailable to find %q at effort %q", ports.ErrModelCapabilitiesUnavailable, model, effort)
 		}
@@ -2224,7 +2215,7 @@ func (m *Manager) effortVariantConfig(ctx context.Context, cfg ports.SpawnConfig
 	return resolved, nil
 }
 
-// namesEffort reports a variant id that already names effort ("gemini-4-neon-low" at low).
+// namesEffort reports a variant id that already names effort.
 func namesEffort(model, effort string) bool {
 	_, named, ok := modelvariants.Split(model)
 	return ok && named == effort

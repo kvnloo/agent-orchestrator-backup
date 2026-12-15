@@ -6,10 +6,7 @@ import (
 	"github.com/aoagents/agent-orchestrator/backend/pkg/modelvariants"
 )
 
-// CollapseModelEffortVariants folds catalog entries that list one model per
-// reasoning effort into one entry per model with Efforts, DefaultEffort and
-// EffortVariants. Entries that report efforts, and catalogs whose entries are
-// modes rather than models, are returned unchanged.
+// CollapseModelEffortVariants folds per-effort catalog entries into one model with efforts.
 func CollapseModelEffortVariants(catalog AgentModelCatalog) AgentModelCatalog {
 	if catalog.SelectionMode == ModelSelectionModeList || len(catalog.Models) == 0 {
 		return catalog
@@ -70,8 +67,7 @@ func CollapseModelEffortVariants(catalog AgentModelCatalog) AgentModelCatalog {
 	return catalog
 }
 
-// CollapseChatModelEffortVariants is CollapseModelEffortVariants for a live
-// conversation's model list.
+// CollapseChatModelEffortVariants folds a conversation's per-effort models.
 func CollapseChatModelEffortVariants(models []ChatModel) []ChatModel {
 	if len(models) == 0 {
 		return models
@@ -96,14 +92,7 @@ func CollapseChatModelEffortVariants(models []ChatModel) []ChatModel {
 	return out
 }
 
-// ModelEffortVariant is the catalog variant id that runs model at effort, and
-// the effort that variant runs: the folded entry's own variant when the catalog
-// folded model, otherwise model and effort unchanged. A model id with an effort
-// in it ("gpt-5.5-xhigh", as a picker names a folded model's level, or the
-// agent's own "gpt-5.5-extra-high") resolves to the variant the agent listed;
-// an effort given apart wins over the one in the id when the model offers it.
-// An empty effort is the model's default. ok is false when the catalog folded
-// model but lists no variant at the effort.
+// ModelEffortVariant returns the listed id and effort that run model at effort; an offered explicit effort wins.
 func ModelEffortVariant(catalog AgentModelCatalog, model, effort string) (string, string, bool) {
 	item, want := foldedModel(catalog, model), effort
 	if item == nil {
@@ -129,15 +118,12 @@ func ModelEffortVariant(catalog AgentModelCatalog, model, effort string) (string
 	return id, want, ok
 }
 
-// FoldsModelEffortVariants reports an agent whose catalog entries are folded
-// per effort: one whose launch maps a model and effort back to its own id.
+// FoldsModelEffortVariants reports an agent whose CLI catalog is folded per effort.
 func FoldsModelEffortVariants(agentID string) bool {
 	return agentID == "agy" || agentID == "cursor"
 }
 
-// FoldsChatModelEffortVariants reports an agent whose chat lists a model once
-// per effort but takes the model and effort apart: Cursor. Agy's chat servers
-// either list models already apart (1.4 on) or take only the per-effort ids (1.3).
+// FoldsChatModelEffortVariants reports an agent whose chat takes model and effort apart.
 func FoldsChatModelEffortVariants(agentID string) bool {
 	return agentID == "cursor"
 }

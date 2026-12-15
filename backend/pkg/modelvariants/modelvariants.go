@@ -1,7 +1,4 @@
-// Package modelvariants folds model catalogs that list one entry per reasoning
-// effort (Antigravity's "gemini-4-neon-high", Cursor's "gpt-5.5-extra-high")
-// into one entry per model with its efforts, and maps a model and effort back
-// to the variant id the agent's CLI accepts.
+// Package modelvariants folds per-effort model ids ("gemini-4-neon-high") into models with efforts.
 package modelvariants
 
 import (
@@ -14,11 +11,10 @@ var EffortOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", 
 
 // Model is one catalog entry as the agent listed it.
 type Model struct {
-	ID    string
-	Label string
-	// Default marks the entry the agent selects on its own.
+	ID      string
+	Label   string
 	Default bool
-	// HasEfforts marks an entry that already reports its efforts; it is never folded.
+	// HasEfforts entries are never folded.
 	HasEfforts bool
 }
 
@@ -26,20 +22,16 @@ type Model struct {
 type Family struct {
 	ID    string
 	Label string
-	// Members are the indexes of the input entries folded into this family, in order.
-	Members []int
-	// Efforts are the levels the family's variants offer, lowest first.
+	// Members are indexes into the input.
+	Members       []int
 	Efforts       []string
 	DefaultEffort string
-	// Variants maps each effort to the variant id that runs it.
-	Variants map[string]string
-	Default  bool
-	// Folded is false for an entry passed through unchanged.
-	Folded bool
+	Variants      map[string]string
+	Default       bool
+	Folded        bool
 }
 
-// Split reads the effort a variant id carries. ok is false when id names no
-// effort, and for real model names such as "gpt-5.1-codex-max".
+// Split reads the effort a variant id carries; real names like "gpt-5.1-codex-max" carry none.
 func Split(id string) (base, effort string, ok bool) {
 	tokens := strings.Split(id, "-")
 	effortAt := -1
@@ -71,8 +63,7 @@ func Split(id string) (base, effort string, ok bool) {
 	return strings.Join(rest, "-"), effort, true
 }
 
-// realModelName reports an effort word that is part of a model's own name:
-// "gpt-5.1-codex-max", "qwen3-max", "mistral-medium".
+// realModelName reports an effort word that is part of the model's name ("qwen3-max").
 func realModelName(before []string, word string) bool {
 	previous := strings.ToLower(before[len(before)-1])
 	first := strings.ToLower(before[0])
@@ -85,10 +76,7 @@ func realModelName(before []string, word string) bool {
 	return false
 }
 
-// Collapse folds effort variants of the same model into one family. Only
-// entries without efforts of their own are folded, and only when the catalog
-// lists the model at two or more efforts, or the label spells the effort out
-// ("Gemini 4 Neon (High)", "GPT-5.5 Extra High Fast"). Every other entry passes through.
+// Collapse folds a model listed at two or more efforts, or whose label names its effort.
 func Collapse(models []Model) []Family {
 	type parsed struct {
 		base, effort string
@@ -192,8 +180,7 @@ func Collapse(models []Model) []Family {
 			defaultEffort, defaultMember = implied, plain
 		}
 		if defaultMember < 0 {
-			// Cursor names the variant it runs by default without its effort:
-			// "Claude Opus 4.7" is claude-opus-4-7-xhigh beside "Claude Opus 4.7 High".
+			// Cursor's default variant has no effort in its label ("Claude Opus 4.7").
 			for _, member := range family.Members {
 				label := strings.TrimSpace(models[member].Label)
 				if label != "" && label != models[member].ID && labelEffort(label) == "" && !endsWithEffortWord(label) {
@@ -226,8 +213,7 @@ func Collapse(models []Model) []Family {
 	return families
 }
 
-// VariantID is the id of the family's variant at effort, or at its default
-// effort when effort is empty. ok is false when the family has no such variant.
+// VariantID is the family's id at effort, or at its default effort when empty.
 func (f Family) VariantID(effort string) (string, bool) {
 	if !f.Folded {
 		return f.ID, effort == ""
@@ -263,8 +249,7 @@ func parenthesizedEffort(label string) string {
 	return labelEfforts[word]
 }
 
-// labelEffort reads the effort a label spells out among its trailing settings.
-// Max and Ultra are left out: they also end real model names ("Gemini 9 Ultra").
+// labelEffort reads a label's trailing effort, except Max and Ultra, which end real names.
 func labelEffort(label string) string {
 	if effort := parenthesizedEffort(label); effort != "" {
 		return effort
@@ -285,8 +270,7 @@ func labelEffort(label string) string {
 	return ""
 }
 
-// endsWithEffortWord reports a label whose settings include Max or Ultra,
-// which labelEffort leaves out.
+// endsWithEffortWord reports a label ending in Max or Ultra.
 func endsWithEffortWord(label string) bool {
 	words := strings.Fields(label)
 	for end := len(words); end > 1; end-- {
@@ -301,8 +285,7 @@ func endsWithEffortWord(label string) bool {
 	return false
 }
 
-// baseLabel removes the effort from a variant's label: "Gemini 4 Neon (High)"
-// is "Gemini 4 Neon", "Claude Opus 4.7 High Thinking" is "Claude Opus 4.7 Thinking".
+// baseLabel removes the effort from a variant's label ("Gemini 4 Neon (High)").
 func baseLabel(label, id, base string) string {
 	label = strings.TrimSpace(label)
 	if label == "" || label == id {
