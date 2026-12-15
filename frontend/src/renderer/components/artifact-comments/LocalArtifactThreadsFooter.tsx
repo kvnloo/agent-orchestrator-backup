@@ -3,28 +3,28 @@ import { useTranslation } from "react-i18next";
 import { Check, ChevronDown, ChevronUp, RotateCcw } from "@/components/app-icons";
 import type { ArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { cn } from "../../lib/utils";
-import { useArtifactCommentsStore, useCommentChatStates, type LocalArtifactThread } from "../../stores/artifact-comments-store";
+import { useArtifactCommentsStore, useQueuedCommentIds, type LocalArtifactThread } from "../../stores/artifact-comments-store";
 import { Button } from "../ui/button";
 import { Pressable } from "../ui/pressable";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { useCommentPlaceLabel } from "./comment-place-label";
 
-/** A thread is in chat when any of its comments waits in the chat box or went with a message. */
-function threadInChat(thread: LocalArtifactThread, states: ReadonlyMap<string, unknown>): boolean {
-	return thread.comments.some((comment) => states.has(comment.id));
+/** A thread waits in the chat box when any of its comments does. */
+function threadQueued(thread: LocalArtifactThread, queued: ReadonlySet<string>): boolean {
+	return thread.comments.some((comment) => queued.has(comment.id));
 }
 
 /**
- * The strip under an unpublished file with threads on it: how many there are
- * and how many are in chat, Review (the list of threads, opening above the
- * strip) and Add N to chat, which puts every open thread not in chat yet in
- * the session's chat box. Nothing is sent from here: the threads go with the
+ * The strip under an unpublished file with threads on it: how many there are,
+ * Review (the list of threads, opening above the strip) and Add N to chat,
+ * which puts every open thread not waiting there yet in the session's chat
+ * box, sent ones included. Nothing is sent from here: the threads go with the
  * next chat message.
  */
 export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQueue }) {
 	const { t } = useTranslation();
 	const { key, threads } = queue;
-	const states = useCommentChatStates(key);
+	const queued = useQueuedCommentIds(key);
 	const placeLabel = useCommentPlaceLabel();
 	const setShown = useArtifactCommentsStore((state) => state.setShown);
 	const shownId = useArtifactCommentsStore((state) => (state.shown?.key === key ? state.shown.id : null));
@@ -32,8 +32,7 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 	const [showResolved, setShowResolved] = useState(false);
 	const openThreads = useMemo(() => threads.filter((thread) => !thread.resolvedAt), [threads]);
 	const resolved = useMemo(() => threads.filter((thread) => thread.resolvedAt), [threads]);
-	const inChat = openThreads.filter((thread) => threadInChat(thread, states)).length;
-	const toAdd = openThreads.filter((thread) => !threadInChat(thread, states));
+	const toAdd = openThreads.filter((thread) => !threadQueued(thread, queued));
 	if (threads.length === 0) return null;
 	const addAll = () => {
 		const store = useArtifactCommentsStore.getState();
@@ -55,7 +54,6 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 						{replies > 0 ? <span className="text-muted-foreground"> · {t("artifactComments.replies", { count: replies })}</span> : null}
 					</span>
 				</span>
-				{threadInChat(thread, states) ? <span className="shrink-0 rounded-sm bg-interactive-active px-1.5 text-caption text-muted-foreground">{t("artifactComments.inChat")}</span> : null}
 			</>
 		);
 		if (number === null) {
@@ -107,13 +105,12 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 			) : null}
 			<div className="flex h-10 items-center gap-2 pr-2 pl-3 text-sm">
 				<span className="font-medium text-foreground">{t("artifactComments.local.footerThreads", { count: openThreads.length })}</span>
-				{inChat > 0 ? <span className="text-muted-foreground">· {t("artifactComments.local.footerInChat", { count: inChat })}</span> : null}
 				<span className="flex-1" />
 				<Button aria-expanded={open} onClick={() => setOpen((value) => !value)} size="xs" type="button" variant="quiet">
 					{t("artifactComments.local.review")}
 					{open ? <ChevronDown aria-hidden="true" className="size-icon-sm" /> : <ChevronUp aria-hidden="true" className="size-icon-sm" />}
 				</Button>
-				{/* Nothing left to add once every open thread is in the chat box. */}
+				{/* Nothing left to add once every open thread waits in the chat box. */}
 				{toAdd.length > 0 ? (
 					<Button onClick={addAll} size="xs" type="button" variant="secondary">
 						{t("artifactComments.local.addAllToChat", { count: toAdd.length })}

@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { artifactCommentsKey, commentChatStates, useArtifactCommentsStore } from "../stores/artifact-comments-store";
+import { artifactCommentsKey, queuedCommentIds, useArtifactCommentsStore } from "../stores/artifact-comments-store";
 import { settleCarriedArtifactComments, takeSessionArtifactComments } from "../components/chat/ArtifactNotesCards";
 import { useArtifactCommentQueue } from "./useArtifactCommentQueue";
 
@@ -21,12 +21,12 @@ describe("useArtifactCommentQueue", () => {
 		expect(artifact()?.comments).toEqual([]);
 	});
 
-	it("adds a note to the file and the chat box at once, and keeps the thread once its message is sent", () => {
+	it("adds a note to the file and the chat box at once, and keeps the thread, ready to add again, once its message is sent", () => {
 		const { result } = renderHook(() => useArtifactCommentQueue({ name: "plan.md", path: "plan.md", sessionId: "sess-q" }));
 		act(() => result.current.addAt({ kind: "file" }, "Shorter", true));
 		const [thread] = artifact()!.threads!;
 		expect(artifact()!.comments.map((note) => [note.threadId, note.feedback])).toEqual([[thread!.id, "Shorter"]]);
-		expect(commentChatStates(artifact()).get(thread!.comments[0]!.id)).toBe("queued");
+		expect(queuedCommentIds(artifact()).has(thread!.comments[0]!.id)).toBe(true);
 		// A second Add to chat of the same thread adds nothing.
 		act(() => useArtifactCommentsStore.getState().addThreadToChat(key, thread!.id));
 		expect(artifact()!.comments).toHaveLength(1);
@@ -35,7 +35,10 @@ describe("useArtifactCommentQueue", () => {
 		act(() => settleCarriedArtifactComments(carried));
 		expect(artifact()!.comments).toEqual([]);
 		expect(result.current.comments).toHaveLength(1);
-		expect(commentChatStates(artifact()).get(thread!.comments[0]!.id)).toBe("sent");
+		expect(queuedCommentIds(artifact()).size).toBe(0);
+		// Sent, it goes to the chat box again.
+		act(() => useArtifactCommentsStore.getState().addThreadToChat(key, thread!.id));
+		expect(artifact()!.comments.map((note) => [note.threadId, note.feedback])).toEqual([[thread!.id, "Shorter"]]);
 	});
 
 	it("keeps a thread's note in the chat box in step with the thread", () => {
@@ -51,7 +54,7 @@ describe("useArtifactCommentQueue", () => {
 		expect(artifact()!.comments[0]!.feedback).toBe("Much shorter\n\nAnd friendlier");
 		// Removing the note from the chat box leaves the thread, no longer in chat.
 		act(() => store.remove(key, artifact()!.comments[0]!.id));
-		expect(commentChatStates(artifact()).size).toBe(0);
+		expect(queuedCommentIds(artifact()).size).toBe(0);
 		expect(result.current.comments).toHaveLength(1);
 		// Deleting the thread takes its note in the chat box with it.
 		act(() => store.addThreadToChat(key, threadId, first));

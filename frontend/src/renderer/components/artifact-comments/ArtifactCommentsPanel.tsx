@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, MessageSquarePlus, MoreHorizontal, Plus, RotateCcw, Send, X } from "@/components/app-icons";
+import { ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, MessageSquarePlus, MoreHorizontal, Plus, RotateCcw, Send, UserRound, X } from "@/components/app-icons";
+import { useCloudSession } from "../../lib/cloud-session";
 import { formatTimeTerse } from "../../lib/format-time";
 import { cn } from "../../lib/utils";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -32,13 +33,11 @@ export type ArtifactThreadActions = Pick<ArtifactCommentsState, "reply" | "setSt
 
 /**
  * Where a thread's comments can go to the session's chat box: each comment's
- * ⋯ menu has Add to chat, and a comment there is tagged "In chat". Unset
+ * ⋯ menu has Add to chat, again as often as you like. Unset
  * where there is no session chat to add to.
  */
 export type ArtifactCommentChat = {
 	addToChat: (threadId: string, commentId: string) => void;
-	/** Whether the comment is waiting in the chat box or went with a message. */
-	inChat: (commentId: string) => boolean;
 };
 
 export const ArtifactCommentChatContext = createContext<ArtifactCommentChat | null>(null);
@@ -76,14 +75,27 @@ export function useAuthorName() {
 		comment.author?.id === viewer.userId && !comment.author.name.trim() ? t("artifactComments.you") : label(comment.author);
 }
 
-export function Avatar({ author, name }: { author: ArtifactCommentAuthor | null; name: string }) {
+export function Avatar({ author, name, self = false }: { author: ArtifactCommentAuthor | null; name: string; self?: boolean }) {
+	const { session } = useCloudSession();
+	const [broken, setBroken] = useState(false);
+	// Your own comments carry your account's picture, or your initials; signed out, a person.
+	const account = self ? session?.user : undefined;
+	const photo = account?.avatarUrl && !broken ? account.avatarUrl : undefined;
+	// An unpublished file's comments carry no name: with no account either, a person.
+	const own = self ? account?.displayName.trim() || author?.name.trim() || "" : name;
+	const letters = own ? initials(own) : null;
 	return (
 		<span
 			aria-hidden="true"
-			className={cn("inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-caption font-semibold text-white", artifactCommentAvatarColor(author?.id ?? name))}
+			className={cn(
+				"inline-flex size-[18px] shrink-0 items-center justify-center overflow-hidden rounded-full text-caption font-semibold text-white",
+				letters === null ? "bg-interactive-active text-muted-foreground" : artifactCommentAvatarColor(account?.id ?? author?.id ?? name),
+			)}
 			data-testid="artifact-comment-avatar"
 		>
-			{initials(name)}
+			{photo ? (
+				<img alt="" className="size-full object-cover" onError={() => setBroken(true)} referrerPolicy="no-referrer" src={photo} />
+			) : letters ?? <UserRound className="size-icon-xs" />}
 		</span>
 	);
 }
@@ -94,7 +106,7 @@ function AuthorRow({ children, comment, viewer }: { children?: ReactNode; commen
 	const name = authorName(comment, viewer);
 	return (
 		<div className="flex min-h-5 items-center gap-1.5 text-xs">
-			<Avatar author={comment.author} name={name} />
+			<Avatar author={comment.author} name={name} self={comment.author?.id === viewer.userId} />
 			<span className="min-w-0 truncate font-semibold text-foreground">{name}</span>
 			<span className="shrink-0 text-muted-foreground tabular-nums">· {formatTimeTerse(comment.createdAt)}</span>
 			<span className="flex-1" />
@@ -262,7 +274,6 @@ function CommentItem({ aside, comment, comments, readOnly = false, reply, viewer
 	const canDelete = (own || viewer.isOwner) && !comment.deleted && !pending && !readOnly;
 	const chat = useContext(ArtifactCommentChatContext);
 	const canAddToChat = Boolean(chat) && !comment.deleted && !pending && !readOnly;
-	const inChat = Boolean(chat?.inChat(comment.id));
 	const run = async (action: () => Promise<unknown>, done: () => void) => {
 		setBusy(true);
 		setError(null);
@@ -285,7 +296,6 @@ function CommentItem({ aside, comment, comments, readOnly = false, reply, viewer
 	return (
 		<div className={cn("flex flex-col gap-1", reply && "ml-2.5 border-l-2 border-border pl-2.5", pending && "opacity-70")} data-comment-id={comment.id}>
 			<AuthorRow comment={comment} viewer={viewer}>
-				{inChat ? <span className="shrink-0 rounded-sm bg-interactive-active px-1.5 text-caption text-muted-foreground" data-testid="artifact-comment-in-chat">{t("artifactComments.inChat")}</span> : null}
 				{aside}
 				{canEdit || canDelete || canAddToChat ? (
 					<DropdownMenu>
@@ -389,7 +399,7 @@ function ThreadLine({ onExpand, thread, viewer }: { onExpand: () => void; thread
 			<span className="flex shrink-0 items-center opacity-80 group-hover:opacity-100" data-testid="artifact-comments-people">
 				{shown.map((comment, index) => (
 					<span className={cn("relative rounded-full ring-[1.5px] ring-background", index > 0 && "-ml-1.5")} key={comment.id} style={{ zIndex: ROW_PEOPLE - index }}>
-						<Avatar author={comment.author} name={names[index]!} />
+						<Avatar author={comment.author} name={names[index]!} self={comment.author?.id === viewer.userId} />
 					</span>
 				))}
 				{more > 0 ? <span aria-hidden="true" className="ml-0.5 text-caption tabular-nums">+{more}</span> : null}

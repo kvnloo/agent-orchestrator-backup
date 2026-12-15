@@ -15,19 +15,18 @@ export function publishedCommentPlace(anchor: ArtifactCommentAnchor): ArtifactCo
 
 /**
  * Add to chat for a published file's comments: a comment goes in the
- * session's chat box as a note on the file, and is tagged In chat while it
- * waits there. None without the session that made the file.
+ * session's chat box as a note on the file, once while it waits there. None
+ * without the session that made the file.
  */
 export function usePublishedCommentChat(target: ArtifactCommentsSendTarget | undefined, threads: readonly ArtifactCommentThread[] | undefined): ArtifactCommentChat | null {
 	const key = target ? artifactCommentsKey(target.session.id, target.path, target.hostId) : null;
 	const queued = useArtifactCommentsStore((state) => (key ? state.pending[key]?.comments : undefined));
 	return useMemo(() => {
 		if (!target || !key) return null;
-		const inChat = new Set((queued ?? []).flatMap((note) => (note.commentId && !note.threadId ? [note.commentId] : [])));
+		const waiting = new Set((queued ?? []).flatMap((note) => (note.commentId && !note.threadId ? [note.commentId] : [])));
 		return {
-			inChat: (commentId) => inChat.has(commentId),
 			addToChat: (threadId, commentId) => {
-				if (inChat.has(commentId)) return;
+				if (waiting.has(commentId)) return;
 				const thread = threads?.find((item) => item.id === threadId);
 				const comment = thread?.comments.find((item) => item.id === commentId);
 				if (!thread || !comment) return;

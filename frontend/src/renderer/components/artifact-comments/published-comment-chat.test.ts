@@ -25,14 +25,12 @@ describe("published comments in chat", () => {
 		expect(publishedCommentPlace({ ...element, excerpt: " " })).toEqual({ kind: "file" });
 	});
 
-	it("puts one comment in the chat box, once, and tags it In chat while it waits there", () => {
+	it("puts one comment in the chat box, once while it waits there", () => {
 		const { result } = renderHook(() => usePublishedCommentChat(target, [thread]));
 		act(() => result.current!.addToChat("t1", "c2"));
 		act(() => result.current!.addToChat("t1", "c2"));
 		const notes = useArtifactCommentsStore.getState().pending[artifactCommentsKey("sess-1", "page.html")]!.comments;
 		expect(notes.map((note) => [note.feedback, note.place, note.commentId])).toEqual([["Or Outcome.", { kind: "selection", quote: "What happened" }, "c2"]]);
-		expect(result.current!.inChat("c2")).toBe(true);
-		expect(result.current!.inChat("c1")).toBe(false);
 	});
 
 	it("offers no chat without the session that made the file", () => {

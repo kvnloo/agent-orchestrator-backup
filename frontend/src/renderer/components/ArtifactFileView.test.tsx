@@ -628,11 +628,13 @@ describe("ArtifactFileView", () => {
 		await userEvent.click(pin);
 		const card = await screen.findByTestId("local-thread-card");
 		expect(within(card).getByText("Say which Friday")).toBeInTheDocument();
+		// Your comment, signed out: a person, not letters taken from "You".
+		expect(within(card).getByTestId("artifact-comment-avatar")).toHaveTextContent(/^$/);
 		// Its ⋯ menu puts the comment in the chat box, and keeps the thread open.
 		await userEvent.click(within(card).getByRole("button", { name: "Comment actions" }));
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Add to chat" }));
 		expect(chatNotesOn("sess-pick", "pick.md")).toEqual([{ place: { kind: "selection", quote: "Ship on Friday." }, feedback: "Say which Friday" }]);
-		expect(await within(card).findByTestId("artifact-comment-in-chat")).toBeInTheDocument();
+		expect(within(card).queryByText("In chat")).not.toBeInTheDocument();
 		await userEvent.click(within(card).getByRole("button", { name: "Resolve" }));
 		await waitFor(() => expect(within(scrollContainer()).queryByText("1")).not.toBeInTheDocument());
 		expect(useArtifactCommentsStore.getState().pending[queueKey]?.threads?.[0]?.resolvedAt).toBeTruthy();

@@ -147,7 +147,6 @@ describe("LocalArtifactPageComments", () => {
 		await userEvent.click(within(card).getAllByRole("button", { name: "Comment actions" })[0]!);
 		await userEvent.click(await screen.findByRole("menuitem", { name: "Add to chat" }));
 		expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((note) => [note.commentId, note.feedback])).toEqual([["first", "Rename to Impact."]]);
-		expect(await within(card).findByTestId("artifact-comment-in-chat")).toBeInTheDocument();
 	});
 
 	it("keeps each open comment's box where its element is, and a picked element's written box when it is picked again", async () => {

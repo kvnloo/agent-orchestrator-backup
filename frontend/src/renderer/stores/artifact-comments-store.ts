@@ -23,8 +23,6 @@ export type LocalThreadComment = {
 	body: string;
 	createdAt: string;
 	editedAt?: string;
-	/** When it last went to the agent with a chat message. */
-	sentAt?: string;
 };
 
 /**
@@ -479,17 +477,8 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 	}),
 	unmarkSending: (ids) => set((state) => (state.sending.some((id) => ids.includes(id)) ? { sending: state.sending.filter((id) => !ids.includes(id)) } : state)),
 	settle: (ids) => set((state) => {
-		// Their threads stay on the file, the comments they carried marked as sent.
-		const carried = Object.values(state.pending).flatMap((artifact) => artifact.comments.filter((comment) => ids.includes(comment.id) && comment.threadId));
-		let marked = state.pending;
-		if (carried.length > 0) {
-			const at = new Date().toISOString();
-			const sent = (thread: LocalArtifactThread, comment: LocalThreadComment) => carried.some((note) => note.threadId === thread.id && (!note.commentId || note.commentId === comment.id));
-			marked = Object.fromEntries(Object.entries(state.pending).map(([key, artifact]) => [key, artifact.threads?.some((thread) => carried.some((note) => note.threadId === thread.id))
-				? { ...artifact, threads: artifact.threads.map((thread) => ({ ...thread, comments: thread.comments.map((comment) => (sent(thread, comment) ? { ...comment, sentAt: at } : comment)) })) }
-				: artifact]));
-		}
-		const pending = withoutComments(marked, ids);
+		// Their threads stay on the file, and can go to chat again.
+		const pending = withoutComments(state.pending, ids);
 		const listed = state.sending.some((id) => ids.includes(id));
 		if (pending === state.pending && !listed) return state;
 		return { pending, sending: listed ? state.sending.filter((id) => !ids.includes(id)) : state.sending };
@@ -572,23 +561,18 @@ export function useArtifactThreads(key: string | null): readonly LocalArtifactTh
 	return useArtifactCommentsStore((state) => (key ? state.pending[key]?.threads : undefined) ?? NO_THREADS);
 }
 
-/** Where a thread's comment stands with the chat: waiting in the chat box, or sent with a message. */
-export type CommentChatState = "queued" | "sent";
-
-/** Each of one artifact's thread comments that is in chat, by comment id: waiting in its box, or sent. */
-export function useCommentChatStates(key: string | null): ReadonlyMap<string, CommentChatState> {
+/** The ids of one artifact's thread comments waiting in the chat box. Once sent, a comment is not in it any more. */
+export function useQueuedCommentIds(key: string | null): ReadonlySet<string> {
 	const artifact = useArtifactCommentsStore((state) => (key ? state.pending[key] : undefined));
-	return useMemo(() => commentChatStates(artifact), [artifact]);
+	return useMemo(() => queuedCommentIds(artifact), [artifact]);
 }
 
-export function commentChatStates(artifact: PendingArtifact | undefined): Map<string, CommentChatState> {
-	const states = new Map<string, CommentChatState>();
+export function queuedCommentIds(artifact: PendingArtifact | undefined): Set<string> {
+	const ids = new Set<string>();
 	const threads = new Map((artifact?.threads ?? []).map((thread) => [thread.id, thread]));
-	for (const thread of threads.values()) for (const comment of thread.comments) if (comment.sentAt) states.set(comment.id, "sent");
 	for (const note of artifact?.comments ?? []) {
 		if (!note.threadId) continue;
-		const ids = note.commentId ? [note.commentId] : threads.get(note.threadId)?.comments.map((comment) => comment.id) ?? [];
-		for (const id of ids) states.set(id, "queued");
+		for (const id of note.commentId ? [note.commentId] : threads.get(note.threadId)?.comments.map((comment) => comment.id) ?? []) ids.add(id);
 	}
-	return states;
+	return ids;
 }

@@ -6,7 +6,7 @@ import { useArtifactZoomController, useArtifactZoomState } from "../../lib/artif
 import { cn } from "../../lib/utils";
 import type { ArtifactCommentThread } from "../../../shared/artifact-comments";
 import { selectionToolbarClass } from "../../lib/selection-toolbar";
-import { useArtifactCommentsStore, useCommentChatStates, type LocalArtifactThread, type PendingArtifactComment } from "../../stores/artifact-comments-store";
+import { useArtifactCommentsStore, type LocalArtifactThread, type PendingArtifactComment } from "../../stores/artifact-comments-store";
 import { ArtifactCommentChatContext, ThreadView, type ArtifactCommentChat, type ArtifactThreadActions, type Viewer } from "./ArtifactCommentsPanel";
 import { Button } from "../ui/button";
 import { ArtifactCommentsCountButton } from "./ArtifactCommentsCountButton";
@@ -102,7 +102,6 @@ export function ShownLocalNote({ className, comment, queue }: { className?: stri
 	const { key } = queue;
 	const threadId = comment.id;
 	const local = queue.threads.find((thread) => thread.id === threadId);
-	const chatStates = useCommentChatStates(key);
 	const you = t("artifactComments.you");
 	const thread = useMemo(() => (local ? localThreadAsShared(local, you) : null), [local, you]);
 	const actions = useMemo(() => {
@@ -117,8 +116,7 @@ export function ShownLocalNote({ className, comment, queue }: { className?: stri
 	}, [key, threadId]);
 	const chat = useMemo<ArtifactCommentChat>(() => ({
 		addToChat: (id, commentId) => useArtifactCommentsStore.getState().addThreadToChat(key, id, commentId),
-		inChat: (commentId) => chatStates.has(commentId),
-	}), [chatStates, key]);
+	}), [key]);
 	if (!thread) return null;
 	const quote = comment.place.kind === "selection" ? comment.place.quote : undefined;
 	return (
