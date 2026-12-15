@@ -1033,6 +1033,12 @@ type SessionNumFloor struct {
 	MaxNum   int64
 }
 
+type SessionRead struct {
+	SessionID string
+	ReplyAt   sql.NullTime
+	ReadAt    sql.NullTime
+}
+
 type SessionSearchDeleted struct {
 	SessionID string
 }
