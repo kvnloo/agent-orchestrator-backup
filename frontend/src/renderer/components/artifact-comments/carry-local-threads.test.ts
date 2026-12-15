@@ -58,4 +58,27 @@ describe("carryLocalThreads", () => {
 		expect(await carryLocalThreads(fakeClient("Refused").client, "link-1", key)).toEqual({ carried: 1, failed: 1 });
 		expect(useArtifactCommentsStore.getState().pending[key]?.threads?.map((thread) => thread.id)).toEqual([kept]);
 	});
+
+	it("shortens the quote, never the comment, to fit the body limit", () => {
+		const comment = "x".repeat(4990);
+		const thread = { id: "b", createdAt: "", place: { kind: "selection" as const, quote: "Ship on Friday." }, comments: [{ id: "c", body: comment, createdAt: "" }] };
+		const { body } = publishedThreadStart(thread);
+		expect(body.endsWith(comment)).toBe(true);
+		expect(body.length).toBeLessThanOrEqual(5000);
+		expect(body.startsWith("> Ship…\n\n")).toBe(true);
+		const full = { ...thread, comments: [{ id: "c", body: "y".repeat(5000), createdAt: "" }] };
+		expect(publishedThreadStart(full).body).toBe("y".repeat(5000));
+	});
+
+	it("keeps a thread replied to while it was being carried, so the reply is not lost", async () => {
+		const store = useArtifactCommentsStore.getState();
+		const id = store.addThread(key, owner, { place: { kind: "file" }, body: "Tighten it" });
+		const { client, createArtifactShareThread } = fakeClient();
+		createArtifactShareThread.mockImplementationOnce(async () => {
+			useArtifactCommentsStore.getState().replyThread(key, id, "Late reply");
+			return { id: "t1" };
+		});
+		expect(await carryLocalThreads(client, "link-1", key)).toEqual({ carried: 0, failed: 1 });
+		expect(useArtifactCommentsStore.getState().pending[key]?.threads?.[0]?.comments.map((comment) => comment.body)).toEqual(["Tighten it", "Late reply"]);
+	});
 });

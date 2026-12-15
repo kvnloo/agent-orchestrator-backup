@@ -59,8 +59,7 @@ export function useAllArtifacts({ enabled = true }: {
 		const shared = sharedArtifactGroup(sharedWithMe, sharedGroupName);
 		return shared ? [...own, shared] : own;
 	}, [workspaces, remoteWorkspaces, orchestratorTitle, kept, noProjectName, hostShareLinks, shareAccess, sharedWithMe, sharedGroupName]);
-	// Every file each session lists, not only the deliverables the groups show, by
-	// `host \0 session`: which notes kept by path are a file's depends on them all.
+	// Every session file, not only deliverables: path-kept notes are matched against all of them.
 	const sessionFiles = useMemo(() => {
 		const files = new Map<string, readonly SessionArtifact[]>();
 		for (const workspace of [...(workspaces ?? []), ...remoteWorkspaces]) {

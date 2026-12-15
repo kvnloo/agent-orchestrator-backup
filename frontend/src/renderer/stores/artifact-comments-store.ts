@@ -363,16 +363,19 @@ function changeThreads(state: ArtifactCommentsState, key: string, change: (threa
 	const before = artifact.threads ?? [];
 	const threads = change(before);
 	if (threads === before) return state;
+	return { pending: withComments(state.pending, key, artifact, freshNotes(artifact.comments, threads, state.sending), threads) };
+}
+
+/** Thread notes not on their way, with their thread's current text; a note whose thread or comment is gone is dropped. */
+function freshNotes(notes: PendingArtifactComment[], threads: readonly LocalArtifactThread[], sending: readonly string[]): PendingArtifactComment[] {
 	const byId = new Map(threads.map((thread) => [thread.id, thread]));
-	const comments = artifact.comments.flatMap((comment) => {
-		if (!comment.threadId || state.sending.includes(comment.id)) return [comment];
-		const thread = byId.get(comment.threadId);
-		// Its thread or comment is gone: so is the note.
-		if (!thread || (comment.commentId && !thread.comments.some((item) => item.id === comment.commentId))) return [];
-		const feedback = threadNoteText(thread, comment.commentId);
-		return [feedback === comment.feedback ? comment : { ...comment, feedback }];
+	return notes.flatMap((note) => {
+		if (!note.threadId || sending.includes(note.id)) return [note];
+		const thread = byId.get(note.threadId);
+		if (!thread || (note.commentId && !thread.comments.some((item) => item.id === note.commentId))) return [];
+		const feedback = threadNoteText(thread, note.commentId);
+		return [feedback === note.feedback ? note : { ...note, feedback }];
 	});
-	return { pending: withComments(state.pending, key, artifact, comments, threads) };
 }
 
 function ownerOf(entry: ArtifactCommentsOwner): ArtifactCommentsOwner {
@@ -478,7 +481,18 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 		const added = ids.filter((id) => !state.sending.includes(id));
 		return added.length > 0 ? { sending: [...state.sending, ...added] } : state;
 	}),
-	unmarkSending: (ids) => set((state) => (state.sending.some((id) => ids.includes(id)) ? { sending: state.sending.filter((id) => !ids.includes(id)) } : state)),
+	unmarkSending: (ids) => set((state) => {
+		if (!state.sending.some((id) => ids.includes(id))) return state;
+		const sending = state.sending.filter((id) => !ids.includes(id));
+		// Back in the chat box after a failed send: what changed on their threads meanwhile applies now.
+		let pending = state.pending;
+		for (const [key, artifact] of Object.entries(state.pending)) {
+			if (!artifact.comments.some((note) => ids.includes(note.id) && note.threadId)) continue;
+			const comments = freshNotes(artifact.comments, artifact.threads ?? [], sending);
+			if (comments.length !== artifact.comments.length || comments.some((note, at) => note !== artifact.comments[at])) pending = withComments(pending, key, artifact, comments);
+		}
+		return { sending, ...(pending === state.pending ? {} : { pending }) };
+	}),
 	settle: (ids) => set((state) => {
 		// Their threads stay on the file, and can go to chat again.
 		const pending = withoutComments(state.pending, ids);

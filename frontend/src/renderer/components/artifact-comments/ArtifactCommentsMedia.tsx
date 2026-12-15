@@ -592,7 +592,7 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 						? t("chat.annotation.badge", { number: numbers.join(", ") })
 						: t("artifactComments.timelinePoint", { time: formatArtifactCommentTime(point.time), n: point.count })}
 					className={cn("text-center", tone.pin, "top-1/2", isSelected && tone.selected)}
-					// A note's marker, like its pin on the frame: pressing it again closes its thread, not closes and reopens it.
+					// A note pin, so a second press closes its thread instead of reopening it.
 					data-artifact-note-pin={numbers.length > 0 ? "" : undefined}
 					data-selected={isSelected ? "" : undefined}
 					data-selection-target={isSelected ? "" : undefined}

@@ -33,8 +33,17 @@ export function publishedThreadStart(thread: LocalArtifactThread): { anchor: Art
 	if (thread.place.kind === "media") return { anchor: thread.place.anchor, body: first };
 	const quoted = placeText(thread.place)?.trim();
 	const excerpt = (quoted ?? first).slice(0, ARTIFACT_COMMENT_MAX_EXCERPT_LENGTH);
-	const body = quoted ? `> ${quoted.replace(/\n/g, "\n> ")}\n\n${first}` : first;
-	return { anchor: { ...WHOLE_PAGE, excerpt }, body: body.slice(0, ARTIFACT_COMMENT_MAX_BODY_LENGTH) };
+	return { anchor: { ...WHOLE_PAGE, excerpt }, body: quoted ? withQuote(quoted, first) : first };
+}
+
+// The quote is shortened, never the comment, to fit the body limit.
+function withQuote(quote: string, comment: string): string {
+	const block = (text: string) => `> ${text.replace(/\n/g, "\n> ")}\n\n`;
+	const room = ARTIFACT_COMMENT_MAX_BODY_LENGTH - comment.length;
+	if (block(quote).length <= room) return block(quote) + comment;
+	let kept = quote;
+	while (kept && block(`${kept}…`).length > room) kept = kept.slice(0, -Math.max(1, block(`${kept}…`).length - room)).trimEnd();
+	return kept ? block(`${kept}…`) + comment : comment;
 }
 
 /**
@@ -56,6 +65,12 @@ export async function carryLocalThreads(client: CloudCpClient, linkId: string, k
 			const created = await client.createArtifactShareThread(linkId, { version, anchor, body, clientId: thread.id });
 			for (const reply of thread.comments.slice(1)) {
 				await client.replyArtifactShareThread(linkId, created.id, { body: reply.body, clientId: reply.id });
+			}
+			// Edited or replied to while it went: kept here, so that change is not lost.
+			const now = useArtifactCommentsStore.getState().pending[key]?.threads?.find((item) => item.id === thread.id);
+			if (now && now !== thread) {
+				failed += 1;
+				continue;
 			}
 			useArtifactCommentsStore.getState().deleteThread(key, thread.id);
 			carried += 1;

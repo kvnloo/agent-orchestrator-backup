@@ -31,6 +31,24 @@ describe("artifact comments store", () => {
 		useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 	});
 
+	it("gives notes back after a failed send with what changed on their threads meanwhile", () => {
+		const store = useArtifactCommentsStore.getState();
+		const edited = store.addThread(key, notes, { place: { kind: "file" }, body: "Shorter." });
+		const deleted = store.addThread(key, notes, { place: { kind: "file" }, body: "Drop the intro." });
+		store.addThreadToChat(key, edited);
+		store.addThreadToChat(key, deleted);
+		const ids = useArtifactCommentsStore.getState().pending[key]!.comments.map((comment) => comment.id);
+		store.markSending(ids);
+		store.editThreadComment(key, edited, useArtifactCommentsStore.getState().pending[key]!.threads![0]!.comments[0]!.id, "Much shorter.");
+		store.deleteThread(key, deleted);
+		// On their way, they keep the text they were sent with.
+		expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Shorter.", "Drop the intro."]);
+
+		store.unmarkSending(ids);
+		expect(useArtifactCommentsStore.getState().pending[key]?.comments.map((comment) => comment.feedback)).toEqual(["Much shorter."]);
+		expect(useArtifactCommentsStore.getState().sending).toEqual([]);
+	});
+
 	it("keeps comments per artifact, in order, across a restart", async () => {
 		const { add } = useArtifactCommentsStore.getState();
 		add(key, notes, { place: { kind: "selection", quote: "Intro" }, feedback: "Shorter." });
