@@ -101,6 +101,7 @@ const prIcons: Record<PRState, { icon: typeof GitPullRequest; className: string 
 const BOT_SESSION_LIMIT = 5;
 
 export type SessionQuickDetailsProps = {
+	connectorsRef?: (node: HTMLDivElement | null) => void;
 	session: WorkspaceSession;
 	hostId?: string;
 	orchestrator: boolean;
@@ -201,6 +202,7 @@ function useSessionDiffStats(session: WorkspaceSession, orchestrator: boolean, s
  * artifact thumbnail previews, and quick Inspector links.
  */
 export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
+	connectorsRef,
 	session,
 	hostId: hostIdProp,
 	orchestrator,
@@ -410,6 +412,8 @@ export const SessionQuickDetailsPanel = memo(function SessionQuickDetailsPanel({
 					</span>
 				</Pressable>
 			) : null}
+
+			{connectorsRef ? <div ref={connectorsRef} className="contents" /> : null}
 
 			{/* Where it runs, and the move to the other place */}
 			{!orchestrator && !hostId ? <QuickMoveMenu session={session} /> : null}
