@@ -1646,20 +1646,25 @@ export function useTaskLaunch({ projectId, hostId }: {
 		...(requestedFast ? { fastMode: true } : {}),
 	};
 	const chooseTurnSettings = (next: TurnSettings) => {
-		if ((next.model ?? "") !== (turnSettings.model ?? "")) {
+		const modelChanged = (next.model ?? "") !== (turnSettings.model ?? "");
+		const effortChanged = (next.reasoningEffort ?? "") !== (turnSettings.reasoningEffort ?? "");
+		// A folded model's effort is in the variant id sent as its model, so a new
+		// model takes the update's effort with it.
+		const nextFolded = modelChanged && next.reasoningEffort && cursorFamilies && next.model
+			? findModelVariant(cursorFamilies, next.model) : undefined;
+		if (modelChanged) {
 			if (catalogUsesModes) {
 				setMode(next.model ?? "");
 				setModel("");
 				setEffort("");
 			} else {
-				setModel(next.model ?? "");
+				setModel(nextFolded ? pickModelVariant(nextFolded.family, { ...nextFolded.variant, effort: next.reasoningEffort }).id : next.model ?? "");
 				setMode("");
 			}
 			setModelTouched(true);
 		}
-		if ((next.reasoningEffort ?? "") !== (turnSettings.reasoningEffort ?? "")) {
-			// A folded model's effort is in the variant id sent as its model.
-			if (foldedChoice && (next.model ?? "") === (turnSettings.model ?? "")) pickCursorVariant({ effort: next.reasoningEffort || foldedChoice.family.defaultVariant.effort });
+		if (effortChanged && !nextFolded) {
+			if (foldedChoice && !modelChanged) pickCursorVariant({ effort: next.reasoningEffort || foldedChoice.family.defaultVariant.effort });
 			else if (!foldedChoice) {
 				setEffort(next.reasoningEffort ?? "");
 				setEffortTouched(true);

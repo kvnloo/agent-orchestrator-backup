@@ -5276,6 +5276,7 @@ describe("Chat launch starting settings", () => {
 			if (path.includes("/models")) {
 				return { data: { agent: "agy", selectionMode: "catalog", allowCustom: false, models: [
 					{ id: "gemini-4-neon", label: "Gemini 4 Neon", isDefault: true, efforts: ["low", "medium", "high"], defaultEffort: "high" },
+					{ id: "gemini-9-pro", label: "Gemini 9 Pro", efforts: ["low", "high"], defaultEffort: "high" },
 				] } };
 			}
 			return { data: { status: "ok", project: { id: "proj-1", config: { worker: { agent: "agy" } } } } };
@@ -5291,6 +5292,11 @@ describe("Chat launch starting settings", () => {
 		const delegate = h.post.mock.calls.filter(([route]) => route === "/api/v1/orchestrators/delegate").at(-1)?.[1];
 		expect(delegate?.body).toMatchObject({ agent: "agy", model: "gemini-4-neon-low" });
 		expect(delegate?.body).not.toHaveProperty("effort");
+		// A model and effort changed in one update keep both.
+		act(() => task.chooseTurnSettings({ ...task.turnSettings, model: "gemini-9-pro", reasoningEffort: "low" }));
+		expect(task.turnSettings).toMatchObject({ model: "gemini-9-pro", reasoningEffort: "low" });
+		act(() => task.chooseTurnSettings({ ...task.turnSettings, model: "gemini-4-neon", reasoningEffort: "medium" }));
+		expect(task.turnSettings).toMatchObject({ model: "gemini-4-neon", reasoningEffort: "medium" });
 	});
 });
 
