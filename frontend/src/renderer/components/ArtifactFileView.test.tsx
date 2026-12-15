@@ -665,6 +665,10 @@ describe("ArtifactFileView", () => {
 		await userEvent.click(pin);
 		expect(useArtifactCommentsStore.getState().shown).toEqual({ key, id });
 		expect(within(await screen.findByTestId("local-thread-card")).getByText("Is 500 too big?")).toBeInTheDocument();
+		// The open pin, clicked again, closes its thread.
+		await userEvent.click(pin);
+		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+		await waitFor(() => expect(screen.queryByTestId("local-thread-card")).not.toBeInTheDocument());
 	});
 
 	it("opens a note whose text the file no longer has at the bottom of the view", async () => {

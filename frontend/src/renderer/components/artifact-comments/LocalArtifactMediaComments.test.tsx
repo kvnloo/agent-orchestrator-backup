@@ -98,5 +98,10 @@ describe("LocalArtifactMediaComments", () => {
 		fireEvent.load(screen.getByRole("img"));
 		expect(await screen.findByRole("button", { name: "Annotation 1" })).toHaveTextContent("1");
 		expect(screen.getByRole("button", { name: "Annotation 2" })).toHaveTextContent("2");
+		// A pin opens its thread, and closes it when clicked again.
+		await userEvent.click(screen.getByRole("button", { name: "Annotation 1" }));
+		expect(within(await screen.findByTestId("local-thread-card")).getByText("One")).toBeInTheDocument();
+		await userEvent.click(screen.getByRole("button", { name: "Annotation 1" }));
+		await waitFor(() => expect(screen.queryByTestId("local-thread-card")).not.toBeInTheDocument());
 	});
 });

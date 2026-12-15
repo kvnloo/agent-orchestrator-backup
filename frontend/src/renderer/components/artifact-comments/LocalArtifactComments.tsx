@@ -149,7 +149,8 @@ export function useDismissShown(cardRef: RefObject<HTMLElement | null>, open: bo
 		const onPointerDown = (event: PointerEvent) => {
 			const target = event.target as Element | null;
 			// A thread's ⋯ menu opens outside the card: picking from it keeps the card open.
-			if (cardRef.current?.contains(target) || target?.closest?.("[data-artifact-comment-ui], [role='menu']") || inDialog(target)) return;
+			// A pin's own click opens or closes its thread.
+			if (cardRef.current?.contains(target) || target?.closest?.("[data-artifact-comment-ui], [data-artifact-note-pin], [role='menu']") || inDialog(target)) return;
 			setShown(null);
 		};
 		document.addEventListener("keydown", onKeyDown, true);
@@ -227,7 +228,7 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 	const { t } = useTranslation();
 	const queueKey = queue.key;
 	const comments = queue.comments;
-	const setShown = useArtifactCommentsStore((state) => state.setShown);
+	const toggleShown = useArtifactCommentsStore((state) => state.toggleShown);
 	const shownId = useArtifactCommentsStore((state) => (state.shown?.key === queueKey ? state.shown.id : null));
 	const [pins, setPins] = useState<{ id: string; number: number; top: number }[]>([]);
 	// Each pinned comment's text in the page, for its popover.
@@ -323,7 +324,7 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 						aria-label={t("chat.annotation.badge", { number: pin.number })}
 						aria-pressed={pin.id === shownId}
 						className="rounded-bl-none text-xs font-medium tabular-nums"
-						onClick={() => setShown({ key: queueKey, id: pin.id })}
+						onClick={() => toggleShown(queueKey, pin.id)}
 						onMouseDown={(event) => event.preventDefault()}
 						shape="pill"
 						size="icon-xs"

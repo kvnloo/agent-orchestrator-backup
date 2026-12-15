@@ -209,7 +209,7 @@ export function LocalArtifactPageComments({ annotation, path, queue, wrapperRef 
 					setPickedBoxes((boxes) => (pickKey in boxes ? { ...boxes, [pickKey]: box } : boxes));
 				}
 			} else if (method === "ao/commentMark") {
-				if (typeof params.id === "string") setShown({ key, id: params.id });
+				if (typeof params.id === "string") useArtifactCommentsStore.getState().toggleShown(key, params.id);
 			} else if (method === "ao/commentRect") {
 				if (params.id === stateRef.current.shownId) setShownBox(isBox(params.rect) ? params.rect : null);
 			} else if (method === "ao/commentEscape") {

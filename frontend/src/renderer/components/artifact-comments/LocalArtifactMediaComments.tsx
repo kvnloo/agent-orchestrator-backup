@@ -63,7 +63,7 @@ export function LocalArtifactMediaComments({ active, crossOrigin, kind, onError,
 	const threads = useMemo(() => comments.flatMap((comment) => asThread(comment) ?? []), [comments]);
 	const [picked, setPicked] = useState<ArtifactCommentAnchor | null>(null);
 	const [selection, setSelection] = useState<CommentsSelectionRect | null>(null);
-	const setShown = useArtifactCommentsStore((state) => state.setShown);
+	const toggleShown = useArtifactCommentsStore((state) => state.toggleShown);
 	const picking = useArtifactCommentsStore((state) => state.pickingFor === key);
 	// Esc leaves comment mode once no new comment's box is open (its box closes on Esc first).
 	useEffect(() => {
@@ -118,7 +118,7 @@ export function LocalArtifactMediaComments({ active, crossOrigin, kind, onError,
 				// A comment's own pin or badge opens its popover.
 				onSelect={(anchorKey) => {
 					const comment = comments.find((item) => item.place.kind === "media" && artifactCommentAnchorKey(item.place.anchor) === anchorKey);
-					if (comment) setShown({ key, id: comment.id });
+					if (comment) toggleShown(key, comment.id);
 				}}
 				onSelection={setSelection}
 				picked={picked}

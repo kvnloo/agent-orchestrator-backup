@@ -471,6 +471,7 @@ export function ArtifactCommentsMedia({ active = true, autoPlay = false, crossOr
 						// A note's pin shows its number, as a chat annotation's badge does, and is named so.
 						aria-label={numbered === undefined ? markerLabel(group) : t("chat.annotation.badge", { number: numbered })}
 						className={cn("text-center", tone.pin, !isPointRegion(region) && "top-0 left-full", isSelected && tone.selected)}
+						data-artifact-note-pin={numbered === undefined ? undefined : ""}
 						data-selection-target={isSelected && isPointRegion(region) ? "" : undefined}
 						key={group.path}
 						onClick={() => onSelect(group.path)}

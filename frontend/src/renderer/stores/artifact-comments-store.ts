@@ -291,6 +291,8 @@ type ArtifactCommentsState = {
 	/** The comment whose popover is open, beside where it is. Not saved. */
 	shown: { key: string; id: string } | null;
 	setShown: (shown: { key: string; id: string } | null) => void;
+	/** A pin's click: opens its thread, or closes it when it is the one open. */
+	toggleShown: (key: string, id: string) => void;
 	/** Saves a comment on the artifact's list; returns its id. */
 	add: (key: string, owner: ArtifactCommentsOwner, comment: Omit<PendingArtifactComment, "id" | "createdAt">) => string;
 	remove: (key: string, id: string) => void;
@@ -413,6 +415,7 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set) => (
 	setPicking: (key) => set({ pickingFor: key }),
 	shown: null,
 	setShown: (shown) => set({ shown }),
+	toggleShown: (key, id) => set((state) => ({ shown: state.shown?.key === key && state.shown.id === id ? null : { key, id } })),
 	add: (key, owner, comment) => {
 		const id = crypto.randomUUID();
 		set((state) => ({
