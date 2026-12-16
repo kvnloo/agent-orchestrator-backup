@@ -1,0 +1,168 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRef, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
+import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/artifact-comments-store";
+import { TooltipProvider } from "../ui/tooltip";
+import { LocalArtifactCommentMarks, revealRange, useDismissShown } from "./LocalArtifactComments";
+
+const KEY = artifactCommentsKey("sess-pdf", "report.pdf");
+
+/** A view whose pages scroll inside it, as a PDF's do. */
+function PdfLikeView({ children }: { children?: ReactNode }) {
+	const ref = useRef<HTMLDivElement>(null);
+	const queue = useArtifactCommentQueue({ name: "report.pdf", path: "report.pdf", sessionId: "sess-pdf" });
+	return (
+		<TooltipProvider>
+			<div data-artifact-scroll="" data-testid="view" ref={ref}>
+				<div data-artifact-scroll="" data-testid="pages"><p>Ship on Friday.</p></div>
+				{children}
+			</div>
+			{/* Beside the view, as the file view has it: the view's ref is set by the time the marks place. */}
+			<LocalArtifactCommentMarks containerRef={ref} queue={queue} />
+		</TooltipProvider>
+	);
+}
+
+describe("LocalArtifactCommentMarks", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
+	});
+
+	it("warns that deleting a thread's first comment deletes its replies too", async () => {
+		const owner = { sessionId: "sess-pdf", path: "report.pdf", name: "report.pdf" };
+		const id = useArtifactCommentsStore.getState().addThread(KEY, owner, { place: { kind: "selection", quote: "Ship on Friday." }, body: "Which Friday?" })!;
+		useArtifactCommentsStore.getState().replyThread(KEY, id, "The 9th");
+		render(<PdfLikeView />);
+		act(() => useArtifactCommentsStore.getState().setShown({ key: KEY, id }));
+		const [first] = await screen.findAllByRole("button", { name: "Comment actions" });
+		await userEvent.click(first!);
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+		const dialog = await screen.findByRole("dialog", { name: "Delete this thread?" });
+		expect(dialog).toHaveTextContent("Delete this thread?");
+		expect(dialog).toHaveTextContent("Its 1 reply is deleted too.");
+	});
+
+	it("moves a note's pin with pages that scroll inside the view, and hides it once they scroll its text away", async () => {
+		let textTop = 200;
+		vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(40, textTop, 120, 16));
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+			// The view and its pages' scroller both show 0 to 400.
+			return this.dataset.testid ? new DOMRect(0, 0, 400, 400) : new DOMRect(0, 0, 0, 0);
+		});
+		act(() => {
+			useArtifactCommentsStore.getState().addThread(KEY, { sessionId: "sess-pdf", path: "report.pdf", name: "report.pdf" }, { place: { kind: "selection", quote: "Ship on Friday." }, body: "Say which Friday" });
+		});
+		render(<PdfLikeView />);
+		const pin = await screen.findByRole("button", { name: /1/ });
+		expect(pin.parentElement).toHaveStyle({ top: "200px" });
+
+		textTop = 50;
+		await act(async () => {
+			screen.getByTestId("pages").dispatchEvent(new Event("scroll"));
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		});
+		expect(screen.getByRole("button", { name: /1/ }).parentElement).toHaveStyle({ top: "50px" });
+
+		textTop = -100;
+		await act(async () => {
+			screen.getByTestId("pages").dispatchEvent(new Event("scroll"));
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		});
+		expect(screen.queryByRole("button", { name: /1/ })).not.toBeInTheDocument();
+	});
+});
+
+describe("revealRange", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		document.body.replaceChildren();
+	});
+
+	/** A 400 px tall scroller showing 0 to 400, holding text at `textTop`. */
+	function scrollerWith(textTop: number) {
+		const scroller = document.createElement("div");
+		scroller.style.overflowY = "auto";
+		const text = document.createElement("p");
+		text.textContent = "Ship on Friday.";
+		scroller.append(text);
+		document.body.append(scroller);
+		vi.spyOn(scroller, "scrollHeight", "get").mockReturnValue(2000);
+		vi.spyOn(scroller, "clientHeight", "get").mockReturnValue(400);
+		vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 400));
+		vi.spyOn(Range.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(40, textTop, 120, 20));
+		scroller.scrollTop = 500;
+		const range = document.createRange();
+		range.selectNodeContents(text.firstChild!);
+		return { range, scroller };
+	}
+
+	it("scrolls text above or below the view to its middle", () => {
+		const above = scrollerWith(-300);
+		revealRange(above.range);
+		// 300 up to the view's top, then 190 more to put 20 px of text in the middle of 400.
+		expect(above.scroller.scrollTop).toBe(500 - 300 - 190);
+		document.body.replaceChildren();
+		vi.restoreAllMocks();
+
+		const below = scrollerWith(900);
+		revealRange(below.range);
+		expect(below.scroller.scrollTop).toBe(500 + 900 - 190);
+	});
+
+	it("leaves text already in view where it is", () => {
+		const { range, scroller } = scrollerWith(100);
+		revealRange(range);
+		expect(scroller.scrollTop).toBe(500);
+	});
+});
+
+function DismissableCard() {
+	const ref = useRef<HTMLDivElement>(null);
+	useDismissShown(ref, true);
+	return (
+		<>
+			<div data-artifact-comment-ui="" data-local-thread-card="" ref={ref}><textarea aria-label="Reply" /></div>
+			<div role="menu" tabIndex={-1}>menu</div>
+			<div data-artifact-comment-ui="" data-artifact-threads-footer="" data-testid="footer">footer</div>
+		</>
+	);
+}
+
+describe("useDismissShown", () => {
+	afterEach(() => useArtifactCommentsStore.setState({ shown: null }));
+	const shown = () => useArtifactCommentsStore.getState().shown;
+	const escape = (target: Element) => {
+		const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+		target.dispatchEvent(event);
+		return event;
+	};
+
+	it("keeps the card open on Esc in a reply with text, holding that Esc, and closes it once the reply is empty", () => {
+		useArtifactCommentsStore.setState({ shown: { key: KEY, id: "t1" } });
+		render(<DismissableCard />);
+		const reply = screen.getByRole("textbox", { name: "Reply" }) as HTMLTextAreaElement;
+		reply.value = "half a reply";
+		expect(escape(reply).defaultPrevented).toBe(true);
+		expect(shown()).not.toBeNull();
+		reply.value = "";
+		escape(reply);
+		expect(shown()).toBeNull();
+	});
+
+	it("leaves Esc in an open menu to the menu", () => {
+		useArtifactCommentsStore.setState({ shown: { key: KEY, id: "t1" } });
+		render(<DismissableCard />);
+		escape(screen.getByRole("menu"));
+		expect(shown()).not.toBeNull();
+	});
+
+	it("closes on a press on the threads strip, which is outside the card", () => {
+		useArtifactCommentsStore.setState({ shown: { key: KEY, id: "t1" } });
+		render(<DismissableCard />);
+		screen.getByTestId("footer").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+		expect(shown()).toBeNull();
+	});
+});

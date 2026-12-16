@@ -37,11 +37,37 @@ function dispatch() {
 	if (!holding.length) return;
 	const innermost = holding.find((candidate) => holding.every((other) => other === candidate || other.container.contains(candidate.container)));
 	if (innermost?.surface.leaves?.(page)) return;
+	dispatchedAt.set(page, performance.now());
 	// Dispatched on the frame itself, so the topmost layer over the page takes it first.
 	const escape = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true, composed: true });
 	if (!page.dispatchEvent(escape)) return;
 	// Nobody took it: the innermost surface around the page closes.
 	innermost?.surface.onEscape();
+}
+
+/**
+ * Whether an open surface holds `element` (a framed page), or main's report of
+ * an Escape was just dispatched on it: that press is reported by main and
+ * dispatched on it, so the page's own report of the same press must not be
+ * handled as well.
+ */
+export function heldByEscapeSurface(element: Element): boolean {
+	return Array.from(surfaces).some((surface) => surface.container()?.contains(element) ?? false) || escapeJustDispatchedOn(element);
+}
+
+/** Two reports of one press arrive within this long of each other. */
+export const SAME_ESCAPE_MS = 300;
+// When main's report of an Escape was last dispatched on each framed page.
+const dispatchedAt = new WeakMap<Element, number>();
+
+/**
+ * Whether main's report of an Escape was just dispatched on `element`: a surface
+ * that held it may have closed on that press, so the page's own report of it
+ * arrives with nothing holding the page any more.
+ */
+export function escapeJustDispatchedOn(element: Element): boolean {
+	const at = dispatchedAt.get(element);
+	return at !== undefined && performance.now() - at < SAME_ESCAPE_MS;
 }
 
 function register(surface: Surface): () => void {
