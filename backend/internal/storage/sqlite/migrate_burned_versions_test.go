@@ -346,6 +346,7 @@ var shippedMigrations = map[int64]string{
 	20261213213340892: "20261213213340892_pr_check_url_cdc.sql",
 	20261214200000000: "20261214200000000_project_repos_columns.sql",
 	20261214200100000: "20261214200100000_orchestrator_identity_columns.sql",
+	20261215134147169: "20261215134147169_limit_agent_fallback.sql",
 }
 
 // burnedVersion reports version numbers that must never be (re)used: they
