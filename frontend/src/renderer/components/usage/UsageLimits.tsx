@@ -3,19 +3,31 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { agentAccountLabel, agentAccountProviderHarness, agentAccountProviderNames, describeAccountProblem, type AgentAccount, type AgentAccountLimitWindow } from "../../hooks/useAgentAccounts";
 import { agentTone } from "../../lib/agent-tone";
-import { formatCountdown, groupAccounts, limitWindowPace, usedPercent } from "../../lib/usage-limits";
+import { formatCountdown, groupAccounts, headroomPercent, limitWindowPace, tightestWindow, usedPercent } from "../../lib/usage-limits";
 import { formatRelativeTime } from "../../lib/usage-format";
 import { cn } from "../../lib/utils";
 import { useUiStore } from "../../stores/ui-store";
 import { AgentAvatar } from "../AgentAvatar";
 import { formatPlanName } from "../settings/AgentAccountsSection";
 import { Button } from "../ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { Pressable } from "../ui/pressable";
 
 export function usedTone(used: number): string | null {
 	return used >= 100 ? "bg-error" : used >= 75 ? "bg-warning" : null;
 }
+
+/**
+ * The window table's columns, in order. Reorder, drop or resize one here and the
+ * header follows; each row's cells in LimitWindowRow must match.
+ */
+const LIMIT_COLUMNS = [
+	{ key: "window", label: "usage.limits.column.window", className: "w-[30%]" },
+	{ key: "left", label: "usage.limits.column.left", className: "w-20 text-end" },
+	{ key: "usage", label: "usage.limits.column.usage", className: "" },
+	{ key: "resets", label: "usage.limits.column.resets", className: "w-48 text-end" },
+] as const;
 
 export function UsageLimits({ accounts, now }: { accounts: readonly AgentAccount[]; now: Date }) {
 	const { t, i18n } = useTranslation();
@@ -46,9 +58,9 @@ export function UsageLimits({ accounts, now }: { accounts: readonly AgentAccount
 							<span className="ms-auto text-xs text-muted-foreground">{t("usage.limits.checked", { value: formatRelativeTime(entry.checkedAt, now, i18n.language) })}</span>
 						) : null}
 					</div>
-					<div className="grid grid-cols-[minmax(7rem,auto)_5.5rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3">
-						{entry.accounts.map((account, index) => (
-							<AccountLimitRows key={account.id} account={account} peers={entry.accounts} harness={agentAccountProviderHarness[entry.provider]} first={index === 0} now={now} />
+					<div className="flex flex-col gap-6">
+						{entry.accounts.map((account) => (
+							<AccountLimits key={account.id} account={account} peers={entry.accounts} harness={agentAccountProviderHarness[entry.provider]} now={now} />
 						))}
 					</div>
 				</section>
@@ -57,7 +69,7 @@ export function UsageLimits({ accounts, now }: { accounts: readonly AgentAccount
 	);
 }
 
-function AccountLimitRows({ account, peers, harness, first, now }: { account: AgentAccount; peers: readonly AgentAccount[]; harness: string; first: boolean; now: Date }) {
+function AccountLimits({ account, peers, harness, now }: { account: AgentAccount; peers: readonly AgentAccount[]; harness: string; now: Date }) {
 	const { t, i18n } = useTranslation();
 	const windows = account.limits?.windows ?? [];
 	const plan = formatPlanName(account.plan);
@@ -74,23 +86,58 @@ function AccountLimitRows({ account, peers, harness, first, now }: { account: Ag
 	const needsUser = problem ? problem.actionable : Boolean(issue) && !account.loggedIn;
 	const fetchedAt = account.limits?.fetchedAt;
 	const staleFrom = issue && windows.length > 0 && fetchedAt ? t("usage.limits.staleFrom", { value: formatRelativeTime(fetchedAt, now, i18n.language) }) : null;
+	const tightest = tightestWindow(windows);
 	return (
-		<>
-			<div className={cn("col-span-full flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5", !first && "mt-4")} data-usage-account={account.id}>
-				<span className="truncate text-control font-medium text-foreground">{agentAccountLabel(account, peers, t)}</span>
-				{meta ? <span className="text-xs text-muted-foreground">{meta}</span> : null}
-				{issue ? (
-					<span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-account-problem={problem ? account.problemKind ?? "unavailable" : undefined}>
-						{needsUser ? <TriangleAlert aria-hidden="true" className="size-icon-sm self-center text-warning" /> : null}
-						{staleFrom ? `${issue} · ${staleFrom}` : issue}
-						{problem?.detail ? <Tooltip><TooltipTrigger asChild><Pressable type="button" className="text-center underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground">{t("settings.agentAccounts.problemDetails")}</Pressable></TooltipTrigger><TooltipContent className="max-w-sm break-words font-mono">{problem.detail}</TooltipContent></Tooltip> : null}
-					</span>
-				) : null}
+		<div className="flex flex-col gap-2" data-usage-account={account.id}>
+			<div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+				<div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+					<span className="truncate text-control font-medium text-foreground">{agentAccountLabel(account, peers, t)}</span>
+					{meta ? <span className="text-xs text-muted-foreground">{meta}</span> : null}
+					{issue ? (
+						<span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-account-problem={problem ? account.problemKind ?? "unavailable" : undefined}>
+							{needsUser ? <TriangleAlert aria-hidden="true" className="size-icon-sm self-center text-warning" /> : null}
+							{staleFrom ? `${issue} · ${staleFrom}` : issue}
+							{problem?.detail ? <Tooltip><TooltipTrigger asChild><Pressable type="button" className="text-center underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground">{t("settings.agentAccounts.problemDetails")}</Pressable></TooltipTrigger><TooltipContent className="max-w-sm break-words font-mono">{problem.detail}</TooltipContent></Tooltip> : null}
+						</span>
+					) : null}
+				</div>
+				{tightest ? <Headroom window={tightest} /> : null}
 			</div>
-			{windows.map((window) => <LimitWindowRow key={window.id} window={window} fetchedAt={account.limits?.fetchedAt} harness={harness} now={now} />)}
-			{windows.length === 0 && !issue ? <p className="col-span-full text-xs text-muted-foreground">{t("usage.limits.noWindows")}</p> : null}
-		</>
+			{windows.length > 0 ? (
+				<Table className="table-fixed">
+					<TableHeader>
+						<TableRow className="hover:bg-transparent">
+							{LIMIT_COLUMNS.map((column) => (
+								<TableHead key={column.key} className={cn("text-xs text-muted-foreground", column.className)}>{t(column.label)}</TableHead>
+							))}
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{windows.map((window) => <LimitWindowRow key={window.id} window={window} fetchedAt={account.limits?.fetchedAt} harness={harness} now={now} />)}
+					</TableBody>
+				</Table>
+			) : !issue ? <p className="text-xs text-muted-foreground">{t("usage.limits.noWindows")}</p> : null}
+		</div>
 	);
+}
+
+/** An account's headline: how much room its tightest window has left. */
+function Headroom({ window }: { window: AgentAccountLimitWindow }) {
+	const { t, i18n } = useTranslation();
+	const left = Math.round(headroomPercent(window.usedPercent));
+	const tone = usedTone(100 - left);
+	return (
+		<span className="inline-flex items-baseline gap-1.5 whitespace-nowrap" data-usage-headroom>
+			<span className={cn("text-heading-sm tabular-nums", tone === "bg-error" ? "text-error" : tone ? "text-warning" : "text-foreground")}>
+				{t("usage.limits.left", { value: formatPercent(left, i18n.language) })}
+			</span>
+			<span className="max-w-48 truncate text-xs text-muted-foreground">{t("usage.limits.tightest", { window: window.label })}</span>
+		</span>
+	);
+}
+
+function formatPercent(value: number, locale: string): string {
+	return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(value / 100);
 }
 
 function LimitWindowRow({ window, fetchedAt, harness, now }: { window: AgentAccountLimitWindow; fetchedAt?: string; harness: string; now: Date }) {
@@ -101,39 +148,38 @@ function LimitWindowRow({ window, fetchedAt, harness, now }: { window: AgentAcco
 	const usedAtReset = pace ? Math.min(100, pace.atReset) : null;
 	const countdown = formatCountdown(window.resetsAt, now);
 	const runsOutIn = pace?.runsOutAt ? formatCountdown(pace.runsOutAt.toISOString(), now) : null;
-	const percent = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 0 }).format(used / 100);
+	const usedLabel = formatPercent(used, i18n.language);
 	return (
-		<>
-			<span className="truncate text-control text-foreground">{window.label}</span>
-			<span className="text-end">
-				<span className="text-heading-sm tabular-nums text-foreground">{percent}</span>
-				<span className="ms-1 text-xs text-muted-foreground">{t("usage.limits.used")}</span>
-			</span>
-			<div
-				role="progressbar"
-				aria-label={t("usage.limits.barLabel", { window: window.label, value: percent })}
-				aria-valuemin={0}
-				aria-valuemax={100}
-				aria-valuenow={used}
-				className="relative h-2.5 min-w-0 overflow-hidden rounded-full bg-muted"
-			>
-				<div className={cn("h-full rounded-full", tone)} style={{ width: `${used}%`, backgroundColor: tone ? undefined : agentTone(harness) }} />
-				{usedAtReset !== null && usedAtReset > used ? (
-					// Clamped by the marker's own width so a projection that hits 100% stays inside the clipped track.
-					<div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-foreground/70" style={{ insetInlineStart: `min(${usedAtReset}%, calc(100% - 0.125rem))` }} />
+		<TableRow>
+			<TableCell className="truncate text-control text-foreground" title={window.label}>{window.label}</TableCell>
+			<TableCell className="text-end text-control tabular-nums text-foreground">{formatPercent(100 - used, i18n.language)}</TableCell>
+			<TableCell>
+				<div
+					role="progressbar"
+					aria-label={t("usage.limits.barLabel", { window: window.label, value: usedLabel })}
+					aria-valuemin={0}
+					aria-valuemax={100}
+					aria-valuenow={used}
+					className="relative h-2 min-w-0 overflow-hidden rounded-full bg-muted"
+				>
+					<div className={cn("h-full rounded-full", tone)} style={{ width: `${used}%`, backgroundColor: tone ? undefined : agentTone(harness) }} />
+					{usedAtReset !== null && usedAtReset > used ? (
+						// Clamped by the marker's own width so a projection that hits 100% stays inside the clipped track.
+						<div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-foreground/70" style={{ insetInlineStart: `min(${usedAtReset}%, calc(100% - 0.125rem))` }} />
+					) : null}
+				</div>
+			</TableCell>
+			<TableCell className="text-xs tabular-nums text-muted-foreground">
+				<div className="whitespace-nowrap text-end">{countdown ? t("usage.limits.resetsIn", { value: countdown }) : ""}</div>
+				{pace ? (
+					<div className={cn("flex items-center justify-end gap-1", pace.runsOutAt && "text-warning")}>
+						{pace.runsOutAt ? <TriangleAlert aria-hidden="true" className="size-icon-sm" /> : null}
+						{pace.runsOutAt
+							? runsOutIn ? t("usage.limits.paceRunsOut", { value: runsOutIn }) : t("usage.limits.paceRanOut")
+							: t("usage.limits.paceUsed", { value: formatPercent(usedAtReset ?? 0, i18n.language) })}
+					</div>
 				) : null}
-			</div>
-			<span className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground">
-				{countdown ? t("usage.limits.resetsIn", { value: countdown }) : ""}
-			</span>
-			{pace ? (
-				<p className={cn("col-span-2 col-start-3 -mt-2 inline-flex items-center gap-1.5 text-xs tabular-nums", pace.runsOutAt ? "text-warning" : "text-muted-foreground")}>
-					{pace.runsOutAt ? <TriangleAlert aria-hidden="true" className="size-icon-sm" /> : null}
-					{pace.runsOutAt
-						? runsOutIn ? t("usage.limits.paceRunsOut", { value: runsOutIn }) : t("usage.limits.paceRanOut")
-						: t("usage.limits.paceUsed", { value: new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 0 }).format((usedAtReset ?? 0) / 100) })}
-				</p>
-			) : null}
-		</>
+			</TableCell>
+		</TableRow>
 	);
 }

@@ -74,3 +74,17 @@ export function limitWindowPace(window: AgentAccountLimitWindow, fetchedAt: stri
 	const reset = Date.parse(window.resetsAt);
 	return paceToReset(reset - window.durationMinutes * 60_000, reset, Date.parse(fetchedAt), window.usedPercent);
 }
+
+/** Share of a limit window still available, clamped to 0-100. */
+export function headroomPercent(value: number): number {
+	return 100 - usedPercent(value);
+}
+
+/** The window with the least room left: what stops an account first. Null when it reports none. */
+export function tightestWindow(windows: readonly AgentAccountLimitWindow[]): AgentAccountLimitWindow | null {
+	let tightest: AgentAccountLimitWindow | null = null;
+	for (const window of windows) {
+		if (!tightest || window.usedPercent > tightest.usedPercent) tightest = window;
+	}
+	return tightest;
+}

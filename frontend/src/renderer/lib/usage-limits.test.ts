@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentAccount } from "../hooks/useAgentAccounts";
-import { formatCountdown, formatResetTime, groupAccounts, limitWindowPace, usedPercent } from "./usage-limits";
+import { formatCountdown, formatResetTime, groupAccounts, headroomPercent, limitWindowPace, tightestWindow, usedPercent } from "./usage-limits";
 
 function account(overrides: Partial<AgentAccount>): AgentAccount {
 	return { id: "a", provider: "codex", kind: "subscription", default: false, device: false, signedIn: true, loggedIn: true, ...overrides };
@@ -107,5 +107,15 @@ describe("formatResetTime", () => {
 		expect(formatResetTime("2026-11-30T11:00:00Z", now, "en-US")).toBeNull();
 		expect(formatResetTime(undefined, now, "en-US")).toBeNull();
 		expect(formatResetTime("not a time", now, "en-US")).toBeNull();
+	});
+});
+
+describe("headroom", () => {
+	it("is the share left and picks the window closest to its limit", () => {
+		expect(headroomPercent(30)).toBe(70);
+		expect(headroomPercent(130)).toBe(0);
+		expect(tightestWindow([])).toBeNull();
+		const windows = [{ id: "a", label: "A", usedPercent: 10 }, { id: "b", label: "B", usedPercent: 90 }];
+		expect(tightestWindow(windows)?.id).toBe("b");
 	});
 });

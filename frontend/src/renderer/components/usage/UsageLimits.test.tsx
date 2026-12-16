@@ -55,4 +55,40 @@ describe("UsageLimits", () => {
 		expect(screen.getByText("Logged in without a subscription")).toBeInTheDocument();
 		expect(screen.queryByText("Signed out")).not.toBeInTheDocument();
 	});
+
+	it("leads each account with its tightest window and lists every window in an aligned table", () => {
+		const now = new Date("2026-11-30T12:00:00Z");
+		const accounts: AgentAccount[] = [
+			{
+				id: "claude-a",
+				provider: "claude",
+				device: false,
+				email: "a@example.com",
+				kind: "subscription",
+				default: true,
+				signedIn: true,
+				loggedIn: true,
+				limits: {
+					fetchedAt: "2026-11-30T11:59:00Z",
+					windows: [
+						{ id: "5h", label: "5-hour", usedPercent: 20, durationMinutes: 300, resetsAt: "2026-11-30T15:00:00Z" },
+						{ id: "weekly", label: "Weekly", usedPercent: 85, durationMinutes: 10080, resetsAt: "2026-12-04T12:00:00Z" },
+					],
+				},
+			},
+		];
+		render(<TooltipProvider><UsageLimits accounts={accounts} now={now} /></TooltipProvider>);
+		const headroom = document.querySelector("[data-usage-headroom]");
+		expect(headroom).toHaveTextContent("15% left");
+		expect(headroom).toHaveTextContent("Tightest: Weekly");
+		expect(screen.getByRole("table")).toBeInTheDocument();
+		expect(screen.getAllByRole("row")).toHaveLength(3);
+		expect(screen.getByRole("columnheader", { name: "Left" })).toBeInTheDocument();
+		expect(screen.getByRole("progressbar", { name: "Weekly: 85% used" })).toHaveAttribute("aria-valuenow", "85");
+	});
+
+	it("shows the empty state without accounts", () => {
+		render(<TooltipProvider><UsageLimits accounts={[]} now={new Date()} /></TooltipProvider>);
+		expect(screen.getByText("No accounts report limits yet")).toBeInTheDocument();
+	});
 });
