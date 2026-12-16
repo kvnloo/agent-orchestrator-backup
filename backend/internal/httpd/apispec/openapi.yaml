@@ -32228,6 +32228,7 @@ components:
           - stakpak
           - open-interpreter
           - tau
+          - freebuff
           - fake
           type: string
         approvalMode:
