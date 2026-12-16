@@ -33676,6 +33676,7 @@ components:
           - tau
           - cloudflared
           - cua-driver
+          - freebuff
           type: string
         updatedAt:
           format: date-time
@@ -40157,6 +40158,7 @@ components:
           - stakpak
           - open-interpreter
           - tau
+          - freebuff
           type: string
         isolation:
           enum:
