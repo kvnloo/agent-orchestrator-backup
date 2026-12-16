@@ -406,6 +406,9 @@ export const ChatComposer = memo(function ChatComposer({
 	notice,
 	trayBand,
 	contextChip,
+	contextSendable = false,
+	unsentContextLabel,
+	onUnsentChange,
 	queuedDock,
 	onCompact,
 	compacting,
@@ -613,6 +616,12 @@ export const ChatComposer = memo(function ChatComposer({
 	trayBand?: ReactNode;
 	/** A chip inside the chat box, first in its attachment row, for something that goes with the next message (an artifact's unsent comments). */
 	contextChip?: ReactNode;
+	/** What `contextChip` holds can go as a message alone, with nothing typed. */
+	contextSendable?: boolean;
+	/** What an unsent message carried with it, shown when it has no text or attachments (its notes, say). */
+	unsentContextLabel?: (clientMessageId: string) => string | undefined;
+	/** Told when the message waiting to be retried changes: parked, retried, discarded or restored. */
+	onUnsentChange?: () => void;
 	/** Queued messages rendered above the composer. */
 	queuedDock?: ReactNode;
 	/** Run AO's built-in `/compact` command instead of sending it to the agent. */
@@ -1375,6 +1384,8 @@ export const ChatComposer = memo(function ChatComposer({
 	// A remote session's queue lives on its own host's daemon, not this one.
 	useComposerDraftSignal(remoteHost ? undefined : draftSessionId, hasDraft);
 	const savingQueuedEdit = Boolean(editingQueuedTurnId);
+	// What the chip holds can be sent on its own, but is not a draft: Stop, Continue and steering stay as they are.
+	const contextOnly = contextSendable && !savingQueuedEdit;
 	const acceptedMutationWaiting = Boolean(
 		composerMutation.accepted &&
 			composerMutation.accepted.sequence > appliedAcceptanceSequence,
@@ -1403,7 +1414,7 @@ export const ChatComposer = memo(function ChatComposer({
 			!submitting,
 	);
 	const canSend =
-		hasDraft &&
+		(hasDraft || contextOnly) &&
 		(savingQueuedEdit || !busy) &&
 		!disabled &&
 		!typingLocked &&
@@ -1449,9 +1460,10 @@ export const ChatComposer = memo(function ChatComposer({
 		willQueue && onInterrupt && !controlsDisabled && !hasDraft && !savingQueuedEdit,
 	);
 	// Typing a draft turns the button back into Send, so after a stop the user can
-	// still ask something else instead.
+	// still ask something else instead. So do notes waiting to go on their own,
+	// which Enter sends.
 	const canContinueTurn = Boolean(
-		onContinue && !canStopTurn && !controlsDisabled && !hasDraft && !savingQueuedEdit && !durableDelivery,
+		onContinue && !canStopTurn && !controlsDisabled && !hasDraft && !contextOnly && !savingQueuedEdit && !durableDelivery,
 	);
 	const [continuing, setContinuing] = useState(false);
 	const continueTurn = () => {
@@ -1949,6 +1961,13 @@ export const ChatComposer = memo(function ChatComposer({
 		setUnsent(undefined);
 		setDiscardedUnsent(unsent);
 	};
+	const onUnsentChangeRef = useRef(onUnsentChange);
+	onUnsentChangeRef.current = onUnsentChange;
+	// Also when the delivery it holds changes: one let go (sent, or recovery abandoned) frees what it held.
+	const heldDeliveryId = durableDelivery?.clientMessageId;
+	useEffect(() => {
+		onUnsentChangeRef.current?.();
+	}, [unsent, discardedUnsent, heldDeliveryId]);
 	const undoDiscardUnsent = () => {
 		if (!draftScope || !discardedUnsent) return;
 		const result = restoreUnsentChatComposerDelivery(draftScope, discardedUnsent);
@@ -2538,7 +2557,7 @@ export const ChatComposer = memo(function ChatComposer({
 		// retry goes as it was and the chat settles it.
 		if (attachmentsRefusal && settledAttachments.length > 0 && !recoveringDelivery) return;
 		const canSubmitNow =
-			(body.length > 0 || hasAttachments || contextReferences.length > 0 || Boolean(recoveringDelivery)) &&
+			(body.length > 0 || hasAttachments || contextReferences.length > 0 || (contextOnly && !busy) || Boolean(recoveringDelivery)) &&
 			(!busy || savingQueuedEdit || recoveringDelivery?.state === "accepted") &&
 			!disabled && !steerPending && !savingQueuedEditPending &&
 			!composerMutation.pending &&
@@ -2974,7 +2993,9 @@ export const ChatComposer = memo(function ChatComposer({
 				return true;
 			}
 
-			if (enterSends && canSteerNext && !textRef.current.trim() && !fileAttachments.hasPendingReads()) {
+			// Notes in the chip and a plain Enter: they are sent, as with an empty box and no queue.
+			const sendsContext = contextOnly && !event.metaKey && !event.ctrlKey;
+			if (enterSends && canSteerNext && !sendsContext && !textRef.current.trim() && !fileAttachments.hasPendingReads()) {
 				// Cmd/Ctrl+Enter steers, as it does for a typed draft: here the next queued
 				// message. A plain Enter in the empty box does nothing, so a double tap
 				// after a send never steers. Neither does a held key, or a Cmd/Ctrl+Enter
@@ -2992,7 +3013,7 @@ export const ChatComposer = memo(function ChatComposer({
 			void submit(undefined, wantsSteer, "keyboard");
 			return true;
 		},
-		[canSteerDraft, canSteerNext, defaultSteers, enterSends, sendsDirectly, fileAttachments, messageByteLimit, onCompact, pick, suggestionsFor],
+		[canSteerDraft, canSteerNext, contextOnly, defaultSteers, enterSends, sendsDirectly, fileAttachments, messageByteLimit, onCompact, pick, suggestionsFor],
 	);
 
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -3278,6 +3299,7 @@ export const ChatComposer = memo(function ChatComposer({
 		<UnsentMessageStrip
 			text={stripDelivery.draft.text}
 			attachmentCount={stripDelivery.draft.attachments.length}
+			emptyText={unsentContextLabel?.(stripDelivery.clientMessageId)}
 			sending={!unsent}
 			retryDisabled={Boolean(busy || disabled || typingLocked || sendBlockedReason || durableDelivery || submitting || composerMutation.pending)}
 			onRetry={retryUnsent}

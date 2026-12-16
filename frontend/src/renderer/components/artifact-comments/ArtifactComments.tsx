@@ -50,6 +50,17 @@ export function artifactCommentsKind(path: string): ArtifactCommentsKind | null 
 }
 
 /**
+ * Whether comment mode picks something on this file: a block of Markdown, a
+ * row of a table, an element of a page, a point or box of an image or video.
+ * Elsewhere (code, JSON, PDF, text) selecting text or lines is the way in,
+ * with no mode to turn on.
+ */
+export function localCommentsPickable(path: string): boolean {
+	const kind = artifactCommentsKind(path);
+	return kind === "markdown" || kind === "html" || kind === "image" || kind === "video" || /\.(csv|tsv)$/i.test(path);
+}
+
+/**
  * The viewer header's Comments button, between Publish and Full screen, with
  * the published version's open-thread count. Pressed while comments are open.
  */
