@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HostUpdateView } from "../../main/remote-request";
 import { aoBridge } from "../lib/bridge";
-import { autoUpdateHosts, compareVersions, hostUpdateAction, refreshHostUpdate, startHostUpdate, useHostUpdateStore } from "./useHostUpdates";
+import { autoUpdateHosts, compareVersions, hostUpdateAction, refreshHostUpdate, startHostUpdate, updateAllHosts, useHostUpdateStore } from "./useHostUpdates";
 
 const URL = "https://build-vm.example";
 const view = (version: string, state: HostUpdateView["state"] = "idle", supported = true): HostUpdateView => ({ version, supported, state });
@@ -251,6 +251,21 @@ describe("host update flow", () => {
 		useHostUpdateStore.setState({ localVersion: "0.15.1" });
 		autoUpdateHosts();
 		expect(start).toHaveBeenCalledTimes(2);
+	});
+
+	it("updates every behind or failed host in one click and leaves the rest", () => {
+		const start = vi.spyOn(aoBridge.remotes, "startHostUpdate").mockResolvedValue(view("0.14.10", "updating"));
+		const hosts = {
+			"https://all-behind.example": { view: view("0.14.10") },
+			"https://all-app.example": { view: { ...view("0.14.10"), method: "app" as const } },
+			"https://all-failed.example": { view: { ...view("0.14.10", "failed"), error: "disk full" } },
+			"https://all-manual.example": { view: view("0.14.10", "idle", false) },
+			"https://all-current.example": { view: view("0.15.0") },
+			"https://all-updating.example": { view: view("0.14.10", "updating") },
+		};
+		useHostUpdateStore.setState({ localVersion: "0.15.0", byUrl: hosts });
+		updateAllHosts(Object.keys(hosts));
+		expect(start.mock.calls).toEqual([["https://all-behind.example"], ["https://all-app.example"], ["https://all-failed.example"]]);
 	});
 
 	it("remembers an automatic attempt by host ID, not address", () => {

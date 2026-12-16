@@ -120,6 +120,18 @@ export async function startHostUpdate(url: string, version?: string): Promise<vo
 	}
 }
 
+export function hostsToUpdateAll(byUrl: Record<string, HostUpdateState>, localVersion: string | undefined, urls: string[]): string[] {
+	return urls.filter((url) => {
+		const kind = hostUpdateAction(byUrl[url], localVersion)?.kind;
+		return kind === "update" || kind === "failed";
+	});
+}
+
+export function updateAllHosts(urls: string[]): void {
+	const { byUrl, localVersion } = useHostUpdateStore.getState();
+	for (const url of hostsToUpdateAll(byUrl, localVersion, urls)) void startHostUpdate(url);
+}
+
 const AUTO_ATTEMPTS_KEY = "ao.autoUpdateRemoteHostAttempts";
 
 export function autoUpdateHosts(): void {

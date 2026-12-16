@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { aoBridge } from "../../lib/bridge";
 import { disconnectHost } from "../../lib/host-clients";
 import { requestRemoteHostsRefresh } from "../../hooks/useRemoteHosts";
-import { compareVersions, hostUpdateAction, hostUpdateError, startHostUpdate, useHostUpdateStore } from "../../hooks/useHostUpdates";
+import { compareVersions, hostUpdateAction, hostUpdateError, hostsToUpdateAll, startHostUpdate, updateAllHosts, useHostUpdateStore } from "../../hooks/useHostUpdates";
 import { useCloudLocalAuth } from "../../hooks/useCloudLocalAuth";
 import { useUpdateStatus } from "../../hooks/useUpdateStatus";
 import { useCloudSession } from "../../lib/cloud-session";
@@ -46,12 +46,14 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 	const [confirmingRemoval, setConfirmingRemoval] = useState<SavedHost | null>(null);
 	const [confirmingUpdate, setConfirmingUpdate] = useState<(SavedHost & { version: string }) | null>(null);
 	const [askingUpdate, setAskingUpdate] = useState("");
+	const [confirmingUpdateAll, setConfirmingUpdateAll] = useState(false);
 	const [removeBusy, setRemoveBusy] = useState(false);
 	const [removeError, setRemoveError] = useState("");
 	const formRef = useRef<HTMLFormElement>(null);
 	const localVersion = useHostUpdateStore((state) => state.localVersion);
 	const hostUpdates = useHostUpdateStore((state) => state.byUrl);
 	const localUpdate = useUpdateStatus();
+	const updateAllUrls = hostsToUpdateAll(hostUpdates, localVersion, saved.filter((host) => host.hostId).map((host) => host.url));
 	const newest = (localUpdate.version && localVersion && ["available", "downloading", "preparing", "downloaded"].includes(localUpdate.state) && (compareVersions(localUpdate.version, localVersion) ?? 0) > 0 ? localUpdate.version : localVersion)?.replace(/^v/i, "");
 
 	const load = async () => {
@@ -172,6 +174,11 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 					<Switch aria-label={t("remote.autoUpdateHosts")} checked={autoUpdate} onCheckedChange={setAutoUpdate} />
 				</SettingsRow>
 			) : null}
+			{updateAllUrls.length > 0 ? (
+				<SettingsRow label={t("remote.updateAllHosts")} description={t("remote.updateAllHostsDescription")}>
+					<Button disabled={askingUpdate !== ""} onClick={() => { if (updateAllUrls.some((url) => hostUpdates[url]?.view?.method === "app")) setConfirmingUpdateAll(true); else updateAllHosts(updateAllUrls); }} size="sm" type="button" variant="quiet">{t("remote.updateAll")}</Button>
+				</SettingsRow>
+			) : null}
 			{saved.map((host) => {
 				const version = hostUpdates[host.url]?.view?.version;
 				const update = hostUpdateAction(hostUpdates[host.url], localVersion);
@@ -253,6 +260,17 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 			onOpenChange={(open) => { if (!open) setConfirmingUpdate(null); }}
 			open={confirmingUpdate !== null}
 			title={t("remote.updateAppTitle", { label: confirmingUpdate?.label, version: confirmingUpdate?.version })}
+		/>
+		<ConfirmDialog
+			confirmLabel={t("remote.updateAll")}
+			description={t("remote.updateAllAppDescription")}
+			onConfirm={() => {
+				updateAllHosts(updateAllUrls);
+				setConfirmingUpdateAll(false);
+			}}
+			onOpenChange={setConfirmingUpdateAll}
+			open={confirmingUpdateAll}
+			title={t("remote.updateAllHosts")}
 		/>
 		<ConfirmDialog
 			busy={removeBusy}
