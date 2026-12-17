@@ -1023,7 +1023,11 @@ export const useUiStore = create<UiState>((set, get) => ({
 		set({ autoUpdateRemoteHosts });
 	},
 	setSyncHarnessUpdates: (syncHarnessUpdates) => {
-		getLocalStorage()?.setItem(syncHarnessUpdatesStorageKey, String(syncHarnessUpdates));
+		try {
+			getLocalStorage()?.setItem(syncHarnessUpdatesStorageKey, String(syncHarnessUpdates));
+		} catch {
+			// Best effort: the choice still applies for this run.
+		}
 		set({ syncHarnessUpdates });
 	},
 	setDiagnostics: (diagnostics) => {
