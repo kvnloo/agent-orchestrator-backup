@@ -64,6 +64,7 @@ export type GlobalSettingsSection =
 	| "remoteHosts"
 	| "coder"
 	| "compute"
+	| "orgSecrets"
 	| "mobile"
 	| "shortcuts"
 	| "browserProfiles"
