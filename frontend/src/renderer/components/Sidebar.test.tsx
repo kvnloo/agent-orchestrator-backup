@@ -979,7 +979,7 @@ describe("Sidebar", () => {
 		expect(artifacts.textContent).toBe("Artifacts");
 	});
 
-	it("opens Usage from the footer, not the top nav, and marks it active on its route", async () => {
+	it("opens quick usage from the footer, not the top nav, and marks it active on its route", async () => {
 		const user = userEvent.setup();
 		renderSidebar();
 
@@ -990,6 +990,10 @@ describe("Sidebar", () => {
 		expect(screen.getAllByRole("button", { name: "Usage" }).every((el) => footer.contains(el))).toBe(true);
 
 		await user.click(usage);
+		expect(await screen.findByRole("dialog", { name: "Quick usage" })).toBeInTheDocument();
+		expect(navigateMock).not.toHaveBeenCalledWith({ to: "/usage" });
+
+		await user.click(screen.getByRole("button", { name: "Open Usage" }));
 		expect(navigateMock).toHaveBeenCalledWith({ to: "/usage" });
 	});
 
