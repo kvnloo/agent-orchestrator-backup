@@ -4898,22 +4898,45 @@ html [data-bubble-turn] [data-chat-focus-bubble].chat-bubble {
 	background: color-mix(in oklch, var(--color-raised) 92%, black);
 }
 
-/* The typing bubble fades in where it will sit. */
+/* The typing row opens from nothing: it grows to its line's height as it fades
+   and scales in from its top left, so the chat above makes room for it rather
+   than jumping. It plays each time the row comes back between replies (it
+   returns from display: none). Clipped while it grows, with room for the face's hop. */
 .bot-typing-enter {
-	animation: chat-bubble-in var(--duration-moderate) var(--ease-out) both;
+	interpolate-size: allow-keywords;
+	overflow: clip;
+	overflow-clip-margin: 4px;
+	transform-origin: 0 0;
+	animation: bot-typing-in var(--duration-moderate) var(--ease-out) both;
 }
 
-/* A bubble arriving in a bubbles chat fades in where it will sit. It does not
-   move: the view's own glide to the end (shared with every chat) brings it into
-   sight, and a rise on top of that read as two motions at once. */
-@keyframes chat-bubble-in {
+@keyframes bot-typing-in {
 	from {
+		height: 0;
 		opacity: 0;
+		transform: scale(0.96);
 	}
 }
 
-/* The user's own message arrives the same way. */
+/* A bubble arriving in a bubbles chat fades in and scales from 0.96 where it
+   will sit, from the corner nearest its sender: the bot's top left, the
+   user's top right. It does not rise: the view's own glide to the end (shared
+   with every chat) brings it into sight, and a rise on top of that read as two
+   motions at once. */
+@keyframes chat-bubble-in {
+	from {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+}
+
+.chat-reply-enter {
+	transform-origin: 0 0;
+	animation: chat-bubble-in var(--duration-moderate) var(--ease-out) both;
+}
+
 [data-bubble-turn] .chat-human-message-enter {
+	transform-origin: 100% 0;
 	animation: chat-bubble-in var(--duration-moderate) var(--ease-out) both;
 }
 
@@ -4973,6 +4996,7 @@ html [data-bubble-turn] [data-chat-focus-bubble].chat-bubble {
 
 @media (prefers-reduced-motion: reduce) {
 	.bot-typing-enter,
+	.chat-reply-enter,
 	.bot-working-face [data-part="figure"],
 	.bot-working-face [data-part="lid"] {
 		animation: none;
