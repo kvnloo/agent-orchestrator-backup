@@ -2292,8 +2292,9 @@ export const AssistantMessage = memo(function AssistantMessage({
 							<BubbleMenu text={part.kind === "text" || part.kind === "table" ? part.text : undefined}>
 							<div
 								data-bubble-part={part.kind}
-								// Text still arriving keeps its own width; it fits its lines once it is all there.
-								ref={part.kind !== "text" ? undefined : renderingStreaming && index === bubbleParts.length - 1 ? streamingBubbleRef : tightBubbleRef}
+								// A reply keeps the width its text takes as it arrives, streaming or done, so it
+								// never changes shape when it finishes; while text arrives its height glides.
+								ref={part.kind === "text" && renderingStreaming && index === bubbleParts.length - 1 ? streamingBubbleRef : undefined}
 								data-bubble-streaming={renderingStreaming && index === bubbleParts.length - 1 ? "" : undefined}
 								data-bubble-join-above={inBubble(index) && inBubble(index - 1) ? "" : undefined}
 								data-bubble-join-below={inBubble(index) && inBubble(index + 1) ? "" : undefined}

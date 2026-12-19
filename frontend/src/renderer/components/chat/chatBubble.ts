@@ -70,17 +70,7 @@ export function tightBubbleRef(el: HTMLElement | null) {
 		frame = 0;
 		shrinkToText(el);
 	};
-	// A bubble whose text just finished streaming pulls in to its longest line
-	// smoothly; one read from history is simply drawn at that width.
-	if (el.hasAttribute(STREAMED) && canMove(el)) {
-		el.removeAttribute(STREAMED);
-		const before = el.getBoundingClientRect().width;
-		fit();
-		const after = el.getBoundingClientRect().width;
-		if (Math.abs(before - after) > 0.5) el.animate([{ width: `${before}px` }, { width: `${after}px` }], BUBBLE_MOTION);
-	} else {
-		fit();
-	}
+	fit();
 	const observer = new ResizeObserver(() => {
 		if (!frame) frame = requestAnimationFrame(fit);
 	});
@@ -93,8 +83,6 @@ export function tightBubbleRef(el: HTMLElement | null) {
 	};
 }
 
-/** Marks a bubble that text streamed into, so tightBubbleRef eases its width in once it is done. */
-const STREAMED = "data-bubble-streamed";
 const BUBBLE_MOTION: KeyframeAnimationOptions = { duration: MOTION_MS.normal, easing: cssEase(EASE_OUT) };
 
 function canMove(el: HTMLElement): boolean {
@@ -109,7 +97,6 @@ function canMove(el: HTMLElement): boolean {
  */
 export function streamingBubbleRef(el: HTMLElement | null) {
 	if (!el || !canMove(el)) return;
-	el.setAttribute(STREAMED, "");
 	const style = getComputedStyle(el);
 	const borders = (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
 	// scrollHeight is the text's own height (and padding) even while the box is held shorter.
