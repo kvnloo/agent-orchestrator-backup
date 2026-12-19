@@ -89,10 +89,19 @@ function canMove(el: HTMLElement): boolean {
 	return typeof el.animate === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** How far in from its right edge a bubble is drawn right now, from the clip a width glide holds. */
+function clippedRight(el: HTMLElement): number {
+	const match = /^inset\(\S+ (-?[\d.]+)px/.exec(getComputedStyle(el).clipPath);
+	return match ? Number.parseFloat(match[1]!) : 0;
+}
+
 /**
- * Ref for the reply bubble text is streaming into: a new line opens smoothly,
- * the bubble's height gliding from where it was rather than jumping a line at a
- * time. The text under the moving edge is clipped until the bubble reaches it.
+ * Ref for the reply bubble text is streaming into, so it grows smoothly:
+ * - Width: the bubble takes its new width at once (its text never re-wraps for
+ *   the motion), and a clip on its right edge glides from where it was drawn to
+ *   the new edge, uncovering the new words as it goes. Paint only; nothing moves.
+ * - Height: a new line opens with the bubble's height gliding from where it was,
+ *   the text under the moving edge clipped until the bubble reaches it.
  * Only growth glides; anything else lands as it is.
  */
 export function streamingBubbleRef(el: HTMLElement | null) {
@@ -100,31 +109,57 @@ export function streamingBubbleRef(el: HTMLElement | null) {
 	const style = getComputedStyle(el);
 	const borders = (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
 	// scrollHeight is the text's own height (and padding) even while the box is held shorter.
-	const natural = () => el.scrollHeight + borders;
-	let target = natural();
+	const naturalHeight = () => el.scrollHeight + borders;
+	let height = naturalHeight();
+	let width = el.getBoundingClientRect().width;
 	let frame = 0;
-	let glide: Animation | undefined;
-	const check = () => {
-		frame = 0;
-		const next = natural();
-		if (Math.abs(next - target) < 0.5) return;
-		const grows = next > target;
-		target = next;
+	let tall: Animation | undefined;
+	let wide: Animation | undefined;
+	const glideHeight = () => {
+		const next = naturalHeight();
+		if (Math.abs(next - height) < 0.5) return;
+		const grows = next > height;
+		height = next;
 		const from = el.getBoundingClientRect().height;
-		glide?.cancel();
-		glide = undefined;
+		tall?.cancel();
+		tall = undefined;
 		if (!grows || next - from < 0.5) {
 			el.style.overflowY = "";
 			return;
 		}
 		el.style.overflowY = "clip";
 		const running = el.animate([{ height: `${from}px` }, { height: `${next}px` }], BUBBLE_MOTION);
-		glide = running;
+		tall = running;
 		running.onfinish = () => {
-			if (glide !== running) return;
-			glide = undefined;
+			if (tall !== running) return;
+			tall = undefined;
 			el.style.overflowY = "";
 		};
+	};
+	const glideWidth = () => {
+		const next = el.getBoundingClientRect().width;
+		if (Math.abs(next - width) < 0.5) return;
+		// Where the edge is drawn now: the old width, less what a glide under way still hides.
+		const shown = width - (wide ? clippedRight(el) : 0);
+		width = next;
+		wide?.cancel();
+		wide = undefined;
+		if (next - shown < 0.5) return;
+		const corners = getComputedStyle(el);
+		const round = `round ${corners.borderTopLeftRadius} ${corners.borderTopRightRadius} ${corners.borderBottomRightRadius} ${corners.borderBottomLeftRadius}`;
+		const running = el.animate(
+			[{ clipPath: `inset(0px ${next - shown}px 0px 0px ${round})` }, { clipPath: `inset(0px 0px 0px 0px ${round})` }],
+			BUBBLE_MOTION,
+		);
+		wide = running;
+		running.onfinish = () => {
+			if (wide === running) wide = undefined;
+		};
+	};
+	const check = () => {
+		frame = 0;
+		glideWidth();
+		glideHeight();
 	};
 	const observer = new MutationObserver(() => {
 		if (!frame) frame = requestAnimationFrame(check);
