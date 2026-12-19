@@ -163,7 +163,7 @@ import { CollapsibleHumanBody } from "./CollapsibleHumanBody";
 import { MentionedText, MentionTintContext } from "./MentionChip";
 import { asideBoxClass, markdownPreviewLines, NO_MENTION_TINT, useAsideMarker } from "./AsideMarker";
 import { BubbleCopyMenu } from "./BubbleCopyMenu";
-import { CHAT_BUBBLE_SHAPE, REPLY_BUBBLE_CLASS, tightBubbleRef } from "./chatBubble";
+import { CHAT_BUBBLE_SHAPE, REPLY_BUBBLE_CLASS, streamingBubbleRef, tightBubbleRef } from "./chatBubble";
 import { commandLines, replyBubbleParts, shortCodeLines } from "./replyBubbleParts";
 import type { TimelineMention } from "../../lib/cloud-mentions";
 import { WorkingSweep } from "./WorkingSweep";
@@ -324,7 +324,9 @@ function reconciledStreamPrefix(visibleText: string, targetGraphemes: string[]) 
 export const AdaptiveStreamPacingContext = createContext(false);
 
 function useSmoothStreamingText(message: ConversationMessage): string {
-	const adaptive = useContext(AdaptiveStreamPacingContext);
+	// A bubbles chat paces its reveal the same way, so text arrives as an even flow and its last burst plays out.
+	const bubbleChat = useContext(BubbleReplies);
+	const adaptive = useContext(AdaptiveStreamPacingContext) || bubbleChat;
 	const [reducedMotion, setReducedMotion] = useState(
 		() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
 	);
@@ -2291,7 +2293,7 @@ export const AssistantMessage = memo(function AssistantMessage({
 							<div
 								data-bubble-part={part.kind}
 								// Text still arriving keeps its own width; it fits its lines once it is all there.
-								ref={part.kind === "text" && !(renderingStreaming && index === bubbleParts.length - 1) ? tightBubbleRef : undefined}
+								ref={part.kind !== "text" ? undefined : renderingStreaming && index === bubbleParts.length - 1 ? streamingBubbleRef : tightBubbleRef}
 								data-bubble-streaming={renderingStreaming && index === bubbleParts.length - 1 ? "" : undefined}
 								data-bubble-join-above={inBubble(index) && inBubble(index - 1) ? "" : undefined}
 								data-bubble-join-below={inBubble(index) && inBubble(index + 1) ? "" : undefined}

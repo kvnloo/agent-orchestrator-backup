@@ -4806,10 +4806,11 @@ html [data-bubble-turn] [data-chat-focus-bubble].chat-bubble {
 	display: none;
 }
 
-/* The lines of a bubble break evenly, so the longest one is not far past the
-   rest and the bubble (shrunk to it, chatBubble.ts) sits close round its text.
-   Text still streaming wraps plainly: balancing it every frame makes words hop. */
-[data-bubble-turn] :is(.chat-reply-bubble, .cursor-chat-human-message, [data-chat-focus-bubble]):not([data-bubble-part="table"], [data-bubble-streaming]) {
+/* The user's bubble breaks its lines evenly, so the longest one is not far past
+   the rest and the bubble (shrunk to it, chatBubble.ts) sits close round its
+   text. A reply wraps plainly throughout: balanced only once it stopped
+   streaming, its lines re-broke and the bubble changed shape the moment it was done. */
+[data-bubble-turn] :is(.cursor-chat-human-message, [data-chat-focus-bubble]):not([data-bubble-streaming]) {
 	text-wrap: balance;
 }
 

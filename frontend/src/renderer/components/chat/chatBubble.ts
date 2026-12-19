@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import { cssEase, EASE_OUT, MOTION_MS } from "../../lib/motion";
 
 /**
  * The user's message bubble shape (the chat's own radius, --radius-chat-bubble, and leading tokens).
@@ -69,7 +70,17 @@ export function tightBubbleRef(el: HTMLElement | null) {
 		frame = 0;
 		shrinkToText(el);
 	};
-	fit();
+	// A bubble whose text just finished streaming pulls in to its longest line
+	// smoothly; one read from history is simply drawn at that width.
+	if (el.hasAttribute(STREAMED) && canMove(el)) {
+		el.removeAttribute(STREAMED);
+		const before = el.getBoundingClientRect().width;
+		fit();
+		const after = el.getBoundingClientRect().width;
+		if (Math.abs(before - after) > 0.5) el.animate([{ width: `${before}px` }, { width: `${after}px` }], BUBBLE_MOTION);
+	} else {
+		fit();
+	}
 	const observer = new ResizeObserver(() => {
 		if (!frame) frame = requestAnimationFrame(fit);
 	});
@@ -79,5 +90,62 @@ export function tightBubbleRef(el: HTMLElement | null) {
 		observer.disconnect();
 		cancelAnimationFrame(frame);
 		el.style.width = "";
+	};
+}
+
+/** Marks a bubble that text streamed into, so tightBubbleRef eases its width in once it is done. */
+const STREAMED = "data-bubble-streamed";
+const BUBBLE_MOTION: KeyframeAnimationOptions = { duration: MOTION_MS.normal, easing: cssEase(EASE_OUT) };
+
+function canMove(el: HTMLElement): boolean {
+	return typeof el.animate === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/**
+ * Ref for the reply bubble text is streaming into: a new line opens smoothly,
+ * the bubble's height gliding from where it was rather than jumping a line at a
+ * time. The text under the moving edge is clipped until the bubble reaches it.
+ * Only growth glides; anything else lands as it is.
+ */
+export function streamingBubbleRef(el: HTMLElement | null) {
+	if (!el || !canMove(el)) return;
+	el.setAttribute(STREAMED, "");
+	const style = getComputedStyle(el);
+	const borders = (Number.parseFloat(style.borderTopWidth) || 0) + (Number.parseFloat(style.borderBottomWidth) || 0);
+	// scrollHeight is the text's own height (and padding) even while the box is held shorter.
+	const natural = () => el.scrollHeight + borders;
+	let target = natural();
+	let frame = 0;
+	let glide: Animation | undefined;
+	const check = () => {
+		frame = 0;
+		const next = natural();
+		if (Math.abs(next - target) < 0.5) return;
+		const grows = next > target;
+		target = next;
+		const from = el.getBoundingClientRect().height;
+		glide?.cancel();
+		glide = undefined;
+		if (!grows || next - from < 0.5) {
+			el.style.overflowY = "";
+			return;
+		}
+		el.style.overflowY = "clip";
+		const running = el.animate([{ height: `${from}px` }, { height: `${next}px` }], BUBBLE_MOTION);
+		glide = running;
+		running.onfinish = () => {
+			if (glide !== running) return;
+			glide = undefined;
+			el.style.overflowY = "";
+		};
+	};
+	const observer = new MutationObserver(() => {
+		if (!frame) frame = requestAnimationFrame(check);
+	});
+	observer.observe(el, { childList: true, subtree: true, characterData: true });
+	// Done streaming, the bubble keeps any glide under way, so the last line still settles.
+	return () => {
+		observer.disconnect();
+		cancelAnimationFrame(frame);
 	};
 }
