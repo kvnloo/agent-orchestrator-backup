@@ -4901,11 +4901,10 @@ html [data-bubble-turn] [data-chat-focus-bubble].chat-bubble {
 /* The typing row opens from nothing: it grows to its line's height as it fades
    and scales in from its top left, so the chat above makes room for it rather
    than jumping. It plays each time the row comes back between replies (it
-   returns from display: none). Clipped while it grows, with room for the face's hop. */
+   returns from display: none). Nothing is clipped while it grows: its face and
+   words fade and scale in whole as the room opens under them. */
 .bot-typing-enter {
 	interpolate-size: allow-keywords;
-	overflow: clip;
-	overflow-clip-margin: 4px;
 	transform-origin: 0 0;
 	animation: bot-typing-in var(--duration-moderate) var(--ease-out) both;
 }
