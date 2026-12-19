@@ -89,6 +89,9 @@ function canMove(el: HTMLElement): boolean {
 	return typeof el.animate === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** How far the words of a streaming bubble fade in ahead of its moving edge. */
+const WORDS_FADE = 16;
+
 /** How far in from its right edge a bubble is drawn right now, from the clip a width glide holds. */
 function clippedRight(el: HTMLElement): number {
 	const match = /^inset\(\S+ (-?[\d.]+)px/.exec(getComputedStyle(el).clipPath);
@@ -115,6 +118,13 @@ export function streamingBubbleRef(el: HTMLElement | null) {
 	let frame = 0;
 	let tall: Animation | undefined;
 	let wide: Animation | undefined;
+	let words: Animation | undefined;
+	const clearWordsMask = () => {
+		const body = el.firstElementChild as HTMLElement | null;
+		if (!body) return;
+		body.style.maskImage = "";
+		body.style.maskRepeat = "";
+	};
 	const glideHeight = () => {
 		const next = naturalHeight();
 		if (Math.abs(next - height) < 0.5) return;
@@ -144,16 +154,36 @@ export function streamingBubbleRef(el: HTMLElement | null) {
 		width = next;
 		wide?.cancel();
 		wide = undefined;
-		if (next - shown < 0.5) return;
+		words?.cancel();
+		words = undefined;
+		const hidden = next - shown;
+		if (hidden < 0.5) {
+			clearWordsMask();
+			return;
+		}
 		const corners = getComputedStyle(el);
 		const round = `round ${corners.borderTopLeftRadius} ${corners.borderTopRightRadius} ${corners.borderBottomRightRadius} ${corners.borderBottomLeftRadius}`;
-		const running = el.animate(
-			[{ clipPath: `inset(0px ${next - shown}px 0px 0px ${round})` }, { clipPath: `inset(0px 0px 0px 0px ${round})` }],
-			BUBBLE_MOTION,
-		);
+		const running = el.animate([{ clipPath: `inset(0px ${hidden}px 0px 0px ${round})` }, { clipPath: `inset(0px 0px 0px 0px ${round})` }], BUBBLE_MOTION);
 		wide = running;
 		running.onfinish = () => {
 			if (wide === running) wide = undefined;
+		};
+		// The words keep the bubble's padding from its moving edge and fade in over
+		// their last few pixels, so a letter is never cut off hard at the edge.
+		const body = el.childElementCount === 1 ? (el.firstElementChild as HTMLElement) : null;
+		if (!body) return;
+		const bodyWidth = body.getBoundingClientRect().width;
+		body.style.maskImage = `linear-gradient(to right, #000 calc(100% - ${WORDS_FADE}px), transparent)`;
+		body.style.maskRepeat = "no-repeat";
+		const reveal = body.animate(
+			[{ maskSize: `${Math.max(0, bodyWidth - hidden)}px 100%` }, { maskSize: `${bodyWidth + WORDS_FADE}px 100%` }],
+			BUBBLE_MOTION,
+		);
+		words = reveal;
+		reveal.onfinish = () => {
+			if (words !== reveal) return;
+			words = undefined;
+			clearWordsMask();
 		};
 	};
 	const check = () => {
