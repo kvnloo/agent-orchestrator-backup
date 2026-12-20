@@ -16,6 +16,7 @@ import { useEdgeFade } from "../../hooks/useEdgeFade";
 import { useSettings } from "../../hooks/useSettings";
 import { agentModelDisplayLabel, mergeSameNamedModels, offeredCatalogModels, recordedModelName, splitClaudeModels } from "../../lib/agent-model-choices";
 import { agentLabel } from "../../lib/agent-options";
+import { sortedByAgentOrder } from "../../lib/agent-select-options";
 import { chatSwitchTargets, TERMINAL_ONE_SHOT_TARGETS, TERMINAL_SWITCH_TARGETS } from "../../lib/agent-switch-targets";
 import { clientForSessionHost } from "../../lib/host-clients";
 import { rememberLastEffort, rememberLastModel, useLastEfforts, useLastModels } from "../../lib/last-models";
@@ -307,6 +308,8 @@ export function AgentModelPicker({
 	const chatTargets = useMemo(() => chatSwitchTargets(hostSettings?.chatHarnesses), [hostSettings?.chatHarnesses]);
 	// An agent can be ready in a terminal and still miss the adapter its chat
 	// needs (Pi's pi-acp). The daemon checks that without starting anything.
+	// The local daemon's agent order, for its own agents; a Cloud picker's list is the Cloud org's.
+	const pickerAgentOrder = agentSwitch.cloudOrgId ? undefined : hostSettings?.agentOrder;
 	const chatUnavailable = useQuery({
 		queryKey: ["chat-unavailable-agents", hostId ?? "", chatTargets.join(",")],
 		queryFn: async () => {
@@ -336,11 +339,12 @@ export function AgentModelPicker({
 					: undefined;
 				return { id: id as string, label, unavailable };
 			});
-		const ordered = [...listed.filter((agent) => !agent.unavailable), ...listed.filter((agent) => agent.unavailable)];
+		const byOrder = sortedByAgentOrder(listed, pickerAgentOrder);
+		const ordered = [...byOrder.filter((agent) => !agent.unavailable), ...byOrder.filter((agent) => agent.unavailable)];
 		return ordered.some((agent) => agent.id === currentHarness)
 			? ordered
 			: [{ id: currentHarness, label: agentLabel(currentHarness) }, ...ordered];
-	}, [chatTargets, chatUnavailable, choices, currentHarness, readiness, t, terminal]);
+	}, [chatTargets, chatUnavailable, choices, currentHarness, pickerAgentOrder, readiness, t, terminal]);
 	// Only agents that can be used are on the rail: one that is not installed, not signed in or has
 	// no chat here is left out rather than dimmed. The running agent and a pending one stay, so the
 	// rail never loses its selection: a pending agent that stops being usable (its readiness arrives
