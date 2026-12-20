@@ -6,7 +6,7 @@ import workletURL from "./dictation-worklet.js?url&no-inline";
 
 const listeners = new Set<(event: DictationEvent) => void>();
 let bridgeUnsubscribe: (() => void) | undefined;
-let active: { nativeRun?: number; listeningSeen?: boolean; tinyAsrPreListening?: boolean; onTinyAsrFailure?: () => void; stop(): Promise<void>; cancel(): void } | undefined;
+let active: { nativeRun?: number; listeningSeen?: boolean; tinyAsrFallback?: () => void; tinyAsrFailed?: boolean; stop(): Promise<void>; cancel(): void } | undefined;
 let generation = 0;
 let finishRequested = false;
 const emit = (event: DictationEvent) => {
@@ -32,12 +32,19 @@ export const dictationClient = {
 		if (!bridgeUnsubscribe) {
 			bridgeUnsubscribe = aoBridge.dictation.onEvent((event) => {
 				if (active?.nativeRun === undefined || active.nativeRun !== event.run) return;
-				if (event.type === "listening") active.listeningSeen = true;
-				if (event.type === "error" && active.tinyAsrPreListening && !active.listeningSeen) {
-					active.tinyAsrPreListening = false;
-					active.onTinyAsrFailure?.();
+				if (event.type === "listening") {
+					active.listeningSeen = true;
+					active.tinyAsrFailed = false;
+					active.tinyAsrFallback = undefined;
+				}
+				if (!active.listeningSeen && (event.type === "error" || event.type === "exit") && active.tinyAsrFallback) {
+					const fallback = active.tinyAsrFallback;
+					active.tinyAsrFallback = undefined;
+					active.tinyAsrFailed = true;
+					fallback();
 					return;
 				}
+				if (event.type === "exit" && active.tinyAsrFailed && !active.listeningSeen) return;
 				emit(event);
 			});
 		}
@@ -73,17 +80,18 @@ export const dictationClient = {
 				);
 			const access = await aoBridge.dictation.authorize(tinyAsrModel ? { microphoneOnly: true } : undefined);
 			if (started !== generation) return;
+			if (finishRequested) return;
 			if (!access.granted) throw new AoError("DICTATION_ACCESS_DENIED", access.message ?? "Dictation is not available.");
 			active = {
 				nativeRun: started,
-				tinyAsrPreListening: Boolean(tinyAsrModel),
-				onTinyAsrFailure: () => void fallBackToNative(),
+				tinyAsrFallback: tinyAsrModel ? () => void fallBackToNative() : undefined,
 				stop: () => aoBridge.dictation.stop(),
 				cancel: () => {
 					void aoBridge.dictation.cancel();
 				},
 			};
 			const fallBackToNative = async (): Promise<boolean> => {
+				if (active) active.tinyAsrFallback = undefined;
 				if (started !== generation || finishRequested) return false;
 				const nativeAccess = await aoBridge.dictation.authorize();
 				if (started !== generation || finishRequested || !nativeAccess.granted) return false;
@@ -91,9 +99,13 @@ export const dictationClient = {
 			};
 			const accepted = await aoBridge.dictation.start(started, tinyAsrModel ? { tinyAsrModelPath: tinyAsrModel.path } : { onDeviceOnly: true });
 			if (started !== generation) return;
-			if (!accepted && tinyAsrModel && (await fallBackToNative())) {
-				if (finishRequested) await active?.stop();
-				return;
+			if (!accepted && tinyAsrModel) {
+				const fellBack = await fallBackToNative();
+				if (started !== generation) return;
+				if (fellBack) {
+					if (finishRequested) await active?.stop();
+					return;
+				}
 			}
 			if (!accepted) {
 				active = undefined;
