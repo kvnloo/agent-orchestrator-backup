@@ -55,6 +55,15 @@ export function useChatImageSrc(src: string | undefined): string | undefined {
 	return resolveMarkdownImageSrc(source.sessionId, "", src, source.version, source.baseUrl);
 }
 
+/** Resolve a session-scoped `/api/v1/sessions/{id}/media/{mediaId}` path against the open chat's daemon. */
+export function useChatMediaSrc(mediaPath: string | undefined): string | undefined {
+	const source = useContext(ChatImageSourceContext);
+	if (!source || !mediaPath) return undefined;
+	if (source.remoteHost && !source.baseUrl) return undefined;
+	if (source.baseUrl === undefined) return undefined;
+	return `${source.baseUrl.replace(/\/+$/, "")}${mediaPath}`;
+}
+
 /** Resolve a workspace-relative video source through the Range-capable preview file route. */
 export function useChatWorkspaceVideoSrc(src: string | undefined): string | undefined {
 	const source = useContext(ChatImageSourceContext);

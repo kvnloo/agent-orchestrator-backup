@@ -1286,6 +1286,13 @@ func (f *chatProviderFailure) Error() string         { return f.message }
 func (f *chatProviderFailure) Unwrap() error         { return f.cause }
 func (f *chatProviderFailure) StackTrace() []uintptr { return append([]uintptr(nil), f.pcs...) }
 
+// ChatEventImage holds raw image bytes returned by a tool call (such as an ACP
+// read of an image file). It stays in memory and is never persisted directly.
+type ChatEventImage struct {
+	Data     []byte
+	MIMEType string
+}
+
 // ChatEvent is one normalized observation from the provider.
 //
 // Deltas are the high-frequency case, so they carry only what changed. A
@@ -1347,6 +1354,10 @@ type ChatEvent struct {
 	Summary string
 	// Detail is the provider-neutral typed payload, JSON-encoded.
 	Detail []byte
+	// ReadImage carries raw image bytes returned by a completed file-read tool
+	// call so the chat controller can persist a session-scoped preview copy
+	// without writing base64 into the activity detail or provider archive.
+	ReadImage *ChatEventImage `json:"-"`
 
 	// RequestID and Decisions are set on approval.requested.
 	RequestID string

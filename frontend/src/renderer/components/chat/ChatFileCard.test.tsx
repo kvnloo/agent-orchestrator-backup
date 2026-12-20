@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ReactElement } from "react";
 import { ActivityRow } from "./ChatTimelineItems";
 import { chatDiff, fileCardPath, readFileLines } from "./ChatFileCard";
+import { ChatImageSourceProvider } from "./chat-image-source";
 import type { ConversationActivity } from "../../types/conversation";
 import { TooltipProvider } from "../ui/tooltip";
 
@@ -577,6 +578,91 @@ describe("file cards in the timeline", () => {
 		expect(within(document.querySelector<HTMLElement>("[data-command-line]")!).getByRole("button", { name: "Copy command" })).toBeInTheDocument();
 		expect(document.querySelector("[data-command-shell]")).toHaveTextContent("Shell");
 		expect(screen.getByRole("button", { name: "Copy output" })).toBeInTheDocument();
+	});
+
+	it("opens an image read onto an ImageReadCard with the actual image instead of JSON", () => {
+		render(
+			<ChatImageSourceProvider sessionId="shop-2" assetBaseUrl="http://127.0.0.1:3002">
+				<ActivityRow
+					activity={activity({
+						activityKind: "mcp_tool",
+						summary: "File /tmp/mockup.png",
+						detail: {
+							protocol: "acp",
+							toolKind: "read",
+							input: { Path: "/tmp/mockup.png" },
+							content: [{ type: "content", content: { type: "image", mimeType: "image/png", bytes: 4096 } }],
+							readImage: { path: "/api/v1/sessions/shop-2/media/img-1.png", mimeType: "image/png", bytes: 2048 },
+						} as unknown as ConversationActivity["detail"],
+					} as Partial<ConversationActivity>)}
+				/>
+			</ChatImageSourceProvider>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: /Read mockup\.png/ }));
+		const card = document.querySelector('[data-chat-image-read=""]');
+		expect(card).not.toBeNull();
+		expect(card).toHaveTextContent("mockup.png");
+		expect(card).toHaveTextContent("2.0 KB");
+		expect(screen.queryByText("Arguments")).not.toBeInTheDocument();
+		expect(screen.queryByText("Output")).not.toBeInTheDocument();
+
+		const img = card!.querySelector("img");
+		expect(img).toHaveAttribute("src", "http://127.0.0.1:3002/api/v1/sessions/shop-2/media/img-1.png");
+		expect(img).toHaveAttribute("crossorigin", "anonymous");
+
+		// Clicking the image opens the full-size lightbox.
+		fireEvent.click(img!.closest("button")!);
+		const dialog = screen.getByRole("dialog");
+		expect(dialog).toHaveTextContent("mockup.png");
+		expect(dialog.querySelector("img")).toHaveAttribute("src", "http://127.0.0.1:3002/api/v1/sessions/shop-2/media/img-1.png");
+	});
+
+	it("falls back from captured media to the workspace blob on error, and keeps errors on failed image reads", () => {
+		const { unmount } = render(
+			<ChatImageSourceProvider sessionId="shop-2" assetBaseUrl="http://daemon.test">
+				<ActivityRow
+					activity={activity({
+						activityKind: "mcp_tool",
+						summary: "Read docs/logo.png",
+						detail: {
+							providerToolName: "imageView",
+							toolKind: "read",
+							input: { path: `${root}/docs/logo.png` },
+							readImage: { path: "/api/v1/sessions/shop-2/media/missing.png", mimeType: "image/png", bytes: 512 },
+						},
+					} as Partial<ConversationActivity>)}
+				/>
+			</ChatImageSourceProvider>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: /Read logo\.png/ }));
+		const card = document.querySelector('[data-chat-image-read=""]')!;
+		const img = card.querySelector("img")!;
+		expect(img).toHaveAttribute("src", "http://daemon.test/api/v1/sessions/shop-2/media/missing.png");
+		fireEvent.error(img);
+		expect(card.querySelector("img")?.getAttribute("src")).toContain("/api/v1/sessions/shop-2/workspace/file/blob?path=docs%2Flogo.png");
+		unmount();
+
+		render(
+			<ChatImageSourceProvider sessionId="shop-2" assetBaseUrl="http://daemon.test">
+				<ActivityRow
+					activity={activity({
+						activityKind: "mcp_tool",
+						status: "failed",
+						summary: "Read /tmp/missing.png",
+						detail: {
+							providerToolName: "Read",
+							toolKind: "read",
+							input: { file_path: "/tmp/missing.png" },
+							error: "ENOENT: no such file",
+						},
+					} as Partial<ConversationActivity>)}
+				/>
+			</ChatImageSourceProvider>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: /missing\.png/ }));
+		expect(document.querySelector('[data-chat-image-read=""]')).toBeNull();
+		expect(screen.getByText("ENOENT: no such file")).toBeInTheDocument();
 	});
 
 });

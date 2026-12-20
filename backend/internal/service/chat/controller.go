@@ -336,6 +336,12 @@ type Controller struct {
 	// path outside it and artifactDir is marked so clients do not offer it as
 	// a workspace file. Set once, before the controller is published.
 	workspaceDir string
+	// media stores session-scoped copies of images read by tool calls so the
+	// timeline can render them even when they live outside the worktree.
+	media MediaFiles
+	// capturedReadImages remembers the readImage metadata stored per provider
+	// item so repeated completion updates or replays do not duplicate files.
+	capturedReadImages map[string]map[string]any
 	// artifactBaseline is the artifact directory as the turn in flight started,
 	// compared when it ends to record which artifacts it created or edited. Nil
 	// when no turn is being watched.
@@ -4121,12 +4127,19 @@ func (c *Controller) hasUnexpectedRunningWorkOnStop(ctx context.Context) bool {
 // projectEvent archives one normalized provider event and applies its durable
 // projection in the same SQLite transaction.
 func (c *Controller) projectEvent(ctx context.Context, event ports.ChatEvent) (bool, bool, error) {
+	event, capturedMediaID, capturedMeta := c.prepareReadImage(ctx, event)
 	projected, err := c.archive(ctx, event, func(txCtx context.Context) error { return c.apply(txCtx, event) })
 	if err != nil || !projected {
+		if capturedMediaID != "" && c.media != nil {
+			_ = c.media.RemoveMedia(context.WithoutCancel(ctx), c.sessionID, capturedMediaID)
+		}
 		return projected, false, err
 	}
 	if event.Kind == ports.ChatEventTurnCompleted && settledTurnState(event) == domain.TurnStateFailed {
 		c.reportUsageLimited(ctx, event.ProviderTurnID)
+	}
+	if capturedMeta != nil && event.ProviderItemID != "" {
+		c.rememberReadImage(event.ProviderItemID, capturedMeta)
 	}
 	return true, c.applyCommittedTurnLifecycle(event), nil
 }

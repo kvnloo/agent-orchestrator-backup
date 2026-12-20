@@ -12,16 +12,25 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Copy, Download } from "@/components/app-icons";
 import { cn } from "../../lib/utils";
 import { highlightSync } from "../../lib/code-highlight";
 import { languageForPath, splitHastByLine, type DiffRun, type LineToken } from "../../lib/diff-highlight";
 import { parseUnifiedDiff, type DiffRow } from "../../lib/diff-parser";
+import { mediaCrossOrigin } from "../../lib/file-media";
 import { useDiffHighlight } from "../../hooks/useDiffHighlight";
+import { useUiStore } from "../../stores/ui-store";
 import { ChangeCounts, WorkspacePathSegments } from "../ChangedFilesList";
+import { Button } from "../ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
+import { Pressable } from "../ui/pressable";
+import { AttachmentLightbox } from "./AttachmentLightbox";
 import { CHAT_BOX_CLASS, ChatBoxHeader } from "./ChatBox";
 import { ChatFileIcon } from "./ChatFileIcon";
+import { copyChatImage, saveChatImage } from "./chat-image-actions";
+import { useChatArtifactFiles, useChatImageSrc, useChatMediaSrc, useChatRemoteSession, useCloudWorkspaceImageSrc } from "./chat-image-source";
+import { formatAttachmentSize } from "./messageAttachments";
 import "./code-theme.css";
-import { Pressable } from "../ui/pressable";
 
 /** Where a file sits in the workspace, for the card header. */
 export function fileCardPath(path: string, hints: { cwd?: string; summary?: string } = {}): string {
@@ -197,6 +206,208 @@ function renderTokens(tokens: LineToken[]): ReactNode {
 	if (tokens.length === 0) return " ";
 	return tokens.map((token, index) =>
 		token.className ? <span key={index} className={token.className}>{token.text}</span> : token.text,
+	);
+}
+
+/* -------------------------------------------------------------------------- */
+/* image read                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * An image file the agent read, drawn inside the same file-card frame as a text
+ * read instead of raw JSON metadata. Clicking opens the image full-size in the
+ * lightbox, and right-clicking offers copy and save.
+ */
+export function ImageReadCard(props: {
+	path: string;
+	label: string;
+	name: string;
+	mediaPath?: string;
+	workspacePath?: string;
+	bytes?: number;
+}) {
+	if (useChatArtifactFiles()?.cloud) {
+		return props.workspacePath
+			? <CloudImageReadCard {...props} workspacePath={props.workspacePath} />
+			: <ImageReadCardView path={props.path} label={props.label} name={props.name} src={undefined} bytes={props.bytes} />;
+	}
+	return <LocalImageReadCard {...props} />;
+}
+
+function LocalImageReadCard({
+	path,
+	label,
+	name,
+	mediaPath,
+	workspacePath,
+	bytes,
+}: {
+	path: string;
+	label: string;
+	name: string;
+	mediaPath?: string;
+	workspacePath?: string;
+	bytes?: number;
+}) {
+	const mediaSrc = useChatMediaSrc(mediaPath);
+	const workspaceSrc = useChatImageSrc(workspacePath);
+	const [failedMediaSrc, setFailedMediaSrc] = useState<string | null>(null);
+	const usingMedia = Boolean(mediaSrc && mediaSrc !== failedMediaSrc);
+	const src = usingMedia ? mediaSrc : workspaceSrc;
+	return (
+		<ImageReadCardView
+			path={path}
+			label={label}
+			name={name}
+			src={src}
+			bytes={bytes}
+			onMediaFallback={usingMedia && workspaceSrc ? () => setFailedMediaSrc(mediaSrc ?? null) : undefined}
+			onRetryReset={() => setFailedMediaSrc(null)}
+		/>
+	);
+}
+
+function CloudImageReadCard({
+	path,
+	label,
+	name,
+	workspacePath,
+	bytes,
+}: {
+	path: string;
+	label: string;
+	name: string;
+	workspacePath: string;
+	bytes?: number;
+}) {
+	const src = useCloudWorkspaceImageSrc(workspacePath);
+	return <ImageReadCardView path={path} label={label} name={name} src={src} bytes={bytes} />;
+}
+
+function ImageReadCardView({
+	path,
+	label,
+	name,
+	src,
+	bytes,
+	onMediaFallback,
+	onRetryReset,
+}: {
+	path: string;
+	label: string;
+	name: string;
+	src: string | undefined;
+	bytes?: number;
+	onMediaFallback?: () => void;
+	onRetryReset?: () => void;
+}) {
+	const { t } = useTranslation();
+	const remote = useChatRemoteSession();
+	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
+	const [failedSrc, setFailedSrc] = useState<string | null>(null);
+	const [attempt, setAttempt] = useState(0);
+	const [open, setOpen] = useState(false);
+
+	const details = bytes && bytes > 0 ? formatAttachmentSize(bytes) : undefined;
+
+	const wrapPhotoMenu = (url: string, node: ReactNode) => (
+		<ContextMenu>
+			<ContextMenuTrigger asChild>{node}</ContextMenuTrigger>
+			<ContextMenuContent className="min-w-40">
+				<ContextMenuItem
+					onSelect={() => {
+						void copyChatImage(url).catch((error: unknown) =>
+							showGlobalToast(t("chat.image.copyFailed"), error instanceof Error ? error.message : undefined, "error"),
+						);
+					}}
+				>
+					<Copy aria-hidden="true" />
+					{t("chat.image.copy")}
+				</ContextMenuItem>
+				<ContextMenuItem
+					onSelect={() => {
+						void saveChatImage(url, name).catch((error: unknown) =>
+							showGlobalToast(t("chat.image.saveFailed"), error instanceof Error ? error.message : undefined, "error"),
+						);
+					}}
+				>
+					<Download aria-hidden="true" />
+					{t("chat.image.save")}
+				</ContextMenuItem>
+			</ContextMenuContent>
+		</ContextMenu>
+	);
+
+	return (
+		<div data-chat-file-card="read" data-chat-image-read="" className={CHAT_BOX_CLASS}>
+			<ChatBoxHeader
+				icon={<ChatFileIcon path={path} className="size-icon-md" />}
+				label={<span data-chat-file-card-name="" className="flex min-w-0"><WorkspacePathSegments path={label} nameClassName="text-foreground" /></span>}
+				title={path}
+				extra={details ? (
+					<span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{details}</span>
+				) : null}
+			/>
+			<div className="px-3 pt-1 pb-3">
+				{remote && !src ? (
+					<p className="text-xs text-muted-foreground">{t("chat.media.remoteHost")}</p>
+				) : !src || failedSrc === src ? (
+					<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+						<span>{t("chat.media.loadError")}</span>
+						{src ? (
+							<Button
+								type="button"
+								variant="secondary"
+								size="xs"
+								onClick={() => {
+									onRetryReset?.();
+									setFailedSrc(null);
+									setAttempt((count) => count + 1);
+								}}
+							>
+								{t("files.retry")}
+							</Button>
+						) : null}
+					</div>
+				) : (
+					<>
+						{wrapPhotoMenu(
+							src,
+							<Pressable
+								onClick={() => setOpen(true)}
+								aria-label={t("chat.image.open", { name })}
+								className="inline-block max-w-full cursor-zoom-in overflow-hidden rounded-md border border-border/70 bg-surface/40 align-top transition-opacity duration-normal hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+							>
+								<img
+									key={attempt}
+									crossOrigin={mediaCrossOrigin(src)}
+									src={src}
+									alt={name}
+									loading="lazy"
+									decoding="async"
+									onError={() => {
+										if (onMediaFallback) onMediaFallback();
+										else setFailedSrc(src);
+									}}
+									className="block h-auto max-h-80 max-w-full object-contain"
+								/>
+							</Pressable>,
+						)}
+						{open ? (
+							<AttachmentLightbox
+								open
+								onOpenChange={setOpen}
+								kind="image"
+								src={src}
+								name={name}
+								details={details}
+								wrapMedia={(media) => wrapPhotoMenu(src, media)}
+							/>
+						) : null}
+					</>
+				)}
+			</div>
+		</div>
 	);
 }
 

@@ -13,7 +13,7 @@ import { useAgentAccountLabel } from "../../hooks/useAgentAccounts";
 
 import { stagedAttachmentParts, attachmentURL, IMAGE_ATTACHMENT_PATH, splitInlineImagePaths } from "./messageAttachments";
 import { ChatImage } from "./ChatImage";
-import { ToolImageThumbsRow } from "./ToolImageThumbs";
+import { ToolImageThumbsRow, hasImageContent, toolReadImage } from "./ToolImageThumbs";
 import { useSentAttachmentPreview } from "../../lib/sent-attachment-previews";
 import { CloudMessageAttachments } from "./CloudMessageAttachments";
 import { splitCloudAttachmentReferences } from "../../lib/cloud-attachments";
@@ -157,7 +157,7 @@ import { HighlightedCode } from "./HighlightedCode";
 import { ProviderMark } from "./ProviderMark";
 import { CopyButton } from "./CopyButton";
 import { CHAT_BOX_CLASS, ChatBoxHeader } from "./ChatBox";
-import { FileDiffCard, FileReadCard, fileCardPath, readFileLines } from "./ChatFileCard";
+import { FileDiffCard, FileReadCard, ImageReadCard, fileCardPath, readFileLines } from "./ChatFileCard";
 import { ChatFileIcon } from "./ChatFileIcon";
 import { CollapsibleHumanBody } from "./CollapsibleHumanBody";
 import { MentionedText, MentionTintContext } from "./MentionChip";
@@ -3437,8 +3437,8 @@ const toolFileRead = cachedRead((activity) => {
 	const located = Array.isArray(locations) ? (locations[0] as { path?: unknown } | undefined)?.path : undefined;
 	const path = [input.file_path, input.path, input.filePath, input.absolute_path, input.absolutePath, input.Path, located].find((value): value is string => typeof value === "string" && value !== "");
 	if (!path) return undefined;
-	// An image read keeps its card: there is no text to show.
-	if (Array.isArray(detail.content) && JSON.stringify(detail.content).includes('"type":"image"')) return undefined;
+	// An image read renders its own image card instead of text lines.
+	if (detail.readImage || hasImageContent(detail.content)) return undefined;
 	let raw = typeof detail.output === "string" && detail.output && detail.outputBytes === undefined ? detail.output : normalizeToolCode(toolContentText(detail.content));
 	// Claude Code appends its own notes to a read, on unnumbered lines after the file's;
 	// they are not the file. A reminder on a numbered line is the file's own text and stays.
@@ -4291,6 +4291,7 @@ function GenericMcpToolRow({ activity }: { activity: ConversationActivity }) {
 function mcpToolHasBody(activity: ConversationActivity): boolean {
 	const detail = activity.detail;
 	return Boolean(
+		detail?.readImage ||
 		present(mcpToolArguments(activity)) ||
 		present(detail?.result) ||
 		present(detail?.content) ||
@@ -4299,10 +4300,28 @@ function mcpToolHasBody(activity: ConversationActivity): boolean {
 	);
 }
 
-/** What a tool call opens onto: its error, arguments, result, content and progress. */
+/** What a tool call opens onto: its image/file card, or its error, arguments, result, content and progress. */
 function McpToolBody({ activity }: { activity: ConversationActivity }) {
 	const detail = activity.detail;
 	const args = mcpToolArguments(activity);
+	const sessionId = useChatSessionId();
+	const cloud = Boolean(useChatArtifactFiles()?.cloud);
+	const candidate = sessionId ? toolReadImage(activity, sessionId) : undefined;
+	const imageRead = candidate && (!cloud || candidate.workspacePath) ? candidate : undefined;
+	if (imageRead) {
+		return (
+			<div className="pb-1.5">
+				<ImageReadCard
+					path={imageRead.path}
+					label={imageRead.label}
+					name={imageRead.name}
+					mediaPath={imageRead.mediaPath}
+					workspacePath={imageRead.workspacePath}
+					bytes={imageRead.bytes}
+				/>
+			</div>
+		);
+	}
 	const read = toolFileRead(activity);
 	if (read) {
 		return (

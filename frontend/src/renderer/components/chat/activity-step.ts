@@ -256,12 +256,15 @@ export function activityToolStep(activity: ConversationActivity): CommandStep | 
 	const detail = activity.detail;
 	if (!detail || mcpToolName(activity).server) return undefined;
 	const input = (key: string): string | undefined => {
-		const value = isRecord(detail.input) ? detail.input[key] : undefined;
+		const source = isRecord(detail.arguments) ? detail.arguments : isRecord(detail.input) ? detail.input : undefined;
+		const value = source?.[key];
 		return typeof value === "string" && value.trim() ? value.trim() : undefined;
 	};
 	switch (detail.providerToolName) {
-		case "Read": {
-			const file = input("file_path") ?? input("path");
+		case "Read":
+		case "imageView":
+		case "view_image": {
+			const file = input("file_path") ?? input("path") ?? input("Path");
 			return readStep(file ? [file] : []);
 		}
 		case "Grep":
@@ -295,6 +298,10 @@ export function activityToolStep(activity: ConversationActivity): CommandStep | 
 			const command = input("command");
 			return command ? describeCommandStep(unwrapShellCommand(command)) : GENERIC_STEP;
 		}
+	}
+	if (!detail.providerToolName && detail.toolName === "view_image") {
+		const file = input("file_path") ?? input("path") ?? input("Path");
+		return readStep(file ? [file] : []);
 	}
 	const label = activity.summary.trim();
 	// A call with a tool name this does not know keeps its own title.

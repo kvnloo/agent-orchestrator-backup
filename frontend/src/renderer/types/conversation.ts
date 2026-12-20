@@ -534,6 +534,14 @@ export interface FileChangeDetail {
  * replaced by `{ truncated, bytes, note }` — a stand-in the UI has to recognize
  * rather than print as the tool's actual answer.
  */
+/** A session-scoped media copy of an image file an agent read. */
+export interface ReadImageRef {
+	/** Daemon path `/api/v1/sessions/{sessionId}/media/{mediaId}`. */
+	path: string;
+	mimeType?: string;
+	bytes?: number;
+}
+
 export interface McpToolDetail {
 	server?: string;
 	toolName?: string;
@@ -545,6 +553,8 @@ export interface McpToolDetail {
 	result?: unknown;
 	/** Structured provider content, including native ACP read output. */
 	content?: unknown;
+	/** Captured session media preview when a read step opened an image file. */
+	readImage?: ReadImageRef;
 	error?: string;
 	success?: boolean;
 	/** Progress notes streamed while a long call runs. */

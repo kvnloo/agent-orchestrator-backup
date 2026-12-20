@@ -9,10 +9,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
 	"github.com/aoagents/agent-orchestrator/backend/internal/mediadetect"
+	"github.com/aoagents/agent-orchestrator/backend/internal/ports"
 	chatsvc "github.com/aoagents/agent-orchestrator/backend/internal/service/chat"
 	"github.com/aoagents/agent-orchestrator/backend/internal/storage/sqlite/store"
 )
@@ -161,5 +163,135 @@ func TestPublishMediaRejectsNonMediaAndCleansUpOnNoActiveTurn(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Join(idle.rendersDir, "attachments", string(testSession)))
 	if len(entries) != 0 {
 		t.Fatalf("orphan media files: %v", entries)
+	}
+}
+
+func TestCaptureReadImageFromEventBytesAndDiskOutsideWorkspace(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := h.svc.Send(ctx, testSession, ports.ChatUserMessage{Text: "check images", ClientMessageID: "read-img-turn"}); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	h.conv.emit(ports.ChatEvent{Kind: ports.ChatEventTurnStarted, ProviderTurnID: "provider-turn-1"})
+
+	pngBytes := samplePNG()
+	outsideDir := t.TempDir()
+	outsidePNG := filepath.Join(outsideDir, "outside.png")
+	if err := os.WriteFile(outsidePNG, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fakePNG := filepath.Join(outsideDir, "fake.png")
+	if err := os.WriteFile(fakePNG, []byte("plain text pretending to be png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plainSVG := filepath.Join(outsideDir, "icon.svg")
+	if err := os.WriteFile(plainSVG, []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mustJSON := func(v any) []byte {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	// 1. ACP read with raw image bytes on event (e.g. Claude / Antigravity reading /tmp/shot.png).
+	h.conv.emit(ports.ChatEvent{
+		Kind: ports.ChatEventActivityCompleted, ProviderTurnID: "provider-turn-1", ProviderItemID: "item-bytes",
+		ActivityKind: domain.ActivityKindMCPTool, ActivityStatus: domain.ActivityStatusCompleted,
+		Summary:   "Read /tmp/shot.png",
+		Detail:    mustJSON(map[string]any{"protocol": "acp", "toolKind": "read", "providerToolName": "Read", "input": map[string]any{"file_path": "/tmp/shot.png"}}),
+		ReadImage: &ports.ChatEventImage{Data: pngBytes, MIMEType: "image/png"},
+	})
+	// Duplicate completion for the same provider item must reuse the cached readImage without writing a second file.
+	h.conv.emit(ports.ChatEvent{
+		Kind: ports.ChatEventActivityCompleted, ProviderTurnID: "provider-turn-1", ProviderItemID: "item-bytes",
+		ActivityKind: domain.ActivityKindMCPTool, ActivityStatus: domain.ActivityStatusCompleted,
+		Summary:   "Read /tmp/shot.png",
+		Detail:    mustJSON(map[string]any{"protocol": "acp", "toolKind": "read", "providerToolName": "Read", "input": map[string]any{"file_path": "/tmp/shot.png"}}),
+		ReadImage: &ports.ChatEventImage{Data: pngBytes, MIMEType: "image/png"},
+	})
+	// 2. Outside-workspace disk read without event bytes (Codex imageView / Antigravity Path).
+	h.conv.emit(ports.ChatEvent{
+		Kind: ports.ChatEventActivityCompleted, ProviderTurnID: "provider-turn-1", ProviderItemID: "item-disk",
+		ActivityKind: domain.ActivityKindMCPTool, ActivityStatus: domain.ActivityStatusCompleted,
+		Summary: "File " + outsidePNG,
+		Detail:  mustJSON(map[string]any{"protocol": "acp", "toolKind": "read", "input": map[string]any{"Path": outsidePNG}}),
+	})
+	// 3. Disguised non-image file must be rejected by magic-byte detection.
+	h.conv.emit(ports.ChatEvent{
+		Kind: ports.ChatEventActivityCompleted, ProviderTurnID: "provider-turn-1", ProviderItemID: "item-fake",
+		ActivityKind: domain.ActivityKindMCPTool, ActivityStatus: domain.ActivityStatusCompleted,
+		Summary: "Read " + fakePNG,
+		Detail:  mustJSON(map[string]any{"protocol": "acp", "toolKind": "read", "providerToolName": "Read", "input": map[string]any{"file_path": fakePNG}}),
+	})
+	// 4. Plain SVG read as XML text without image evidence stays text (no readImage).
+	h.conv.emit(ports.ChatEvent{
+		Kind: ports.ChatEventActivityCompleted, ProviderTurnID: "provider-turn-1", ProviderItemID: "item-svg-text",
+		ActivityKind: domain.ActivityKindMCPTool, ActivityStatus: domain.ActivityStatusCompleted,
+		Summary: "Read " + plainSVG,
+		Detail:  mustJSON(map[string]any{"protocol": "acp", "toolKind": "read", "providerToolName": "Read", "input": map[string]any{"file_path": plainSVG}, "output": "1\t<svg/>"}),
+	})
+
+	snapshot := h.awaitSnapshot(t, func(s store.ConversationSnapshot) bool {
+		seen := map[string]bool{}
+		for _, a := range s.Activities {
+			if a.ProviderItemID != "" {
+				seen[a.ProviderItemID] = true
+			}
+		}
+		return seen["item-bytes"] && seen["item-disk"] && seen["item-fake"] && seen["item-svg-text"]
+	})
+
+	type readImageEnvelope struct {
+		ReadImage *struct {
+			Path     string `json:"path"`
+			MIMEType string `json:"mimeType"`
+			Bytes    int64  `json:"bytes"`
+		} `json:"readImage"`
+	}
+	byItem := map[string]readImageEnvelope{}
+	for _, a := range snapshot.Activities {
+		if a.ProviderItemID != "" {
+			var env readImageEnvelope
+			_ = json.Unmarshal(a.Detail, &env)
+			byItem[a.ProviderItemID] = env
+		}
+	}
+
+	prefix := "/api/v1/sessions/" + string(testSession) + "/media/"
+	for _, itemID := range []string{"item-bytes", "item-disk"} {
+		img := byItem[itemID].ReadImage
+		if img == nil || !strings.HasPrefix(img.Path, prefix) || img.MIMEType != "image/png" || img.Bytes != int64(len(pngBytes)) {
+			t.Fatalf("%s readImage = %+v", itemID, img)
+		}
+		mediaID := strings.TrimPrefix(img.Path, prefix)
+		f, _, err := h.renders.OpenMedia(ctx, testSession, mediaID)
+		if err != nil {
+			t.Fatalf("%s OpenMedia(%q): %v", itemID, mediaID, err)
+		}
+		got, _ := io.ReadAll(f)
+		_ = f.Close()
+		if !bytes.Equal(got, pngBytes) {
+			t.Fatalf("%s stored bytes mismatch", itemID)
+		}
+	}
+
+	if byItem["item-fake"].ReadImage != nil {
+		t.Fatalf("fake png was captured: %+v", byItem["item-fake"].ReadImage)
+	}
+	if byItem["item-svg-text"].ReadImage != nil {
+		t.Fatalf("plain svg text read was captured as image: %+v", byItem["item-svg-text"].ReadImage)
+	}
+
+	// Only 2 media files should exist on disk (item-bytes deduplicated, item-disk captured).
+	entries, err := os.ReadDir(filepath.Join(h.rendersDir, "attachments", string(testSession)))
+	if err != nil {
+		t.Fatalf("ReadDir attachments: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("stored media file count = %d, want 2: %v", len(entries), entries)
 	}
 }

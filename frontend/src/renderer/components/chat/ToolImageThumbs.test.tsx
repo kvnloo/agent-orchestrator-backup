@@ -3,10 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { ConversationActivity } from "../../types/conversation";
 import { ChatImageSourceProvider } from "./chat-image-source";
-
 const cloudCp = vi.hoisted(() => ({ getWorkspaceReviewRevision: vi.fn() }));
 vi.mock("../../hooks/useCloudCp", () => ({ useCloudCp: () => ({ client: cloudCp, ready: true, baseUrl: "https://cloud.test" }) }));
-import { ToolImageThumbsRow, toolImagePath } from "./ToolImageThumbs";
+import { ToolImageThumbsRow, toolImagePath, toolReadImage } from "./ToolImageThumbs";
 
 function ToolImageThumbs({ activities, onToggle }: { activities: ConversationActivity[]; onToggle?: () => void }) {
 	return (
@@ -126,6 +125,34 @@ describe("ToolImageThumbsRow", () => {
 
 		const plain = render(<ToolImageThumbs activities={[read(`${WT}/a.png`)]} />);
 		expect(plain.container.firstElementChild).toHaveAttribute("data-with-thumbs", "false");
+	});
+
+	it("renders thumbnails for outside-workspace images captured in detail.readImage, Antigravity Path, and Codex imageView", () => {
+		const outside = read("/tmp/outside-shot.png", {
+			input: { Path: "/tmp/outside-shot.png" },
+			content: undefined,
+			readImage: { path: "/api/v1/sessions/shop-1/media/m-out.png", mimeType: "image/png", bytes: 4200 },
+		});
+		const codex = read(`${WT}/shots/codex.png`, {
+			providerToolName: "imageView",
+			input: { path: `${WT}/shots/codex.png` },
+			content: undefined,
+		});
+		const unsafe = read("/tmp/evil.png", {
+			content: undefined,
+			readImage: { path: "https://evil.example/a.png", mimeType: "image/png", bytes: 10 },
+		});
+		expect(toolReadImage(unsafe, "shop-1")).toBeUndefined();
+
+		const { container } = render(
+			<ChatImageSourceProvider sessionId="shop-1" assetBaseUrl="http://daemon.test">
+				<ToolImageThumbs activities={[outside, codex, unsafe]} />
+			</ChatImageSourceProvider>,
+		);
+		const sources = [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+		expect(sources).toHaveLength(2);
+		expect(sources[0]).toBe("http://daemon.test/api/v1/sessions/shop-1/media/m-out.png");
+		expect(sources[1]).toContain("/api/v1/sessions/shop-1/workspace/file/blob?path=shots%2Fcodex.png");
 	});
 });
 
