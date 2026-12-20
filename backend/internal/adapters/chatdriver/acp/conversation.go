@@ -72,10 +72,11 @@ type parkedPermission struct {
 }
 
 type parkedInput struct {
-	request ports.ChatInputRequest
-	turnID  string
-	result  chan ports.ChatInputResponse
-	ready   chan struct{}
+	request   ports.ChatInputRequest
+	turnID    string
+	result    chan ports.ChatInputResponse
+	ready     chan struct{}
+	localOnly bool
 }
 
 type toolState struct {
@@ -348,7 +349,7 @@ type conversation struct {
 	mcpSignIn                    func(context.Context, *acpsdk.ClientSideConnection, acpsdk.SessionId, string) (string, error)
 	mcpToggle                    func(context.Context, *acpsdk.ClientSideConnection, acpsdk.SessionId, string, bool) error
 	historyNotice                func(string) bool
-	agentNotice                  func(string) bool
+	agentNotice                  func(string, map[string]any) bool
 	hideCommand                  func(acpsdk.AvailableCommand) bool
 	nativeTasksUnsupported       atomic.Bool
 	backgroundWatching           atomic.Bool
@@ -365,7 +366,12 @@ type conversation struct {
 	// plansSpanTurns: see Config.PlansSpanTurns.
 	plansSpanTurns bool
 	// toolsOutliveTurn: see Config.ToolsOutliveTurn.
-	toolsOutliveTurn bool
+	toolsOutliveTurn        bool
+	pendingQuestionFallback bool
+	pendingQuestionDelay    time.Duration
+	pendingQuestion         *pendingQuestionState
+	questionContinuation    *questionContinuation
+	elicitationActive       bool
 	// cycle is work the agent is running on its own between AO's turns; see
 	// providerCycle. providerReportsState records that the agent reports its
 	// own running and idle states, so its idle, not quiet, ends a cycle.
@@ -1459,6 +1465,7 @@ func (c *conversation) finishPrompt(
 		c.mu.Unlock()
 		return
 	}
+	staleQuestion := c.cancelPendingQuestionLocked()
 	c.settlingTurn = turnID
 	interrupt := c.interrupt
 	isCompaction := c.compactingTurnID != "" && c.compactingTurnID == turnID
@@ -1471,6 +1478,7 @@ func (c *conversation) finishPrompt(
 		turnModel = c.turnModel
 	}
 	c.mu.Unlock()
+	stopPendingQuestion(staleQuestion)
 	interruptRequested := interrupt != nil && interrupt.turnID == turnID
 	// The children's last steps and reports belong to this turn: file them
 	// before it settles.
@@ -2275,7 +2283,9 @@ func (c *conversation) Interrupt(ctx context.Context, providerTurnID string) err
 	}
 	attempt := &interruptAttempt{turnID: active, done: make(chan struct{})}
 	c.interrupt = attempt
+	staleQuestion := c.cancelPendingQuestionLocked()
 	c.mu.Unlock()
+	stopPendingQuestion(staleQuestion)
 
 	err := c.conn.Cancel(ctx, acpsdk.CancelNotification{SessionId: acpsdk.SessionId(sessionID)})
 	c.mu.Lock()
@@ -2491,7 +2501,9 @@ func (c *conversation) closeProvider(terminate, closeSession bool) error {
 		c.detaching = persistent && !terminate
 		cancel := c.turnCancel
 		sessionID := c.sessionID
+		staleQuestion := c.cancelPendingQuestionLocked()
 		c.mu.Unlock()
+		stopPendingQuestion(staleQuestion)
 		if persistent && !terminate {
 			closeErr = c.proc.stop()
 			return
