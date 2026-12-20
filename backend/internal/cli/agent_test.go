@@ -118,6 +118,11 @@ func TestAgentOrderShowSetAndClear(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				t.Error(err)
 			}
+			if req.AgentOrder == nil {
+				t.Error("agent order request sent a null order")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
 			order = req.AgentOrder
 			_ = json.NewEncoder(w).Encode(agentOrderResponse{AgentOrder: order})
 		default:

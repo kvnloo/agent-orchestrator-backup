@@ -5206,7 +5206,10 @@ type UpdateSessionRetentionRequest struct {
 // UpdateAgentOrderRequest sets the user's agent order by harness id. An empty
 // list restores the automatic order.
 type UpdateAgentOrderRequest struct {
-	AgentOrder *[]string `json:"agentOrder" description:"Harness ids, first agent first. Unknown ids are rejected; repeated ids are de-duplicated by the daemon."`
+	AgentOrder *[]string `json:"agentOrder" nullable:"false" description:"Harness ids, first agent first. Unknown ids are rejected; repeated ids are de-duplicated by the daemon."`
+	// ExpectedAgentOrder is the order the caller read; when given, the save is
+	// refused with a conflict when the saved order no longer matches it.
+	ExpectedAgentOrder *[]string `json:"expectedAgentOrder,omitempty" nullable:"false" description:"The agent order the caller read this edit from. When given and no longer saved, the daemon refuses the save with a conflict instead of overwriting it."`
 }
 
 // UpdateComputerUseRequest flips whether new chat sessions get the computer-use tools.

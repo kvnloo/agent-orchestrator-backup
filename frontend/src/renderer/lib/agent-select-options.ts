@@ -39,12 +39,7 @@ export function sortedByAgentOrder<T extends { id: string }>(items: readonly T[]
 	return [...items].sort((left, right) => compareByAgentOrder(left.id, right.id, orderRank));
 }
 
-/**
- * The saved order after moving one agent one displayed step. Only listed
- * agents are pinned: an unlisted agent crossing the listed block joins the
- * order next to the neighbour it passed, and ids the display does not show
- * keep their saved places. The automatic order of the rest is never frozen.
- */
+/** The saved order after moving one agent one displayed step; only the moved pair (and the prefix above an unlisted pair) is pinned. */
 export function moveAgentOrder(
 	savedOrder: readonly string[],
 	displayedIds: readonly string[],
@@ -69,7 +64,13 @@ export function moveAgentOrder(
 		without.splice(savedIndex, 0, ...pair);
 		return without;
 	}
-	return [...saved, ...pair];
+	// Both unlisted: pin the displayed prefix through the pair, not just the pair.
+	const prefix = [...displayedIds.slice(0, Math.min(displayedIndex, displayedIndex + direction)), ...pair];
+	const next = [...saved];
+	for (const id of prefix) {
+		if (!next.includes(id)) next.push(id);
+	}
+	return next;
 }
 
 export type AgentStatusTone = "success" | "warning" | "muted";
@@ -165,11 +166,12 @@ export function preferredAgentList(agents: readonly AgentInfo[], agentOrder?: re
  * ranking it would start the project on Claude Code even when only Codex is
  * installed.
  */
-export function preferredAgentNeedsChecks(agents: readonly AgentInfo[]): boolean {
+export function preferredAgentNeedsChecks(agents: readonly AgentInfo[], agentOrder?: readonly string[]): boolean {
 	const priority = (agent: AgentInfo) => DEFAULT_AGENT_PRIORITY_RANK.get(agent.id) ?? Number.MAX_SAFE_INTEGER;
+	const orderRank = agentOrderRank(agentOrder);
 	const first = agents
 		.filter(isLaunchableAgent)
-		.sort((a, b) => priority(a) - priority(b) || agentLabelCompare(a, b))[0];
+		.sort((a, b) => compareByAgentOrder(a.id, b.id, orderRank) || priority(a) - priority(b) || agentLabelCompare(a, b))[0];
 	return first !== undefined && !isConfirmedAgent(first);
 }
 

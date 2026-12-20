@@ -228,22 +228,22 @@ describe("a saved agent order", () => {
 	});
 
 	it("moves in the saved order without freezing the displayed automatic order", () => {
-		// Both listed: a plain swap in the saved order.
 		expect(moveAgentOrder(["a", "b", "c"], ["a", "b", "c", "x"], "b", -1)).toEqual(["b", "a", "c"]);
-		// Listed moving down past the listed block pins only the neighbour it passed.
 		expect(moveAgentOrder(["a", "b"], ["a", "b", "x", "y"], "b", 1)).toEqual(["a", "x", "b"]);
-		// Unlisted moving up past the last listed joins the order before it.
 		expect(moveAgentOrder(["a", "b"], ["a", "b", "x", "y"], "x", -1)).toEqual(["a", "x", "b"]);
-		// Both unlisted: only the pair is pinned, at the end of the saved order.
 		expect(moveAgentOrder(["a"], ["a", "x", "y", "z"], "y", -1)).toEqual(["a", "y", "x"]);
 		expect(moveAgentOrder(["a"], ["a", "x", "y", "z"], "x", 1)).toEqual(["a", "y", "x"]);
-		// From no saved order, one move pins only the moved agent and its neighbour.
 		expect(moveAgentOrder([], ["a", "b", "c"], "b", -1)).toEqual(["b", "a"]);
-		// Saved ids the display does not show keep their places.
 		expect(moveAgentOrder(["a", "unknown", "b"], ["a", "b", "x"], "b", -1)).toEqual(["b", "a", "unknown"]);
-		// Edges stay put.
 		expect(moveAgentOrder(["a", "b"], ["a", "b"], "a", -1)).toEqual(["a", "b"]);
 		expect(moveAgentOrder(["a", "b"], ["a", "b"], "b", 1)).toEqual(["a", "b"]);
+	});
+
+	it("keeps an interior unlisted move going in the requested direction", () => {
+		expect(moveAgentOrder([], ["claude-code", "codex", "aider", "opencode"], "aider", 1)).toEqual([
+			"claude-code", "codex", "opencode", "aider",
+		]);
+		expect(moveAgentOrder(["z"], ["a", "b", "c", "d"], "c", -1)).toEqual(["z", "a", "c", "b"]);
 	});
 });
 
@@ -302,6 +302,11 @@ describe("preferredAgentNeedsChecks", () => {
 		expect(preferredAgentNeedsChecks([agent("claude-code"), agent("codex", "unknown", "unknown")])).toBe(false);
 		expect(preferredAgentNeedsChecks([agent("claude-code", "not_installed"), agent("codex", "installed", "configured")])).toBe(false);
 		expect(preferredAgentNeedsChecks([])).toBe(false);
+	});
+
+	it("checks first when the saved order's first agent is unconfirmed, even if the built-in first is confirmed", () => {
+		expect(preferredAgentNeedsChecks([agent("claude-code"), agent("codex", "unknown", "unknown")], ["codex"])).toBe(true);
+		expect(preferredAgentNeedsChecks([agent("claude-code", "unknown", "unknown"), agent("codex")], ["codex"])).toBe(false);
 	});
 });
 

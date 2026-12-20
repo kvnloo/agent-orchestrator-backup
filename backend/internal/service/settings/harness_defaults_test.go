@@ -109,7 +109,7 @@ func TestAgentOrderIsNormalizedValidatedAndCleared(t *testing.T) {
 	ctx := context.Background()
 	store := &harnessSettingsStore{defaults: make(map[string]domain.HarnessDefault)}
 	svc := New(store, nil, Offering{}, nil)
-	snapshot, err := svc.SetAgentOrder(ctx, []string{"opencode-v2", "codex", "opencode-v2", " claude-code "})
+	snapshot, err := svc.SetAgentOrder(ctx, []string{"opencode-v2", "codex", "opencode-v2", " claude-code "}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,18 +119,29 @@ func TestAgentOrderIsNormalizedValidatedAndCleared(t *testing.T) {
 	}
 	for _, order := range [][]string{{"not-an-agent"}, {""}, make([]string, len(domain.AllHarnesses)+1)} {
 		var apiErr *apierr.Error
-		if _, err := svc.SetAgentOrder(ctx, order); !errors.As(err, &apiErr) || apiErr.Code != "AGENT_ORDER_INVALID" {
+		if _, err := svc.SetAgentOrder(ctx, order, nil); !errors.As(err, &apiErr) || apiErr.Code != "AGENT_ORDER_INVALID" {
 			t.Fatalf("order %q: err=%v, want AGENT_ORDER_INVALID", order, err)
 		}
 	}
 	if got := store.agentOrder; !reflect.DeepEqual(got, want) {
 		t.Fatalf("stored order after refused saves = %v, want %v", got, want)
 	}
+	stale := []string{"claude-code"}
+	var apiErr *apierr.Error
+	if _, err := svc.SetAgentOrder(ctx, []string{"codex"}, &stale); !errors.As(err, &apiErr) || apiErr.Code != "AGENT_ORDER_CONFLICT" {
+		t.Fatalf("stale expected: err=%v, want AGENT_ORDER_CONFLICT", err)
+	}
+	if got := store.agentOrder; !reflect.DeepEqual(got, want) {
+		t.Fatalf("stored order after conflict = %v, want %v", got, want)
+	}
+	if snapshot, err := svc.SetAgentOrder(ctx, []string{"codex"}, &want); err != nil || !reflect.DeepEqual(snapshot.AgentOrder, []string{"codex"}) {
+		t.Fatalf("expected-matching save = %+v err=%v", snapshot.AgentOrder, err)
+	}
 	restarted := New(store, nil, Offering{}, nil)
-	if snapshot, err := restarted.Get(ctx); err != nil || !reflect.DeepEqual(snapshot.AgentOrder, want) {
+	if snapshot, err := restarted.Get(ctx); err != nil || !reflect.DeepEqual(snapshot.AgentOrder, []string{"codex"}) {
 		t.Fatalf("restart = %+v err=%v", snapshot.AgentOrder, err)
 	}
-	if snapshot, err := svc.SetAgentOrder(ctx, nil); err != nil || len(snapshot.AgentOrder) != 0 {
+	if snapshot, err := svc.SetAgentOrder(ctx, nil, nil); err != nil || len(snapshot.AgentOrder) != 0 {
 		t.Fatalf("clear = %+v err=%v", snapshot.AgentOrder, err)
 	}
 }

@@ -84,9 +84,10 @@ async function readProjectAgentSnapshot(queryClient: QueryClient, hostId?: strin
 		return null;
 	}
 	const noInstalled = !hasInstalledAgent(agents);
-	const checkAll = preferredAgentNeedsChecks(agents) || noInstalled;
+	const agentOrder = cachedAgentOrder(queryClient, hostId);
+	const checkAll = preferredAgentNeedsChecks(agents, agentOrder) || noInstalled;
 	const chosen = hostId ? null : readProjectDefaults();
-	const checkOpenCode = [chosen?.workerAgent, chosen?.orchestratorAgent, defaultProjectAgents(agents, cachedAgentOrder(queryClient, hostId)).workerAgent].includes("opencode-v2")
+	const checkOpenCode = [chosen?.workerAgent, chosen?.orchestratorAgent, defaultProjectAgents(agents, agentOrder).workerAgent].includes("opencode-v2")
 		&& agents.some((agent) => agent.id === "opencode-v2" && agent.installation.state === "installed");
 	if (checkAll || checkOpenCode) {
 		try {

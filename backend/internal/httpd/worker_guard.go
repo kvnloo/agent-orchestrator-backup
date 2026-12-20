@@ -56,6 +56,7 @@ var projectAdminRoutes = map[string]string{
 // In Orchestrator V2 only the user changes them.
 var userSettingRoutes = map[string]string{
 	"PATCH /api/v1/settings/harness-defaults/{agent}": "changing an agent's default permission mode",
+	"PATCH /api/v1/settings/agent-order":              "changing the agent order",
 	"PATCH /api/v1/settings/orchestrator-mode":        "changing the orchestrator mode",
 	"PATCH /api/v1/settings/computer-use":             "changing computer use",
 	"PATCH /api/v1/settings/claude-in-chrome":         "changing browser access",

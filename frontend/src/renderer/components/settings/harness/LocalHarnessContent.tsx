@@ -293,7 +293,10 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		.sort(byAgentOrder);
 	const orderedAgentIds = [...AGENT_OPTIONS].sort(byAgentOrder);
 	const moveAgent = (agentId: AgentId, direction: -1 | 1) => {
-		void updateAgentOrder.update(moveAgentOrder(agentOrder, orderedAgentIds, agentId, direction)).catch(() => undefined);
+		void updateAgentOrder.update({
+			agentOrder: moveAgentOrder(agentOrder, orderedAgentIds, agentId, direction),
+			expectedAgentOrder: agentOrder,
+		}).catch(() => undefined);
 	};
 	const updateAuthState = useCallback((agentId: AgentId, patch: Partial<AgentAuthState>) => {
 		setAuthStates((current) => ({
@@ -1088,7 +1091,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 							<Button type="button" size="icon-sm" variant="ghost" aria-label={t("settings.harness.moveAgentUp", { agent: agentLabel(selectedDetails.agentId) })} disabled={orderedIndex <= 0 || updateAgentOrder.saving} onClick={() => moveAgent(selectedDetails.agentId, -1)}><ChevronUp aria-hidden="true" /></Button>
 							<Button type="button" size="icon-sm" variant="ghost" aria-label={t("settings.harness.moveAgentDown", { agent: agentLabel(selectedDetails.agentId) })} disabled={orderedIndex < 0 || orderedIndex >= orderedAgentIds.length - 1 || updateAgentOrder.saving} onClick={() => moveAgent(selectedDetails.agentId, 1)}><ChevronDown aria-hidden="true" /></Button>
 							{agentOrder[0] === selectedDetails.agentId ? <span className="text-caption text-passive">{t("settings.harness.defaultAgent")}</span> : null}
-							{agentOrder.length > 0 ? <Button type="button" size="sm" variant="quiet" disabled={updateAgentOrder.saving} onClick={() => { void updateAgentOrder.update([]).catch(() => undefined); }}>{t("settings.harness.resetAgentOrder")}</Button> : null}
+							{agentOrder.length > 0 ? <Button type="button" size="sm" variant="quiet" disabled={updateAgentOrder.saving} onClick={() => { void updateAgentOrder.update({ agentOrder: [] }).catch(() => undefined); }}>{t("settings.harness.resetAgentOrder")}</Button> : null}
 							{updateAgentOrder.error ? <span className="text-caption text-error" role="alert">{updateAgentOrder.error}</span> : null}
 						</div>
 						<Tabs className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" value={(detailTab === "import" && !importable) || (detailTab === "connectors" && !hasOwnServers) || (detailTab === "abilities" && !hasAbilities) ? "account" : detailTab} onValueChange={(value) => { if (value !== "account") closeUILogin(); setDetailTab(value as HarnessDetailTab); }}>

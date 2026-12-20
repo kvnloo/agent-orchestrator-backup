@@ -713,9 +713,9 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const rememberedAgentIsAvailable = Boolean(
 		availableAgents?.some((candidate) => candidate.id === rememberedAgent && (hostId ? isLaunchableAgent(candidate) : isReadyAgent(candidate))),
 	);
-	// A saved agent order names the standalone default: its first ready agent
-	// wins over the last one used, until the order is cleared.
-	const orderedStandaloneAgent = isStandalone && !isCloudProject && settings?.agentOrder?.length ? readyFallbackAgent : "";
+	// A saved order's first ready listed agent is the standalone default, ahead of the last one used.
+	const orderedAgentIds = new Set(settings?.agentOrder ?? []);
+	const orderedStandaloneAgent = isStandalone && !isCloudProject && orderedAgentIds.has(readyFallbackAgent) ? readyFallbackAgent : "";
 	const defaultWorkerAgent = orderedStandaloneAgent || (rememberedAgentIsAvailable ? rememberedAgent : configuredDefaultAgent);
 	const selectedAgent = agent || defaultWorkerAgent;
 	const accountProvider = agentAccountProviderFor(selectedAgent);
@@ -1321,8 +1321,18 @@ export function useTaskLaunch({ projectId, hostId }: {
 		/>
 	) : modelAuthIssue ? undefined : modelWarningText;
 	useEffect(() => {
-		if (!agentTouched) setAgent(defaultWorkerAgent);
-	}, [agentTouched, defaultWorkerAgent]);
+		if (agentTouched || agent === defaultWorkerAgent) return;
+		if (!restoringModel.current && !restoringEffort.current) {
+			setModel("");
+			setMode("");
+			setEffort("");
+			setModelTouched(false);
+			setEffortTouched(false);
+			setFastMode(false);
+			setAutoCompactWindow(undefined);
+		}
+		setAgent(defaultWorkerAgent);
+	}, [agent, agentTouched, defaultWorkerAgent]);
 	useEffect(() => {
 		if (!modelTouched && !restoringModel.current) {
 			setModel(defaultModelForSelectedAgent);
