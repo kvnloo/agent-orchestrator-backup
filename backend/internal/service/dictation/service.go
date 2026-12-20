@@ -255,7 +255,7 @@ func (s *Service) downloaded(m modelSpec) bool {
 }
 func (s *Service) installed(m modelSpec) bool {
 	if m.tinyasrPack() {
-		return runtime.GOOS == "darwin" && s.downloaded(m) && fileExists(s.tinyasrVadPath())
+		return s.host.goos == "darwin" && s.downloaded(m) && fileExists(s.tinyasrVadPath())
 	}
 	py := s.python()
 	lock, _ := fermionLockFor(s.host)
@@ -306,13 +306,13 @@ func (s *Service) Select(ctx context.Context, id string) error {
 		if !ok {
 			return InvalidError("unknown model")
 		}
-		if !s.installed(m) {
-			return ConflictError("install this model before selecting it")
-		}
 		if m.tinyasrPack() {
 			if available, reason := modelAvailability(m, s.host); !available {
 				return ConflictError(reason)
 			}
+		}
+		if !s.installed(m) {
+			return ConflictError("install this model before selecting it")
 		}
 	}
 	if err := os.MkdirAll(s.root, 0o700); err != nil {
