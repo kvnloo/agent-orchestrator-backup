@@ -394,7 +394,7 @@ beforeEach(() => {
 	useUiStore.setState({ openOrchestratorOnProjectClick: true });
 	useSessionReadStore.setState({ baseline: Date.now(), readAt: {} });
 	useSidebarOrderStore.setState({ projectOrder: [], pendingCreatedProjectIds: [], pinnedProjectIds: [], sessionOrders: {} });
-	useSidebarViewStore.setState({ groupBy: "projects", density: "compact", orchestratorProjectIds: [], orchestratorDensity: "compact", orchestratorSort: "recent" });
+	useSidebarViewStore.setState({ groupBy: "projects", density: "compact", orchestratorProjectIds: [], orchestratorOrder: [], orchestratorDensity: "compact", orchestratorSort: "recent" });
 	useSessionImportStore.setState({ importedCounts: {} });
 	dragEnds.clear();
 	dragOvers.clear();
@@ -633,7 +633,7 @@ describe("Sessions view menu (group by, density)", () => {
 		expect(row.querySelector("[data-session-detail] [data-session-agent]")).toHaveAttribute("data-session-agent", "claude-code");
 	});
 
-	it("keeps a project's orchestrator and menu shown at rest only in the Detailed density", () => {
+	it("keeps a project's menu shown at rest only in the Detailed density", () => {
 		renderSidebar({ workspaces: [{ ...workspace, sessions: [session] }] });
 		const item = () => document.querySelector<HTMLElement>('li[data-project-id="proj-1"]')!;
 		const actions = () => item().querySelector<HTMLElement>("[data-project-actions]")!;
@@ -647,7 +647,8 @@ describe("Sessions view menu (group by, density)", () => {
 		expect(actions()).not.toHaveClass("opacity-0");
 		expect(actions()).toHaveAttribute("data-project-actions-visible");
 		expect(within(actions()).getByRole("button", { name: "Project actions for Project One" })).toBeInTheDocument();
-		expect(within(actions()).getAllByRole("button")).toHaveLength(2);
+		expect(within(actions()).getAllByRole("button")).toHaveLength(1);
+		expect(item().querySelector('[data-telemetry-id="sidebar.project_orchestrator"]')).toBeNull();
 		expect(item().querySelector("[data-group-header]")).toHaveClass("pr-sidebar-project-header-actions");
 	});
 
@@ -820,11 +821,38 @@ describe("Sessions view menu (group by, density)", () => {
 		expect(rows()).toEqual(["proj-0", "proj-1"]);
 		expect(document.querySelector('[data-orchestrator-row="proj-1"]')).toHaveAttribute("data-orchestrator-density", "detailed");
 		expect(document.querySelector('[data-orchestrator-row="proj-1"] [data-orchestrator-detail]')).toHaveTextContent("Not started");
-		// The 28px avatar sits 10px in on every side of the 48px row: a 10px left
-		// inset, and no highlight reaching past the row's top and bottom.
 		expect(document.querySelector('[data-orchestrator-row="proj-1"] [data-orchestrator-open]')).toHaveClass("pl-2.5");
-		expect(document.querySelector('[data-orchestrator-row="proj-1"]')).not.toHaveClass("[--nav-row-reach:3px]");
+		expect(document.querySelector('[data-orchestrator-row="proj-1"]')).toHaveClass("[--nav-row-reach:3px]");
 		expect(useSidebarViewStore.getState()).toMatchObject({ orchestratorDensity: "detailed", orchestratorSort: "name" });
+	});
+
+	it("reorders orchestrator rows by dragging and switches sort to manual", async () => {
+		const user = userEvent.setup();
+		const alpha: WorkspaceSummary = { ...workspace, id: "proj-0", name: "Alpha", path: "/tmp/alpha", sessions: [] };
+		const charlie: WorkspaceSummary = { ...workspace, id: "proj-2", name: "Charlie", path: "/tmp/charlie", sessions: [] };
+		useSidebarViewStore.setState({ orchestratorProjectIds: ["proj-1", "proj-0", "proj-2"] });
+		renderSidebar({ workspaces: [project, alpha, charlie, adhoc] });
+		const rows = () => Array.from(document.querySelectorAll("[data-orchestrator-row]"), (row) => row.getAttribute("data-orchestrator-row"));
+		expect(rows()).toEqual(["proj-1", "proj-0", "proj-2"]);
+
+		const onDragEnd = dragEnds.get("sidebar-orchestrators");
+		expect(onDragEnd).toBeDefined();
+		act(() => {
+			onDragEnd?.({ active: { id: "proj-2" }, over: { id: "proj-1" } });
+		});
+
+		expect(rows()).toEqual(["proj-2", "proj-1", "proj-0"]);
+		expect(useSidebarViewStore.getState()).toMatchObject({
+			orchestratorSort: "manual",
+			orchestratorOrder: ["proj-2", "proj-1", "proj-0"],
+		});
+
+		// Switching to Name re-sorts, and switching back to Manual restores the dragged order.
+		await user.click(screen.getByRole("button", { name: "Orchestrator options" }));
+		await user.click(await screen.findByRole("menuitemradio", { name: "Name" }));
+		expect(rows()).toEqual(["proj-0", "proj-2", "proj-1"]);
+		await user.click(screen.getByRole("menuitemradio", { name: "Manual" }));
+		expect(rows()).toEqual(["proj-2", "proj-1", "proj-0"]);
 	});
 
 	it("previews an orchestrator's agent and running workers on hover, with its menu button top right inside the lit row", async () => {

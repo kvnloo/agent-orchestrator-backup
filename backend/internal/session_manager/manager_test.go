@@ -7956,6 +7956,8 @@ func TestSpawnOrchestrator_UsesCoordinatorPrompt(t *testing.T) {
 		"Orchestrator desktop Browser panel",
 		"agent.browsers.get(\"iab\")",
 		"same live page the user sees",
+		"skip `commands/browser.md` for routine actions",
+		"`tab select <id> [--show]`",
 		"`ao preview <path from the workspace root>`",
 	} {
 		if !strings.Contains(systemPrompt, want) {

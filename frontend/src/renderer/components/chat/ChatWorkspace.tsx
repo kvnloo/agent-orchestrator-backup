@@ -197,7 +197,8 @@ import {
 	TimeStampedMessages,
 } from "./ChatTimelineItems";
 import { useFirstNewMessageId } from "./chatReadThrough";
-import { timeStampedMessageIds } from "./chatTimeStamps";
+import { TimelineStartTime, timeStampedMessageIds } from "./chatTimeStamps";
+import { isOrchestratorGreetingNote } from "./orchestratorGreeting";
 import { chatFailureReason } from "../../lib/chat-failure-reason";
 import {
 	type BackgroundTally,
@@ -5851,7 +5852,10 @@ export function Timeline({
 		[minimapEnabled, scrollMarkers, currentMarker, hoveredMarker],
 	);
 	const firstNewMessageId = useFirstNewMessageId(bubbleReplies, snapshot.sessionId, snapshot.latestSequence, timelineItems);
-	const timeStamped = useMemo(() => (bubbleReplies ? timeStampedMessageIds(timelineItems) : NO_TIME_STAMPS), [bubbleReplies, timelineItems]);
+	const timelineStartTime = useContext(TimelineStartTime);
+	// The time over timelineStart counts only while timelineStart shows (showTimelineStart, below).
+	const stampedSince = timelineStart && (!hasOlder || timelineStartWithOlder) ? timelineStartTime : undefined;
+	const timeStamped = useMemo(() => (bubbleReplies ? timeStampedMessageIds(timelineItems, stampedSince) : NO_TIME_STAMPS), [bubbleReplies, timelineItems, stampedSince]);
 	// On the orchestrator's own chat (V2 off) the bot's stretch keeps the bot's look.
 	const botEraLook = useContext(BotEraLook);
 	const botEraGroups = useMemo(
@@ -8436,6 +8440,8 @@ const TimelineItem = memo(function TimelineItem({
 				</CommentTarget>
 			);
 		}
+		// The note that asks a new orchestrator to open its chat is for the agent only.
+		if (isOrchestratorGreetingNote(item)) return null;
 		// An earlier message of its PR feedback burst draws this one.
 		if (pullRequestBurst === null) return null;
 		// The row is the message's focus target, so a search hit or a link to the
