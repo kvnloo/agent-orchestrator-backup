@@ -1353,7 +1353,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	}, [endpointId, pickOffEndpoint]);
 	useEffect(() => {
 		if (!effortTouched && !restoringEffort.current) setEffort(defaultEffortForSelectedAgent || cloudDefaultEffort);
-	}, [cloudDefaultEffort, defaultEffortForSelectedAgent, effortTouched]);
+	}, [selectedAgent, cloudDefaultEffort, defaultEffortForSelectedAgent, effortTouched]);
 	// The update that brought a pick back is over; defaults apply again.
 	useEffect(() => {
 		restoringModel.current = false;
