@@ -10939,6 +10939,7 @@ export interface components {
             languages?: string[];
             license?: string;
             name: string;
+            path?: string;
             unavailableReason?: string;
         };
         DictationRequest: {

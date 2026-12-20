@@ -31647,6 +31647,8 @@ components:
           type: string
         name:
           type: string
+        path:
+          type: string
         unavailableReason:
           type: string
       required:

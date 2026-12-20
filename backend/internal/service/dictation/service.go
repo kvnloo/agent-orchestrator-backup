@@ -31,6 +31,9 @@ var ggufWorkerScript string
 //go:embed gguf-catalog.json
 var ggufCatalog []byte
 
+//go:embed tinyasr-catalog.json
+var tinyasrCatalog []byte
+
 const runtimeVersion = "0.2.15"
 
 // Model describes a built-in or downloaded local recognizer.
@@ -44,6 +47,8 @@ type Model struct {
 	Description       string   `json:"description,omitempty"`
 	Languages         []string `json:"languages,omitempty"`
 	License           string   `json:"license,omitempty"`
+	// Path is the downloaded pack directory for models the desktop helper runs.
+	Path string `json:"path,omitempty"`
 }
 
 // Status reports model selection and live installation/recording state.
@@ -76,7 +81,17 @@ type modelSpec struct {
 	bytes                                              int64
 	revision, filename, checksum, description, license string
 	languages                                          []string
+	pack                                               string
 }
+
+type tinyasrAsset struct {
+	Filename string
+	Size     int64
+	SHA256   string
+}
+
+var tinyasrSourceVersion string
+var tinyasrVad, tinyasrPara tinyasrAsset
 
 var models = loadModels()
 
@@ -99,10 +114,31 @@ func loadModels() []modelSpec {
 	for _, m := range catalog.Models {
 		result = append(result, modelSpec{id: m.ID, name: m.Name, bytes: m.Size, revision: m.Revision, filename: m.Filename, checksum: m.SHA256, description: m.Description, license: m.License, languages: m.Languages})
 	}
+	var tinyasr struct {
+		Source        string
+		SourceVersion string
+		Vad           tinyasrAsset
+		Para          tinyasrAsset
+		Models        []struct {
+			ID, Pack, Name, Filename, SHA256, Description, License string
+			Size                                                   int64
+			Languages                                              []string
+		}
+	}
+	if err := json.Unmarshal(tinyasrCatalog, &tinyasr); err != nil {
+		panic(err)
+	}
+	tinyasrSourceVersion = tinyasr.SourceVersion
+	tinyasrVad, tinyasrPara = tinyasr.Vad, tinyasr.Para
+	for _, m := range tinyasr.Models {
+		result = append(result, modelSpec{id: m.ID, name: m.Name, repo: tinyasr.Source, bytes: m.Size, revision: tinyasr.SourceVersion, filename: m.Filename, checksum: m.SHA256, description: m.Description, license: m.License, languages: m.Languages, pack: m.Pack})
+	}
 	return result
 }
 
-func (m modelSpec) gguf() bool { return m.filename != "" }
+func (m modelSpec) gguf() bool { return m.filename != "" && m.pack == "" }
+
+func (m modelSpec) tinyasrPack() bool { return m.pack != "" }
 
 func findModel(id string) (modelSpec, bool) {
 	for _, m := range models {
@@ -191,6 +227,9 @@ func (s *Service) hubCache(m modelSpec) string {
 	return filepath.Join(s.root, "models", "models--"+strings.ReplaceAll(m.repo, "__", "--"))
 }
 func (s *Service) modelPath(m modelSpec) string {
+	if m.tinyasrPack() {
+		return filepath.Join(s.tinyasrPackDir(m), "model.tzf")
+	}
 	if m.gguf() {
 		return filepath.Join(s.root, "models", "gguf", strings.ReplaceAll(m.id, "/", "--"), m.filename)
 	}
@@ -206,12 +245,18 @@ func (s *Service) downloaded(m modelSpec) bool {
 	if !fileExists(s.marker(m)) {
 		return false
 	}
+	if m.tinyasrPack() {
+		return fileExists(s.modelPath(m))
+	}
 	if m.gguf() {
 		return fileExists(s.modelPath(m))
 	}
 	return fileExists(filepath.Join(s.modelPath(m), "config.json")) && fileExists(filepath.Join(s.modelPath(m), "packed_manifest.json"))
 }
 func (s *Service) installed(m modelSpec) bool {
+	if m.tinyasrPack() {
+		return runtime.GOOS == "darwin" && s.downloaded(m) && fileExists(s.tinyasrVadPath())
+	}
 	py := s.python()
 	lock, _ := fermionLockFor(s.host)
 	if m.gguf() {
@@ -237,7 +282,11 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	}
 	for _, m := range models {
 		available, reason := modelAvailability(m, s.host)
-		result.Models = append(result.Models, Model{ID: m.id, Name: m.name, DownloadBytes: m.bytes, Installed: s.installed(m), Available: available, UnavailableReason: reason, Description: m.description, Languages: m.languages, License: m.license})
+		model := Model{ID: m.id, Name: m.name, DownloadBytes: m.bytes, Installed: s.installed(m), Available: available, UnavailableReason: reason, Description: m.description, Languages: m.languages, License: m.license}
+		if m.tinyasrPack() && model.Installed {
+			model.Path = s.tinyasrPackDir(m)
+		}
+		result.Models = append(result.Models, model)
 	}
 	return result, nil
 }
@@ -508,6 +557,9 @@ func (s *Service) Open(ctx context.Context) (*Session, error) {
 	}
 	if !ok || !s.installed(m) {
 		return nil, errors.New("select an installed local model in Settings → Dictation")
+	}
+	if m.tinyasrPack() {
+		return nil, errors.New("TinyASR dictation runs in the desktop helper on macOS")
 	}
 	if err := s.ensureWorker(m); err != nil {
 		return nil, err

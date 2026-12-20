@@ -90,6 +90,9 @@ func (s *Service) Install(requestCtx context.Context, id string) error {
 	return nil
 }
 func (s *Service) install(ctx context.Context, m modelSpec) error {
+	if m.tinyasrPack() {
+		return s.installTinyASR(ctx, m)
+	}
 	if m.gguf() {
 		return s.installGGUF(ctx, m)
 	}
