@@ -259,8 +259,12 @@ export function AutomationsView({ initialAutomationId }: { initialAutomationId?:
 	useEffect(() => {
 		if (initialAutomationId) void refetch();
 	}, [initialAutomationId, refetch]);
+	const [linkPending, setLinkPending] = useState(Boolean(initialAutomationId));
+	useEffect(() => {
+		if (selected || (query.isFetchedAfterMount && query.isSuccess)) setLinkPending(false);
+	}, [selected, query.isFetchedAfterMount, query.isSuccess]);
 	// Forget a selection that left the list, so clearing a filter doesn't reopen it unasked.
-	const listed = query.data !== undefined && (!initialAutomationId || (query.isFetchedAfterMount && !query.isError));
+	const listed = query.data !== undefined && !linkPending;
 	useEffect(() => {
 		if (listed && selectedId && !selected) setSelectedId(null);
 	}, [listed, selectedId, selected]);
