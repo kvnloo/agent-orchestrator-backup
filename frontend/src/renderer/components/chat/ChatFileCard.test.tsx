@@ -589,7 +589,6 @@ describe("file cards in the timeline", () => {
 						activityKind: "mcp_tool",
 						summary: "Read docs/logo#dark.png",
 						detail: {
-							protocol: "acp",
 							toolKind: "read",
 							providerToolName: "Read",
 							input: { file_path: `${root}/docs/logo#dark.png` },
@@ -624,7 +623,6 @@ describe("file cards in the timeline", () => {
 							activityKind: "mcp_tool",
 							summary: "Read /tmp/shot.png",
 							detail: {
-								protocol: "acp",
 								toolKind: "read",
 								providerToolName: "Read",
 								input: { file_path: "/tmp/shot.png" },
@@ -654,7 +652,6 @@ describe("file cards in the timeline", () => {
 						status: "failed",
 						summary: "Read missing.png",
 						detail: {
-							protocol: "acp",
 							toolKind: "read",
 							providerToolName: "Read",
 							input: { file_path: `${root}/missing.png` },
