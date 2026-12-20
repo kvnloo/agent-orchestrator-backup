@@ -261,9 +261,8 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	const boardLabels = sessionsBoardLabels(t);
 	const boardView: BoardView = useViewPreferencesStore((state) => state.boardView);
 	const setBoardView = useViewPreferencesStore((state) => state.setBoardView);
-	// Graph and Gantt show orchestrators and archived parents too, but never a
-	// bot's sessions, which stay in the Bots section as in the lanes.
-	const hierarchySessions = workspaces.flatMap((candidate) => withoutBotSessions(candidate.sessions));
+	// Graph and Gantt show orchestrators and archived parents too.
+	const hierarchySessions = workspaces.flatMap((candidate) => candidate.sessions);
 	const hierarchyEmpty = !hierarchySessions.some((session) => !isArchivedSession(session));
 	const presentation = useBoardPresentation({
 		projectId,
