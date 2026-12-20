@@ -8,8 +8,9 @@ import { DictationSection } from "./DictationSection";
 const api = vi.hoisted(() => ({ GET: vi.fn(), POST: vi.fn() }));
 vi.mock("../../lib/api-client", () => ({ apiClient: api }));
 const client = vi.hoisted(() => ({ start: vi.fn(async () => undefined), stop: vi.fn(async () => undefined) }));
+const nativeAvailable = vi.hoisted(() => ({ value: true }));
 vi.mock("../../lib/dictation-client", () => ({
-	nativeDictationAvailable: () => true,
+	nativeDictationAvailable: () => nativeAvailable.value,
 	dictationClient: {
 		onEvent: () => () => {},
 		cancel: async () => {},
@@ -31,6 +32,7 @@ const initial = {
 };
 beforeEach(() => {
 	vi.clearAllMocks();
+	nativeAvailable.value = true;
 	resetDictationInstall();
 	api.GET.mockResolvedValue({ data: initial });
 });
@@ -155,4 +157,30 @@ it("links TinyASR models to their Hugging Face repo with the license", async () 
 	const link = await screen.findByRole("link", { name: "TinyASR · English, Russian, Ukrainian" });
 	expect(link).toHaveAttribute("href", "https://huggingface.co/TelegramMessenger/TinyASR");
 	expect(link).toHaveAttribute("title", "GPL-3.0");
+});
+
+it("disables TinyASR download without the desktop helper, while other downloads stay available", async () => {
+	nativeAvailable.value = false;
+	api.GET.mockResolvedValue({
+		data: {
+			...initial,
+			models: [
+				...initial.models,
+				{
+					id: "tinyasr/en-ru-uk",
+					name: "TinyASR · English, Russian, Ukrainian",
+					languages: ["en", "ru", "uk"],
+					installed: false,
+					available: true,
+					downloadBytes: 33400935,
+					license: "GPL-3.0",
+				},
+			],
+		},
+	});
+	show();
+	const downloads = await screen.findAllByRole("button", { name: "Download" });
+	expect(downloads).toHaveLength(2);
+	expect(downloads[0]).toBeEnabled();
+	expect(downloads[1]).toBeDisabled();
 });

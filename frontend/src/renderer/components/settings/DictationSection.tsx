@@ -47,11 +47,11 @@ export function DictationSection({ titleHidden }: { titleHidden?: boolean }) {
 		setPending(true);
 		setError(undefined);
 		try {
-			if (action === "select" && model === "native-macos") {
-				// The macOS prompts (speech recognition, microphone) are settled once, here, when the user
-				// turns macOS dictation on. If access was already granted this returns at once.
+			if (action === "select" && (model === "native-macos" || model.startsWith("tinyasr/"))) {
+				// The macOS prompts are settled once, here, when the user turns helper dictation on
+				// (microphone only for TinyASR). If access was already granted this returns at once.
 				setAuthorizing(true);
-				const access = await dictationClient.authorize().finally(() => setAuthorizing(false));
+				const access = await dictationClient.authorize(model.startsWith("tinyasr/")).finally(() => setAuthorizing(false));
 				if (!access.granted) throw new AoError("DICTATION_ACCESS_DENIED", access.message ?? t("dictation.updateFailed"));
 			}
 			let data;
@@ -139,8 +139,9 @@ export function DictationSection({ titleHidden }: { titleHidden?: boolean }) {
 										variant="outline"
 										disabled={
 											busy ||
+											!model.available ||
 											model.id === status.data?.selected ||
-											(model.id === "native-macos" && !nativeDictationAvailable())
+											((model.id === "native-macos" || model.id.startsWith("tinyasr/")) && !nativeDictationAvailable())
 										}
 										onClick={() => void change("select", model.id)}
 									>
@@ -165,7 +166,7 @@ export function DictationSection({ titleHidden }: { titleHidden?: boolean }) {
 								<Button
 									size="sm"
 									variant="outline"
-									disabled={busy || !model.available}
+									disabled={busy || !model.available || (model.id.startsWith("tinyasr/") && !nativeDictationAvailable())}
 									onClick={() => void change("install", model.id)}
 								>
 									{model.available ? t("dictation.download") : t("dictation.unavailable")}

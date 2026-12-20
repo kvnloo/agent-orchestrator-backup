@@ -144,11 +144,12 @@ final class Dictation {
 final class TinyASRDictation {
 	private let engine = AVAudioEngine()
 	private let packDir: String
-	private let decodeQueue = DispatchQueue(label: "ao.tinyasr.decode")
+	private let decodeQueue = DispatchQueue(label: "ao.tinyasr.decode", qos: .userInitiated)
 	private var models: OpaquePointer?
 	private var session: OpaquePointer?
 	private var committed: [String] = []
-	private var partial = ""
+	private var openWords: [String] = []
+	private var tailWords: [String] = []
 	private var lastEmitted = ""
 	private var stopping = false
 	private var listening = false
@@ -255,8 +256,7 @@ final class TinyASRDictation {
 			if let session, let json = tinyasr_session_finish(session) {
 				self.apply(eventsJSON: String(cString: json), emitPreview: false)
 			}
-			var text = Self.joined(self.committed)
-			if text.isEmpty { text = self.partial }
+			var text = Self.joined(self.committed + self.openWords + self.tailWords)
 			if text.isEmpty { text = self.lastEmitted }
 			finish(["type": "end", "text": text], code: 0)
 		}
@@ -271,19 +271,24 @@ final class TinyASRDictation {
 			switch event["type"] as? String {
 			case "commit":
 				committed.append(contentsOf: Self.wordTexts(event["words"]))
+				openWords = []
+				tailWords = []
 				changed = true
 			case "replace":
 				committed = Self.wordTexts(event["words"])
+				openWords = []
+				tailWords = []
 				changed = true
 			case "partial":
-				partial = Self.joined(committed + Self.wordTexts(event["open"]) + Self.wordTexts(event["tail"]))
+				openWords = Self.wordTexts(event["open"])
+				tailWords = Self.wordTexts(event["tail"])
 				changed = true
 			default:
 				break
 			}
 		}
 		guard changed, emitPreview else { return }
-		let text = partial.isEmpty ? Self.joined(committed) : partial
+		let text = Self.joined(committed + openWords + tailWords)
 		if text != lastEmitted {
 			lastEmitted = text
 			emit(["type": "text", "text": text])
@@ -381,6 +386,14 @@ if let checkIndex = tinyasrCheckIndex, checkIndex + 1 < CommandLine.arguments.co
 		} else {
 			fail("Allow Microphone access for Orchestrator in System Settings > Privacy & Security.")
 		}
+	}
+} else if CommandLine.arguments.contains("--authorize-mic") {
+	AVCaptureDevice.requestAccess(for: .audio) { granted in
+		var event: [String: Any] = ["type": "authorization", "granted": granted]
+		if !granted {
+			event["message"] = "Allow Microphone access for Orchestrator in System Settings > Privacy & Security."
+		}
+		finish(event, code: 0)
 	}
 } else if CommandLine.arguments.contains("--authorize") {
 	requestAccess { message in

@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { EventEmitter } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,8 +28,10 @@ class FakeHelper extends EventEmitter {
 }
 
 const helpers: FakeHelper[] = [];
+const spawns: Array<string[] | undefined> = [];
 vi.mock("node:child_process", () => {
-	const spawn = vi.fn(() => {
+	const spawn = vi.fn((_command: string, args?: string[]) => {
+		spawns.push(args);
 		const helper = new FakeHelper();
 		helpers.push(helper);
 		return helper;
@@ -124,6 +129,16 @@ describe("registerDictationIpc", () => {
 			expect(helper.stdin.write).not.toHaveBeenCalled();
 		},
 	);
+
+	it("starts TinyASR with its pack path, and refuses an invalid one instead of falling back to native", () => {
+		spawns.length = 0;
+		const packDir = mkdtempSync(join(tmpdir(), "ao-dictation-pack-"));
+		expect(call("dictation:start", page, 1, { tinyAsrModelPath: packDir })).toBe(true);
+		expect(spawns[0]).toEqual(["--tinyasr", packDir]);
+		expect(call("dictation:start", page, 2, { tinyAsrModelPath: "relative/pack" })).toBe(false);
+		expect(call("dictation:start", page, 3, { tinyAsrModelPath: join(packDir, "missing") })).toBe(false);
+		expect(spawns).toHaveLength(1);
+	});
 
 	it("leaves the current owner's dictation alone when a former owner goes away", () => {
 		call("dictation:start", page, 1);

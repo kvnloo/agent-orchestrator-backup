@@ -32,26 +32,30 @@ func (s *Service) installTinyASR(ctx context.Context, m modelSpec) error {
 	needVad := !fileExists(s.tinyasrVadPath())
 	needPara := !fileExists(s.tinyasrParaPath())
 	weights := make([]int64, 0, 3)
-	if needPack {
-		weights = append(weights, m.bytes)
-	}
 	if needVad {
 		weights = append(weights, tinyasrVad.Size)
 	}
 	if needPara {
 		weights = append(weights, tinyasrPara.Size)
 	}
+	if needPack {
+		weights = append(weights, m.bytes)
+	}
 	step := s.planInstall(weights...)
 	base := "https://huggingface.co/TelegramMessenger/TinyASR/resolve/" + tinyasrSourceVersion + "/models/"
 	if needVad {
 		step("Downloading silence detection")
-		if err := s.downloadTinyASRAsset(ctx, base+tinyasrVad.Filename, s.tinyasrVadPath(), tinyasrVad); err != nil {
+		if err := s.downloadTinyASRAsset(ctx, base+tinyasrVad.Filename, s.tinyasrVadPath(), tinyasrVad, func(done int64) {
+			s.stepProgress(float64(done) / float64(tinyasrVad.Size))
+		}); err != nil {
 			return err
 		}
 	}
 	if needPara {
 		step("Downloading paragraph model")
-		if err := s.downloadTinyASRAsset(ctx, base+tinyasrPara.Filename, s.tinyasrParaPath(), tinyasrPara); err != nil {
+		if err := s.downloadTinyASRAsset(ctx, base+tinyasrPara.Filename, s.tinyasrParaPath(), tinyasrPara, func(done int64) {
+			s.stepProgress(float64(done) / float64(tinyasrPara.Size))
+		}); err != nil {
 			return err
 		}
 	}
@@ -103,9 +107,14 @@ func (s *Service) downloadTinyASRAsset(ctx context.Context, url, dest string, as
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, io.LimitReader(gz, 512*1024*1024+1)); err != nil {
+	unpacked, err := io.Copy(out, io.LimitReader(gz, 512*1024*1024+1))
+	if err != nil {
 		out.Close()
 		return errors.Errorf("unpack %s: %w", filepath.Base(dest), err)
+	}
+	if unpacked > 512*1024*1024 {
+		out.Close()
+		return errors.Errorf("unpack %s: archive expands past 512 MB", filepath.Base(dest))
 	}
 	if err := out.Close(); err != nil {
 		return err

@@ -360,3 +360,26 @@ func TestTinyASRInstallDownloadsAndUnpacks(t *testing.T) {
 		t.Fatal("model not downloaded after install")
 	}
 }
+
+func TestTinyASRSelectRequiresAvailability(t *testing.T) {
+	s := New(t.TempDir())
+	defer s.Close()
+	m, ok := findModel("tinyasr/en-ru-uk")
+	if !ok {
+		t.Fatal("tinyasr/en-ru-uk not in catalog")
+	}
+	for _, path := range []string{s.modelPath(m), s.tinyasrVadPath(), s.marker(m)} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.host = hostEnv{goos: "linux", goarch: "arm64", glibcMajor: 2, glibcMinor: 35}
+	if err := s.Select(context.Background(), m.id); err == nil {
+		t.Fatal("selected an unavailable TinyASR pack")
+	} else if _, conflict := err.(ConflictError); !conflict {
+		t.Fatalf("select error = %v, want ConflictError", err)
+	}
+}
