@@ -1,5 +1,5 @@
 import { fireEvent, render as rtlRender, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { ActivityRow } from "./ChatTimelineItems";
 import { chatDiff, fileCardPath, readFileLines } from "./ChatFileCard";
@@ -580,89 +580,92 @@ describe("file cards in the timeline", () => {
 		expect(screen.getByRole("button", { name: "Copy output" })).toBeInTheDocument();
 	});
 
-	it("opens an image read onto an ImageReadCard with the actual image instead of JSON", () => {
-		render(
-			<ChatImageSourceProvider sessionId="shop-2" assetBaseUrl="http://127.0.0.1:3002">
-				<ActivityRow
-					activity={activity({
-						activityKind: "mcp_tool",
-						summary: "File /tmp/mockup.png",
-						detail: {
-							protocol: "acp",
-							toolKind: "read",
-							input: { Path: "/tmp/mockup.png" },
-							content: [{ type: "content", content: { type: "image", mimeType: "image/png", bytes: 4096 } }],
-							readImage: { path: "/api/v1/sessions/shop-2/media/img-1.png", mimeType: "image/png", bytes: 2048 },
-						} as unknown as ConversationActivity["detail"],
-					} as Partial<ConversationActivity>)}
-				/>
-			</ChatImageSourceProvider>,
-		);
-
-		fireEvent.click(screen.getByRole("button", { name: /Read mockup\.png/ }));
-		const card = document.querySelector('[data-chat-image-read=""]');
-		expect(card).not.toBeNull();
-		expect(card).toHaveTextContent("mockup.png");
-		expect(card).toHaveTextContent("2.0 KB");
-		expect(screen.queryByText("Arguments")).not.toBeInTheDocument();
-		expect(screen.queryByText("Output")).not.toBeInTheDocument();
-
-		const img = card!.querySelector("img");
-		expect(img).toHaveAttribute("src", "http://127.0.0.1:3002/api/v1/sessions/shop-2/media/img-1.png");
-		expect(img).toHaveAttribute("crossorigin", "anonymous");
-
-		// Clicking the image opens the full-size lightbox.
-		fireEvent.click(img!.closest("button")!);
-		const dialog = screen.getByRole("dialog");
-		expect(dialog).toHaveTextContent("mockup.png");
-		expect(dialog.querySelector("img")).toHaveAttribute("src", "http://127.0.0.1:3002/api/v1/sessions/shop-2/media/img-1.png");
-	});
-
-	it("falls back from captured media to the workspace blob on error, and keeps errors on failed image reads", () => {
-		const { unmount } = render(
+	it("shows an actual image card when expanding an image read, including literal # paths and outside-workspace desktop files", async () => {
+		const imageContent = [{ type: "content", content: { type: "image", mimeType: "image/png", bytes: 42_318 } }] as unknown as ConversationActivity["detail"];
+		const { container, unmount } = render(
 			<ChatImageSourceProvider sessionId="shop-2" assetBaseUrl="http://daemon.test">
 				<ActivityRow
 					activity={activity({
 						activityKind: "mcp_tool",
-						summary: "Read docs/logo.png",
+						summary: "Read docs/logo#dark.png",
 						detail: {
-							providerToolName: "imageView",
+							protocol: "acp",
 							toolKind: "read",
-							input: { path: `${root}/docs/logo.png` },
-							readImage: { path: "/api/v1/sessions/shop-2/media/missing.png", mimeType: "image/png", bytes: 512 },
+							providerToolName: "Read",
+							input: { file_path: `${root}/docs/logo#dark.png` },
+							content: imageContent as never,
 						},
-					} as Partial<ConversationActivity>)}
+					})}
 				/>
 			</ChatImageSourceProvider>,
 		);
-		fireEvent.click(screen.getByRole("button", { name: /Read logo\.png/ }));
-		const card = document.querySelector('[data-chat-image-read=""]')!;
-		const img = card.querySelector("img")!;
-		expect(img).toHaveAttribute("src", "http://daemon.test/api/v1/sessions/shop-2/media/missing.png");
-		fireEvent.error(img);
-		expect(card.querySelector("img")?.getAttribute("src")).toContain("/api/v1/sessions/shop-2/workspace/file/blob?path=docs%2Flogo.png");
+		fireEvent.click(container.querySelector(".activity-row-toggle")!);
+		const card = container.querySelector<HTMLElement>("[data-chat-image-read]");
+		expect(card).not.toBeNull();
+		expect(card).toHaveTextContent("logo#dark.png");
+		expect(card).toHaveTextContent("41.3 KB");
+		expect(new URL(card!.querySelector("img")!.getAttribute("src")!).searchParams.get("path")).toBe("docs/logo#dark.png");
+		expect(container.querySelector("[data-tool-box]")).toBeNull();
 		unmount();
 
-		render(
+		const inspect = vi.spyOn(window.ao!.localFile, "inspect").mockResolvedValue({
+			kind: "media",
+			path: "/tmp/shot.png",
+			mediaKind: "image",
+			mediaUrl: "ao-local-file://media/tok123456789012345/shot.png",
+			size: 2048,
+			mtimeMs: 1,
+		});
+		try {
+			const outside = render(
+				<ChatImageSourceProvider sessionId="shop-2" assetBaseUrl="http://daemon.test">
+					<ActivityRow
+						activity={activity({
+							activityKind: "mcp_tool",
+							summary: "Read /tmp/shot.png",
+							detail: {
+								protocol: "acp",
+								toolKind: "read",
+								providerToolName: "Read",
+								input: { file_path: "/tmp/shot.png" },
+								content: imageContent as never,
+							},
+						})}
+					/>
+				</ChatImageSourceProvider>,
+			);
+			fireEvent.click(outside.container.querySelector(".activity-row-toggle")!);
+			await vi.waitFor(() => {
+				expect(outside.container.querySelector("[data-chat-image-read] img")).toHaveAttribute(
+					"src",
+					"ao-local-file://media/tok123456789012345/shot.png",
+				);
+			});
+			outside.unmount();
+		} finally {
+			inspect.mockRestore();
+		}
+
+		const failed = render(
 			<ChatImageSourceProvider sessionId="shop-2" assetBaseUrl="http://daemon.test">
 				<ActivityRow
 					activity={activity({
 						activityKind: "mcp_tool",
 						status: "failed",
-						summary: "Read /tmp/missing.png",
+						summary: "Read missing.png",
 						detail: {
-							providerToolName: "Read",
+							protocol: "acp",
 							toolKind: "read",
-							input: { file_path: "/tmp/missing.png" },
-							error: "ENOENT: no such file",
+							providerToolName: "Read",
+							input: { file_path: `${root}/missing.png` },
+							error: "ENOENT: missing.png",
 						},
-					} as Partial<ConversationActivity>)}
+					})}
 				/>
 			</ChatImageSourceProvider>,
 		);
-		fireEvent.click(screen.getByRole("button", { name: /missing\.png/ }));
-		expect(document.querySelector('[data-chat-image-read=""]')).toBeNull();
-		expect(screen.getByText("ENOENT: no such file")).toBeInTheDocument();
+		fireEvent.click(failed.container.querySelector(".activity-row-toggle")!);
+		expect(failed.container.querySelector("[data-chat-image-read]")).toBeNull();
+		expect(failed.container).toHaveTextContent("ENOENT: missing.png");
 	});
-
 });

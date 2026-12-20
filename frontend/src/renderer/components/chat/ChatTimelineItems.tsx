@@ -25,7 +25,7 @@ import { agentModelsQueryOptions } from "../../hooks/useAgentModelsQuery";
 import { agentLabel } from "../../lib/agent-options";
 import { recordedModelName } from "../../lib/agent-model-choices";
 import { formatEffortLabel } from "../settings/EffortPicker";
-import { useChatArtifactFiles, useChatRemoteHost, useChatSessionId } from "./chat-image-source";
+import { useCanInspectLocalFile, useChatArtifactFiles, useChatRemoteHost, useChatSessionId } from "./chat-image-source";
 import { ArtifactTileThumbnail } from "../ArtifactSnapshotThumbnail";
 import { splitTurnArtifacts, type TurnArtifact } from "../../lib/turn-artifacts";
 import type { ArtifactRow } from "../../lib/artifacts";
@@ -3438,7 +3438,7 @@ const toolFileRead = cachedRead((activity) => {
 	const path = [input.file_path, input.path, input.filePath, input.absolute_path, input.absolutePath, input.Path, located].find((value): value is string => typeof value === "string" && value !== "");
 	if (!path) return undefined;
 	// An image read renders its own image card instead of text lines.
-	if (detail.readImage || hasImageContent(detail.content)) return undefined;
+	if (hasImageContent(detail.content)) return undefined;
 	let raw = typeof detail.output === "string" && detail.output && detail.outputBytes === undefined ? detail.output : normalizeToolCode(toolContentText(detail.content));
 	// Claude Code appends its own notes to a read, on unnumbered lines after the file's;
 	// they are not the file. A reminder on a numbered line is the file's own text and stays.
@@ -4291,7 +4291,6 @@ function GenericMcpToolRow({ activity }: { activity: ConversationActivity }) {
 function mcpToolHasBody(activity: ConversationActivity): boolean {
 	const detail = activity.detail;
 	return Boolean(
-		detail?.readImage ||
 		present(mcpToolArguments(activity)) ||
 		present(detail?.result) ||
 		present(detail?.content) ||
@@ -4300,24 +4299,23 @@ function mcpToolHasBody(activity: ConversationActivity): boolean {
 	);
 }
 
-/** What a tool call opens onto: its image/file card, or its error, arguments, result, content and progress. */
+/** What a tool call opens onto: its error, arguments, result, content and progress. */
 function McpToolBody({ activity }: { activity: ConversationActivity }) {
 	const detail = activity.detail;
 	const args = mcpToolArguments(activity);
 	const sessionId = useChatSessionId();
-	const cloud = Boolean(useChatArtifactFiles()?.cloud);
-	const candidate = sessionId ? toolReadImage(activity, sessionId) : undefined;
-	const imageRead = candidate && (!cloud || candidate.workspacePath) ? candidate : undefined;
-	if (imageRead) {
+	const canInspectLocal = useCanInspectLocalFile();
+	const readImage = sessionId ? toolReadImage(activity, sessionId) : undefined;
+	if (readImage && (readImage.workspacePath || canInspectLocal)) {
+		const label = readImage.workspacePath ?? fileCardPath(readImage.path, { cwd: detail?.cwd, summary: activity.summary });
 		return (
 			<div className="pb-1.5">
 				<ImageReadCard
-					path={imageRead.path}
-					label={imageRead.label}
-					name={imageRead.name}
-					mediaPath={imageRead.mediaPath}
-					workspacePath={imageRead.workspacePath}
-					bytes={imageRead.bytes}
+					path={readImage.path}
+					label={label}
+					name={readImage.name}
+					workspacePath={readImage.workspacePath}
+					bytes={readImage.bytes}
 				/>
 			</div>
 		);

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type { ConversationActivity } from "../../types/conversation";
 import { ChatImageSourceProvider } from "./chat-image-source";
+
 const cloudCp = vi.hoisted(() => ({ getWorkspaceReviewRevision: vi.fn() }));
 vi.mock("../../hooks/useCloudCp", () => ({ useCloudCp: () => ({ client: cloudCp, ready: true, baseUrl: "https://cloud.test" }) }));
 import { ToolImageThumbsRow, toolImagePath, toolReadImage } from "./ToolImageThumbs";
@@ -70,6 +71,12 @@ describe("toolImagePath", () => {
 		expect(toolImagePath(read("/tmp/elsewhere.png"), "shop-1")).toBeUndefined();
 		expect(toolImagePath({ ...read(`${WT}/a.png`), status: "running" } as ConversationActivity, "shop-1")).toBeUndefined();
 	});
+
+	it("recognizes Antigravity capitalized Path, Codex imageView, and outside-workspace absolute paths", () => {
+		expect(toolImagePath(read("ignored", { input: { Path: `${WT}/shots/home.png` } }), "shop-1")).toBe("shots/home.png");
+		expect(toolImagePath(read("ignored", { providerToolName: "imageView", input: { path: `${WT}/ui.png` }, content: undefined }), "shop-1")).toBe("ui.png");
+		expect(toolReadImage(read("/tmp/shot.png"), "shop-1")).toMatchObject({ path: "/tmp/shot.png", name: "shot.png", workspacePath: undefined, bytes: 100 });
+	});
 });
 
 describe("ToolImageThumbsRow", () => {
@@ -127,32 +134,29 @@ describe("ToolImageThumbsRow", () => {
 		expect(plain.container.firstElementChild).toHaveAttribute("data-with-thumbs", "false");
 	});
 
-	it("renders thumbnails for outside-workspace images captured in detail.readImage, Antigravity Path, and Codex imageView", () => {
-		const outside = read("/tmp/outside-shot.png", {
-			input: { Path: "/tmp/outside-shot.png" },
-			content: undefined,
-			readImage: { path: "/api/v1/sessions/shop-1/media/m-out.png", mimeType: "image/png", bytes: 4200 },
+	it("preserves literal # characters in workspace filenames and loads outside-workspace desktop images via localFile", async () => {
+		const inspect = vi.spyOn(window.ao!.localFile, "inspect").mockResolvedValue({
+			kind: "media",
+			path: "/tmp/outside.png",
+			mediaKind: "image",
+			mediaUrl: "ao-local-file://media/tok123456789012345/outside.png",
+			size: 100,
+			mtimeMs: 1,
 		});
-		const codex = read(`${WT}/shots/codex.png`, {
-			providerToolName: "imageView",
-			input: { path: `${WT}/shots/codex.png` },
-			content: undefined,
-		});
-		const unsafe = read("/tmp/evil.png", {
-			content: undefined,
-			readImage: { path: "https://evil.example/a.png", mimeType: "image/png", bytes: 10 },
-		});
-		expect(toolReadImage(unsafe, "shop-1")).toBeUndefined();
-
-		const { container } = render(
-			<ChatImageSourceProvider sessionId="shop-1" assetBaseUrl="http://daemon.test">
-				<ToolImageThumbs activities={[outside, codex, unsafe]} />
-			</ChatImageSourceProvider>,
-		);
-		const sources = [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
-		expect(sources).toHaveLength(2);
-		expect(sources[0]).toBe("http://daemon.test/api/v1/sessions/shop-1/media/m-out.png");
-		expect(sources[1]).toContain("/api/v1/sessions/shop-1/workspace/file/blob?path=shots%2Fcodex.png");
+		try {
+			const { container } = render(
+				<ChatImageSourceProvider sessionId="shop-1" assetBaseUrl="http://daemon.test">
+					<ToolImageThumbs activities={[read(`${WT}/docs/logo#dark.png`), read("/tmp/outside.png")]} />
+				</ChatImageSourceProvider>,
+			);
+			await vi.waitFor(() => expect(container.querySelectorAll("img")).toHaveLength(2));
+			const imgs = [...container.querySelectorAll("img")];
+			expect(new URL(imgs[0]!.getAttribute("src")!).searchParams.get("path")).toBe("docs/logo#dark.png");
+			expect(imgs[1]).toHaveAttribute("src", "ao-local-file://media/tok123456789012345/outside.png");
+			expect(inspect).toHaveBeenCalledWith({ sessionId: "shop-1", path: "/tmp/outside.png" });
+		} finally {
+			inspect.mockRestore();
+		}
 	});
 });
 

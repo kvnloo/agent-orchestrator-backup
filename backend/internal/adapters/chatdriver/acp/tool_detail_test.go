@@ -1,8 +1,6 @@
 package acp
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -373,57 +371,4 @@ func TestACPToolDetailCapsPatchWithLongPath(t *testing.T) {
 			}
 		}
 	}
-}
-
-func TestACPToolReadImageAttachesRawBytesWithoutLeakingBase64IntoDetail(t *testing.T) {
-	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde")
-	b64 := base64.StdEncoding.EncodeToString(pngBytes)
-
-	t.Run("content image block on read tool", func(t *testing.T) {
-		tool := &toolState{
-			id: "read-img-1", title: "Read /tmp/shot.png", kind: acpsdk.ToolKindRead, status: acpsdk.ToolCallStatusCompleted,
-			rawInput: map[string]any{"file_path": "/tmp/shot.png"},
-			content:  []acpsdk.ToolCallContent{acpsdk.ToolContent(acpsdk.ImageBlock(b64, "image/png"))},
-		}
-		ev := (&conversation{}).toolEvent("turn-1", tool, true)
-		if ev.ReadImage == nil || !bytes.Equal(ev.ReadImage.Data, pngBytes) || ev.ReadImage.MIMEType != "image/png" {
-			t.Fatalf("ReadImage = %#v, want decoded PNG bytes", ev.ReadImage)
-		}
-		if strings.Contains(string(ev.Detail), b64) {
-			t.Fatalf("detail leaked base64 image data: %s", ev.Detail)
-		}
-	})
-
-	t.Run("rawOutput anthropic image block on Claude Read", func(t *testing.T) {
-		tool := &toolState{
-			id: "read-img-2", title: "Read shot.png", kind: acpsdk.ToolKindRead, status: acpsdk.ToolCallStatusCompleted,
-			rawInput: map[string]any{"file_path": "/tmp/shot.png"},
-			rawOutput: []any{
-				map[string]any{
-					"type":   "image",
-					"source": map[string]any{"type": "base64", "media_type": "image/png", "data": b64},
-				},
-			},
-			meta: map[string]any{"claudeCode": map[string]any{"toolName": "Read"}},
-		}
-		ev := (&conversation{}).toolEvent("turn-1", tool, true)
-		if ev.ReadImage == nil || !bytes.Equal(ev.ReadImage.Data, pngBytes) {
-			t.Fatalf("ReadImage = %#v, want decoded PNG bytes", ev.ReadImage)
-		}
-		if strings.Contains(string(ev.Detail), b64) {
-			t.Fatalf("detail leaked base64 image data: %s", ev.Detail)
-		}
-	})
-
-	t.Run("non-read MCP tool returning image does not set ReadImage", func(t *testing.T) {
-		tool := &toolState{
-			id: "mcp-shot-1", title: "html_preview", kind: acpsdk.ToolKindOther, status: acpsdk.ToolCallStatusCompleted,
-			content: []acpsdk.ToolCallContent{acpsdk.ToolContent(acpsdk.ImageBlock(b64, "image/png"))},
-			meta:    map[string]any{"claudeCode": map[string]any{"toolName": "mcp__ao__html_preview"}},
-		}
-		ev := (&conversation{}).toolEvent("turn-1", tool, true)
-		if ev.ReadImage != nil {
-			t.Fatalf("ReadImage = %#v, want nil for non-read MCP tool", ev.ReadImage)
-		}
-	})
 }

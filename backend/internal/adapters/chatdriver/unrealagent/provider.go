@@ -60,11 +60,6 @@ type activeTurnState struct {
 	MessageID      string `json:"messageId"`
 }
 
-type unrealToolMeta struct {
-	name      string
-	arguments string
-}
-
 type providerRuntime struct {
 	ctx     context.Context
 	cfg     providerConfig
@@ -73,14 +68,13 @@ type providerRuntime struct {
 	model   string
 	journal *eventJournal
 
-	mu              sync.Mutex
-	active          activeTurnState
-	inputs          *inbox.Inbox
-	done            chan error
-	cancel          context.CancelFunc
-	pendingTools    map[string]domain.ActivityKind
-	pendingToolMeta map[string]unrealToolMeta
-	seenInputs      map[string]struct{}
+	mu           sync.Mutex
+	active       activeTurnState
+	inputs       *inbox.Inbox
+	done         chan error
+	cancel       context.CancelFunc
+	pendingTools map[string]domain.ActivityKind
+	seenInputs   map[string]struct{}
 
 	usage ports.ChatUsage
 }
@@ -446,7 +440,7 @@ func (runtime *providerRuntime) observeModelResponse(turnID string, stored sessi
 				runtime.failTurn(turnID, errors.New("unreal agent returned an invalid tool call"))
 				return
 			}
-			detail := unrealToolDetail(call.Name, call.Arguments, "")
+			detail, _ := json.Marshal(map[string]string{"name": call.Name, "arguments": call.Arguments})
 			kind := domain.ActivityKindMCPTool
 			if call.Name == tool.BashName {
 				kind = domain.ActivityKindCommand
@@ -454,10 +448,6 @@ func (runtime *providerRuntime) observeModelResponse(turnID string, stored sessi
 
 			runtime.mu.Lock()
 			runtime.pendingTools[call.CallID] = kind
-			if runtime.pendingToolMeta == nil {
-				runtime.pendingToolMeta = make(map[string]unrealToolMeta)
-			}
-			runtime.pendingToolMeta[call.CallID] = unrealToolMeta{name: call.Name, arguments: call.Arguments}
 			runtime.mu.Unlock()
 			_ = runtime.emit(wireEvent{Kind: ports.ChatEventActivityStarted, ProviderTurnID: turnID, ProviderItemID: call.CallID, ActivityKind: kind, ActivityStatus: domain.ActivityStatusRunning, Summary: call.Name, Detail: detail})
 		}
@@ -501,43 +491,13 @@ func (runtime *providerRuntime) observeToolStatus(turnID string, status sessions
 	}
 	runtime.mu.Lock()
 	kind := runtime.pendingTools[status.CallID]
-	meta := runtime.pendingToolMeta[status.CallID]
 	delete(runtime.pendingTools, status.CallID)
-	delete(runtime.pendingToolMeta, status.CallID)
 	runtime.mu.Unlock()
 	if kind == "" {
 		kind = domain.ActivityKindMCPTool
 	}
-	var detail []byte
-	if meta.name == tool.ViewImageName {
-		detail = unrealToolDetail(meta.name, meta.arguments, status.Status.Error)
-	} else {
-		detail, _ = json.Marshal(map[string]string{"error": status.Status.Error})
-	}
+	detail, _ := json.Marshal(map[string]string{"error": status.Status.Error})
 	_ = runtime.emit(wireEvent{Kind: ports.ChatEventActivityCompleted, ProviderTurnID: turnID, ProviderItemID: status.CallID, ActivityKind: kind, ActivityStatus: state, Detail: detail})
-}
-
-func unrealToolDetail(name, arguments, errText string) []byte {
-	if name != tool.ViewImageName {
-		detail, _ := json.Marshal(map[string]string{"name": name, "arguments": arguments})
-		return detail
-	}
-	payload := map[string]any{
-		"name":     name,
-		"toolName": name,
-		"toolKind": "read",
-	}
-	var parsed map[string]any
-	if json.Unmarshal([]byte(arguments), &parsed) == nil && parsed != nil {
-		payload["arguments"] = parsed
-	} else if arguments != "" {
-		payload["arguments"] = arguments
-	}
-	if errText != "" {
-		payload["error"] = errText
-	}
-	detail, _ := json.Marshal(payload)
-	return detail
 }
 
 func (runtime *providerRuntime) completeTurn(turnID string, state domain.TurnState) error {

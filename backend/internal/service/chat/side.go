@@ -107,13 +107,12 @@ type sideRuntime struct {
 	dispatchBlocked bool
 	// stopRequested records that the user pressed Stop on the active turn. A
 	// stopped turn must not hold the queue the way a provider failure does.
-	stopRequested      bool
-	providerTurnID     string
-	messageText        map[string]string
-	messageIDs         map[string]string
-	activityIDs        map[string]string
-	activityText       map[string]string
-	capturedReadImages map[string]map[string]any
+	stopRequested  bool
+	providerTurnID string
+	messageText    map[string]string
+	messageIDs     map[string]string
+	activityIDs    map[string]string
+	activityText   map[string]string
 }
 
 type sideManager struct {
@@ -1273,31 +1272,7 @@ func (m *sideManager) projectSideActivity(runtime *sideRuntime, event ports.Chat
 		text = event.Text
 	}
 	runtime.activityText[key] = text
-	var cachedReadImage map[string]any
-	if event.ProviderItemID != "" && runtime.capturedReadImages != nil {
-		cachedReadImage = runtime.capturedReadImages[event.ProviderItemID]
-	}
 	runtime.mu.Unlock()
-	if event.Kind == ports.ChatEventActivityCompleted && (event.ActivityStatus == "" || event.ActivityStatus == domain.ActivityStatusCompleted) {
-		if cachedReadImage != nil {
-			event = attachCachedReadImage(event, cachedReadImage)
-		} else {
-			workspacePath := ""
-			if ctrl, err := m.service.Controller(runtime.side.SessionID); err == nil {
-				workspacePath = ctrl.workspacePath
-			}
-			var capturedMeta map[string]any
-			event, _, capturedMeta = captureReadImage(m.ctx, m.service.media, runtime.side.SessionID, workspacePath, m.service.newID, event)
-			if capturedMeta != nil && event.ProviderItemID != "" {
-				runtime.mu.Lock()
-				if runtime.capturedReadImages == nil {
-					runtime.capturedReadImages = map[string]map[string]any{}
-				}
-				runtime.capturedReadImages[event.ProviderItemID] = capturedMeta
-				runtime.mu.Unlock()
-			}
-		}
-	}
 	activity := domain.SideActivity{ID: id, SideID: runtime.side.ID, TurnID: turnID,
 		ProviderItemID: event.ProviderItemID, Summary: event.Summary, Text: text,
 		RequestID: event.RequestID, CreatedAt: m.service.now(), Status: "running", Kind: "system",

@@ -1552,7 +1552,6 @@ func (s *Service) startLocked(ctx context.Context, cfg StartConfig) (*Controller
 	controller.onTurnFinished = s.notifyTurnFinished
 	// A live host kept the options it was launched with.
 	controller.nativeSuggestions = nativeSuggestions && !liveReconnect
-	controller.media = s.media
 	if owner.Kind != domain.ConversationOwnerReview {
 		s.watchBackgroundTasks(controller)
 		controller.artifactDir = s.sessionArtifactDir(ctx, cfg.SessionID)

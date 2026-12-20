@@ -3,7 +3,6 @@ package acp
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -1965,14 +1964,10 @@ func (c *conversation) toolEvent(turnID string, tool *toolState, completed bool)
 	if summary == "" {
 		summary = "Agent tool"
 	}
-	var readImage *ports.ChatEventImage
-	if completed && status == domain.ActivityStatusCompleted && activityKind == domain.ActivityKindMCPTool && isReadToolForImage(tool, detailMap) {
-		readImage = extractToolReadImage(tool.content, tool.rawOutput)
-	}
 	return ports.ChatEvent{
 		Kind: kind, ProviderTurnID: turnID, ProviderItemID: c.providerItemID(tool.id),
 		ActivityKind: activityKind, ActivityStatus: status,
-		Summary: summary, Detail: detail, ReadImage: readImage,
+		Summary: summary, Detail: detail,
 	}
 }
 
@@ -2063,78 +2058,6 @@ func cappedPayload(raw any) any {
 		return nil
 	}
 	return commanddetail.TruncatedJSON(encoded)
-}
-
-// maxReadImageBase64Len bounds the base64 payload decoded from a tool image
-// block to match the chat media 50 MiB limit before allocating decoded bytes.
-const maxReadImageBase64Len = ((50<<20)/3 + 1) * 4
-
-func isReadToolForImage(tool *toolState, detailMap map[string]any) bool {
-	providerTool, _ := detailMap["providerToolName"].(string)
-	if strings.HasPrefix(providerTool, "mcp__") {
-		return false
-	}
-	return tool.kind == acpsdk.ToolKindRead || providerTool == "Read"
-}
-
-func extractToolReadImage(content []acpsdk.ToolCallContent, rawOutput any) *ports.ChatEventImage {
-	for _, item := range content {
-		if item.Content != nil && item.Content.Content.Image != nil {
-			img := item.Content.Content.Image
-			if decoded := decodeReadImageBase64(img.Data); len(decoded) > 0 {
-				return &ports.ChatEventImage{Data: decoded, MIMEType: img.MimeType}
-			}
-		}
-	}
-	return extractRawOutputImage(rawOutput)
-}
-
-func extractRawOutputImage(value any) *ports.ChatEventImage {
-	switch v := value.(type) {
-	case []any:
-		for _, item := range v {
-			if img := extractRawOutputImage(item); img != nil {
-				return img
-			}
-		}
-	case map[string]any:
-		if v["type"] == "image" {
-			if data, ok := v["data"].(string); ok {
-				if decoded := decodeReadImageBase64(data); len(decoded) > 0 {
-					mimeType, _ := v["mimeType"].(string)
-					return &ports.ChatEventImage{Data: decoded, MIMEType: mimeType}
-				}
-			}
-			if source, ok := v["source"].(map[string]any); ok {
-				if data, ok := source["data"].(string); ok {
-					if decoded := decodeReadImageBase64(data); len(decoded) > 0 {
-						mimeType, _ := source["media_type"].(string)
-						return &ports.ChatEventImage{Data: decoded, MIMEType: mimeType}
-					}
-				}
-			}
-		}
-		for _, item := range v {
-			if img := extractRawOutputImage(item); img != nil {
-				return img
-			}
-		}
-	}
-	return nil
-}
-
-func decodeReadImageBase64(encoded string) []byte {
-	trimmed := strings.TrimSpace(encoded)
-	if trimmed == "" || len(trimmed) > maxReadImageBase64Len {
-		return nil
-	}
-	if decoded, err := base64.StdEncoding.DecodeString(trimmed); err == nil && len(decoded) > 0 {
-		return decoded
-	}
-	if decoded, err := base64.RawStdEncoding.DecodeString(trimmed); err == nil && len(decoded) > 0 {
-		return decoded
-	}
-	return nil
 }
 
 // imageStub stands in for an image block. Its base64 data would be stored as
