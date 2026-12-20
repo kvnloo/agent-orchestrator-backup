@@ -797,6 +797,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 	const readyFallbackAgent = agentCatalog && (isStandalone || projectQuery.data) ? buildRankedAgentOptions({
 		agents: agentCatalog.agents,
 		priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
+		agentOrder: isCloudProject ? undefined : settings?.agentOrder,
 		fallbackAgents: [],
 	}).find(isReadyAgent)?.id ?? "" : "";
 	// A Cloud project without an agent of its own starts with the first agent this
@@ -815,8 +816,11 @@ export function useTaskLaunch({ projectId, hostId }: {
 	);
 	// A task without a project starts on the Settings default agent when it can
 	// run, else the last agent picked here; a project's own agent is unaffected.
+	// A saved agent order outranks both: its first ready agent wins until the
+	// order is cleared.
 	const settingsAgent = isStandalone && !isCloudProject ? settings?.standaloneDefault?.agent ?? "" : "";
-	const defaultWorkerAgent = pickStandaloneAgent({ settingsAgent, lastAgent: rememberedAgent, available: agentCanRun, fallback: configuredDefaultAgent });
+	const orderedStandaloneAgent = isStandalone && !isCloudProject && settings?.agentOrder?.length ? readyFallbackAgent : "";
+	const defaultWorkerAgent = orderedStandaloneAgent || pickStandaloneAgent({ settingsAgent, lastAgent: rememberedAgent, available: agentCanRun, fallback: configuredDefaultAgent });
 	const selectedAgent = agentTouched ? agent : defaultWorkerAgent;
 	const accountProvider = agentAccountProviderFor(selectedAgent);
 	const accountId = accountProvider && !isCloudProject ? accountPicks[accountProvider] : undefined;
@@ -1834,6 +1838,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		const ranked = buildRankedAgentOptions({
 			agents,
 			priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
+			agentOrder: isCloudProject ? undefined : settings?.agentOrder,
 			fallbackAgents: AGENT_OPTIONS.map((agent) => unknownAgentReadiness(agent, agentLabel(agent))),
 		});
 		if (!agents) return ranked.map(({ id, label }) => ({ id, label }));
@@ -1849,7 +1854,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 				: t("agentSelector.needsSetup");
 			return [{ id: agent.id, label: agent.label, unavailable }];
 		});
-	}, [agentCatalog?.agents, cloudAgents, hostId, isCloudProject, settings?.chatHarnesses, t]);
+	}, [agentCatalog?.agents, cloudAgents, hostId, isCloudProject, settings?.agentOrder, settings?.chatHarnesses, t]);
 	const catalogProjectId = isCloudProject || isStandalone ? "" : projectId ?? "";
 	// A pick from the picker's other agents: that agent, with the model and effort chosen
 	// alongside it, if any. Its catalog is cached, since the picker lists its models.
