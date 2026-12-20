@@ -76,6 +76,8 @@ describe("toolImagePath", () => {
 		expect(toolImagePath(read("ignored", { input: { Path: `${WT}/shots/home.png` } }), "shop-1")).toBe("shots/home.png");
 		expect(toolImagePath(read("ignored", { providerToolName: "imageView", input: { path: `${WT}/ui.png` }, content: undefined }), "shop-1")).toBe("ui.png");
 		expect(toolReadImage(read("/tmp/shot.png"), "shop-1")).toMatchObject({ path: "/tmp/shot.png", name: "shot.png", workspacePath: undefined, bytes: 100 });
+		expect(toolReadImage(read("~/Desktop/shot.png"), "shop-1")).toMatchObject({ path: "~/Desktop/shot.png", name: "shot.png", workspacePath: undefined });
+		expect(toolReadImage(read("/tmp/icon.svg"), "shop-1")).toBeUndefined();
 	});
 });
 

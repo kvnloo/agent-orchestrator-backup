@@ -47,7 +47,7 @@ export function toolReadImage(activity: ConversationActivity, sessionId: string)
 	);
 	if (!path || !IMAGE_PATH.test(path)) return undefined;
 	const workspacePath = workspaceRelative(path, detail.cwd, sessionId);
-	if (!workspacePath && !isAbsoluteLocalPath(path)) return undefined;
+	if (!workspacePath && (!isAbsoluteLocalPath(path) || /\.svg$/i.test(path))) return undefined;
 	const name = path.split(/[\\/]/).pop() || path;
 	return { path, name, workspacePath, bytes: imageBytes && imageBytes > 0 ? imageBytes : undefined };
 }
@@ -93,6 +93,7 @@ const AO_WORKTREE = /^.*\/\.ao\/(?:[^/]+\/)*worktrees\/[^/]+\/(?:orchestrator\/)
  */
 function workspaceRelative(path: string, cwd: string | undefined, sessionId: string): string | undefined {
 	const normalized = path.replace(/\\/g, "/");
+	if (normalized === "~" || normalized.startsWith("~/")) return undefined;
 	const dir = cwd?.replace(/\\/g, "/").replace(/\/$/, "");
 	const inWorktree = dir ? AO_WORKTREE.exec(dir) : null;
 	// Where the step ran, within this session's worktree ("" at its root).
