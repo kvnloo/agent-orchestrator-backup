@@ -260,7 +260,7 @@ export function AutomationsView({ initialAutomationId }: { initialAutomationId?:
 		if (initialAutomationId) void refetch();
 	}, [initialAutomationId, refetch]);
 	// Forget a selection that left the list, so clearing a filter doesn't reopen it unasked.
-	const listed = query.data !== undefined && (!initialAutomationId || query.isFetchedAfterMount);
+	const listed = query.data !== undefined && (!initialAutomationId || (query.isFetchedAfterMount && !query.isError));
 	useEffect(() => {
 		if (listed && selectedId && !selected) setSelectedId(null);
 	}, [listed, selectedId, selected]);
