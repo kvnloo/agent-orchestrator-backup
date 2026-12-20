@@ -22,6 +22,8 @@ export const settingsQueryKey = ["settings"] as const;
 
 export interface Settings {
 	harnessDefaults?: Record<string, HarnessDefault>;
+	/** The user's agent order by id, first agent first. Empty is the automatic order. */
+	agentOrder: string[];
 	/** Applies to sessions created from now on; never to an existing one. */
 	defaultSessionMode: SessionMode;
 	/** Agents that can run in chat mode today. Empty means chat is unavailable. */
@@ -92,6 +94,7 @@ export function settingsQueryOptions(hostId?: string) {
 			return {
 				defaultSessionMode: (data?.defaultSessionMode ?? "tui") as SessionMode,
 				harnessDefaults: data?.harnessDefaults ?? {},
+				agentOrder: data?.agentOrder ?? [],
 				chatHarnesses: data?.chatHarnesses ?? [],
 				client: data?.client ?? "",
 				// Offering gates fail closed for cloud and open for local, so a daemon
@@ -201,6 +204,26 @@ export function useUpdateHarnessDefault(hostId?: string) {
 		},
 		onSuccess: async (data) => {
 			queryClient.setQueryData<Settings>(key, (current) => current ? { ...current, harnessDefaults: data?.harnessDefaults ?? {} } : current);
+			await queryClient.invalidateQueries({ queryKey: key, exact: true });
+		},
+	});
+	return { update: mutation.mutateAsync, saving: mutation.isPending, error: mutation.error ? apiErrorMessage(mutation.error) : undefined };
+}
+
+/** Saves the user's agent order; an empty list restores the automatic order. */
+export function useUpdateAgentOrder(hostId?: string) {
+	const queryClient = useQueryClient();
+	const key = hostId ? ["settings", hostId] : settingsQueryKey;
+	const mutation = useMutation({
+		mutationFn: async (agentOrder: string[]) => {
+			const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).PATCH("/api/v1/settings/agent-order", {
+				body: { agentOrder },
+			});
+			if (error) throw error;
+			return data;
+		},
+		onSuccess: async (data) => {
+			queryClient.setQueryData<Settings>(key, (current) => current ? { ...current, agentOrder: data?.agentOrder ?? [] } : current);
 			await queryClient.invalidateQueries({ queryKey: key, exact: true });
 		},
 	});

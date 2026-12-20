@@ -46,3 +46,30 @@ func TestHarnessDefaultsPersistIndependentlyAndReset(t *testing.T) {
 		t.Fatal("harness defaults changed unrelated settings")
 	}
 }
+
+func TestAgentOrderPersistsAndClears(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	initial, err := s.GetAppSettings(ctx)
+	if err != nil || len(initial.AgentOrder) != 0 {
+		t.Fatalf("initial agent order = %v, %v", initial.AgentOrder, err)
+	}
+	order := []string{"opencode-v2", "codex", "opencode"}
+	if err := s.SetAgentOrder(ctx, order, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.GetAppSettings(ctx)
+	if err != nil || !slices.Equal(saved.AgentOrder, order) {
+		t.Fatalf("saved agent order = %v, %v", saved.AgentOrder, err)
+	}
+	if err := s.SetAgentOrder(ctx, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := s.GetAppSettings(ctx)
+	if err != nil || len(cleared.AgentOrder) != 0 {
+		t.Fatalf("cleared agent order = %v, %v", cleared.AgentOrder, err)
+	}
+	if cleared.DefaultSessionMode != initial.DefaultSessionMode {
+		t.Fatal("agent order changed unrelated settings")
+	}
+}
