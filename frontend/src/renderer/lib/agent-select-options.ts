@@ -39,13 +39,37 @@ export function sortedByAgentOrder<T extends { id: string }>(items: readonly T[]
 	return [...items].sort((left, right) => compareByAgentOrder(left.id, right.id, orderRank));
 }
 
-export function moveAgentInOrder(order: readonly string[], agentId: string, direction: -1 | 1): string[] {
-	const next = [...order];
-	const index = next.indexOf(agentId);
-	const other = index + direction;
-	if (index < 0 || other < 0 || other >= next.length) return next;
-	[next[index], next[other]] = [next[other], next[index]];
-	return next;
+/**
+ * The saved order after moving one agent one displayed step. Only listed
+ * agents are pinned: an unlisted agent crossing the listed block joins the
+ * order next to the neighbour it passed, and ids the display does not show
+ * keep their saved places. The automatic order of the rest is never frozen.
+ */
+export function moveAgentOrder(
+	savedOrder: readonly string[],
+	displayedIds: readonly string[],
+	agentId: string,
+	direction: -1 | 1,
+): string[] {
+	const saved = [...savedOrder];
+	const displayedIndex = displayedIds.indexOf(agentId);
+	const neighborId = displayedIndex >= 0 ? displayedIds[displayedIndex + direction] : undefined;
+	if (neighborId === undefined) return saved;
+	const pair = direction < 0 ? [agentId, neighborId] : [neighborId, agentId];
+	const savedIndex = saved.indexOf(agentId);
+	const neighborSavedIndex = saved.indexOf(neighborId);
+	if (neighborSavedIndex >= 0) {
+		const without = saved.filter((id) => id !== agentId);
+		const at = without.indexOf(neighborId) + (direction < 0 ? 0 : 1);
+		without.splice(at, 0, agentId);
+		return without;
+	}
+	if (savedIndex >= 0) {
+		const without = saved.filter((id) => id !== agentId);
+		without.splice(savedIndex, 0, ...pair);
+		return without;
+	}
+	return [...saved, ...pair];
 }
 
 export type AgentStatusTone = "success" | "warning" | "muted";
