@@ -1115,6 +1115,11 @@ func (s *Service) newSessionAccount(ctx context.Context, p domain.AgentAccountPr
 	if (p == domain.AgentAccountProviderCodex && codexagent.UsesCustomModelProvider()) || s.usesCustomEndpoint(p) {
 		return account, nil
 	}
+	// OpenCode runs its free models without a Console login; the Go usage
+	// reading names the subscription, not whether the CLI can launch.
+	if p == domain.AgentAccountProviderOpencode {
+		return account, nil
+	}
 	r := s.cachedReading(account.ID)
 	if !r.knownUnusable() {
 		return account, nil
