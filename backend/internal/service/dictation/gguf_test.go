@@ -381,5 +381,14 @@ func TestTinyASRSelectRequiresAvailability(t *testing.T) {
 		t.Fatal("selected an unavailable TinyASR pack")
 	} else if _, conflict := err.(ConflictError); !conflict {
 		t.Fatalf("select error = %v, want ConflictError", err)
+	} else if !strings.Contains(err.Error(), "macOS") {
+		t.Fatalf("select error = %v, want the availability reason", err)
+	}
+	s.host = hostEnv{goos: "darwin", goarch: "arm64", macOSMajor: 14}
+	if err := s.Select(context.Background(), m.id); err != nil {
+		t.Fatalf("select on macOS: %v", err)
+	}
+	if s.selected != m.id {
+		t.Fatalf("selected = %q, want %s", s.selected, m.id)
 	}
 }
