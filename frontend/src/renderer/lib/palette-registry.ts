@@ -89,6 +89,7 @@ type SettingsEntry = {
  */
 const SECTION_KEYWORDS: Partial<Record<GlobalSettingsSection, string[]>> = {
 	harness: ["agents", "agent cli", "install", "accounts", "codex", "claude", "subscriptions", "plan", "login"],
+	dictation: ["dictation", "speech", "voice", "microphone", "transcribe", "speech to text", "tinyasr", "whisper", "parakeet", "phonon"],
 	notifications: ["alerts", "bell", "mentions"],
 	remoteHosts: ["ssh", "remote", "machine", "server"],
 	mobile: ["phone", "ios", "android", "pair", "qr code"],
@@ -133,6 +134,7 @@ const SETTINGS_ENTRIES: SettingsEntry[] = [
 	{ id: "manage-notifications", section: "notifications", label: "settings.notifications.manage", keywords: ["mute", "notification types", "machines"], when: "notificationsOn" },
 	{ id: "harness", section: "harness", label: "settings.harness", keywords: [] },
 	{ id: "harness-logins", section: "harness", label: "settings.harness.viewLabel", keywords: ["login", "agent login", "api key", "provider key", "environment variable", "anthropic", "openai", "openrouter"] },
+	{ id: "dictation", section: "dictation", label: "settings.dictation", keywords: ["speech", "voice", "microphone", "transcribe"] },
 	{ id: "connectors", section: "connectors", label: "settings.connectors", keywords: ["mcp", "mcp servers", "tools", "integrations"], when: "developerMode" },
 	{ id: "remote-hosts", section: "remoteHosts", label: "settings.remoteHosts", keywords: [] },
 	{ id: "remote-enable", section: "remoteHosts", label: "remote.enable", keywords: ["remote access"] },

@@ -309,6 +309,11 @@ func (s *Service) Select(ctx context.Context, id string) error {
 		if !s.installed(m) {
 			return ConflictError("install this model before selecting it")
 		}
+		if m.tinyasrPack() {
+			if available, reason := modelAvailability(m, s.host); !available {
+				return ConflictError(reason)
+			}
+		}
 	}
 	if err := os.MkdirAll(s.root, 0o700); err != nil {
 		return err

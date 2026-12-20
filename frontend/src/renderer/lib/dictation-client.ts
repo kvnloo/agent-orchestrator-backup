@@ -19,11 +19,12 @@ export function nativeDictationAvailable(): boolean {
 
 export const dictationClient = {
 	/**
-	 * Asks macOS for the speech and microphone access native dictation needs,
-	 * showing its prompts now. Always granted off macOS and for local models.
+	 * Asks macOS for the access native dictation needs, showing its prompts
+	 * now. Microphone-only skips the speech-recognition prompt TinyASR never
+	 * uses. Always granted off macOS and for local models.
 	 */
-	authorize() {
-		return aoBridge.dictation.authorize();
+	authorize(microphoneOnly = false) {
+		return aoBridge.dictation.authorize(microphoneOnly ? { microphoneOnly: true } : undefined);
 	},
 	onEvent(listener: (event: DictationEvent) => void) {
 		listeners.add(listener);
@@ -51,8 +52,13 @@ export const dictationClient = {
 			: undefined;
 		if (data.selected === "native-macos" || tinyAsrModel) {
 			if (!nativeDictationAvailable())
-				throw new AoError("DICTATION_NATIVE_DESKTOP_REQUIRED", "macOS dictation needs the desktop app. Choose a downloaded model in Settings → Dictation.");
-			const access = await aoBridge.dictation.authorize();
+				throw new AoError(
+					"DICTATION_NATIVE_DESKTOP_REQUIRED",
+					tinyAsrModel
+						? "TinyASR dictation needs the desktop app."
+						: "macOS dictation needs the desktop app. Choose a downloaded model in Settings → Dictation.",
+				);
+			const access = await aoBridge.dictation.authorize(tinyAsrModel ? { microphoneOnly: true } : undefined);
 			if (started !== generation) return;
 			if (!access.granted) throw new AoError("DICTATION_ACCESS_DENIED", access.message ?? "Dictation is not available.");
 			active = {

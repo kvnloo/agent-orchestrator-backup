@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
 import { app, ipcMain, type WebContents } from "electron";
 import type { DictationAuthorization, DictationEvent, DictationMessage } from "../shared/dictation";
@@ -32,48 +34,62 @@ export function registerDictationIpc(
 	// prompts, before any dictation starts. Granted access is remembered for the
 	// session; macOS itself never asks again once the user has answered.
 	let authorized = false;
+	let authorizedMic = false;
 	let authorizing: Promise<DictationAuthorization> | null = null;
-	const authorize = (): Promise<DictationAuthorization> =>
-		authorized
-			? Promise.resolve({ granted: true })
-			: (authorizing ??= new Promise<DictationAuthorization>((resolve) => {
-					const child = spawn(helperPath, ["--authorize"], { stdio: ["ignore", "pipe", "ignore"] });
-					let answer: DictationAuthorization | undefined;
-					createInterface({ input: child.stdout! }).on("line", (line) => {
-						try {
-							const message = JSON.parse(line) as { type?: string; granted?: boolean; message?: string };
-							if (message.type === "authorization")
-								answer = { granted: message.granted === true, message: message.message };
-						} catch {
-							// Not a protocol line.
-						}
-					});
-					const onQuit = () => child.kill();
-					app.once("will-quit", onQuit);
-					const timeout = setTimeout(() => child.kill(), 180_000);
-					child.on("error", () => {
-						clearTimeout(timeout);
-						app.off("will-quit", onQuit);
-						resolve({ granted: false, message: "Dictation is not available." });
-					});
-					child.on("close", () => {
-						clearTimeout(timeout);
-						app.off("will-quit", onQuit);
-						const result = answer ?? {
-							granted: false,
-							message: "Could not check microphone and speech recognition access.",
-						};
-						if (result.granted) authorized = true;
-						resolve(result);
-					});
-				}).finally(() => {
-					authorizing = null;
-				}));
+	let authorizingMic: Promise<DictationAuthorization> | null = null;
+	const authorize = (microphoneOnly = false): Promise<DictationAuthorization> => {
+		if (!microphoneOnly && authorized) return Promise.resolve({ granted: true });
+		if (microphoneOnly && authorizedMic) return Promise.resolve({ granted: true });
+		const pending = microphoneOnly ? authorizingMic : authorizing;
+		if (pending) return pending;
+		const run = new Promise<DictationAuthorization>((resolve) => {
+			const child = spawn(helperPath, [microphoneOnly ? "--authorize-mic" : "--authorize"], { stdio: ["ignore", "pipe", "ignore"] });
+			let answer: DictationAuthorization | undefined;
+			createInterface({ input: child.stdout! }).on("line", (line) => {
+				try {
+					const message = JSON.parse(line) as { type?: string; granted?: boolean; message?: string };
+					if (message.type === "authorization")
+						answer = { granted: message.granted === true, message: message.message };
+				} catch {
+					// Not a protocol line.
+				}
+			});
+			const onQuit = () => child.kill();
+			app.once("will-quit", onQuit);
+			const timeout = setTimeout(() => child.kill(), 180_000);
+			child.on("error", () => {
+				clearTimeout(timeout);
+				app.off("will-quit", onQuit);
+				resolve({ granted: false, message: "Dictation is not available." });
+			});
+			child.on("close", () => {
+				clearTimeout(timeout);
+				app.off("will-quit", onQuit);
+				const result = answer ?? {
+					granted: false,
+					message: microphoneOnly ? "Could not check microphone access." : "Could not check microphone and speech recognition access.",
+				};
+				if (result.granted) {
+					if (microphoneOnly) authorizedMic = true;
+					else authorized = true;
+				}
+				resolve(result);
+			});
+		});
+		if (microphoneOnly) authorizingMic = run;
+		else authorizing = run;
+		void run.finally(() => {
+			if (microphoneOnly) authorizingMic = null;
+			else authorizing = null;
+		});
+		return run;
+	};
 
-	ipcMain.handle("dictation:authorize", (event): Promise<DictationAuthorization> | DictationAuthorization => {
+	ipcMain.handle("dictation:authorize", (event, options?: unknown): Promise<DictationAuthorization> | DictationAuthorization => {
 		if (!isAllowedSender(event.sender)) return { granted: false };
 		if (process.platform !== "darwin") return { granted: true };
-		return authorize();
+		const microphoneOnly = typeof options === "object" && options !== null && (options as { microphoneOnly?: unknown }).microphoneOnly === true;
+		return authorize(microphoneOnly);
 	});
 
 	// A surface that closes, crashes or leaves its page mid-dictation cannot
@@ -97,13 +113,17 @@ export function registerDictationIpc(
 		const runId = typeof run === "number" && Number.isSafeInteger(run) ? run : 0;
 		const onDeviceOnly =
 			typeof options === "object" && options !== null && (options as { onDeviceOnly?: unknown }).onDeviceOnly === true;
-		const tinyAsrModelPath =
-			typeof options === "object" && options !== null && typeof (options as { tinyAsrModelPath?: unknown }).tinyAsrModelPath === "string"
-				&& (options as { tinyAsrModelPath: string }).tinyAsrModelPath.length > 0
-				&& (options as { tinyAsrModelPath: string }).tinyAsrModelPath.length <= 4096
-				&& !/[\0\r\n]/.test((options as { tinyAsrModelPath: string }).tinyAsrModelPath)
-				? (options as { tinyAsrModelPath: string }).tinyAsrModelPath
-				: undefined;
+		const tinyAsrRaw =
+			typeof options === "object" && options !== null ? (options as { tinyAsrModelPath?: unknown }).tinyAsrModelPath : undefined;
+		let tinyAsrModelPath: string | undefined;
+		if (typeof tinyAsrRaw === "string" && tinyAsrRaw.length > 0 && tinyAsrRaw.length <= 4096 && isAbsolute(tinyAsrRaw) && !/[\0\r\n]/.test(tinyAsrRaw)) {
+			try {
+				if (statSync(tinyAsrRaw).isDirectory()) tinyAsrModelPath = tinyAsrRaw;
+			} catch {
+				// Fall through with no path: a supplied-but-invalid path refuses below.
+			}
+		}
+		if (tinyAsrRaw !== undefined && !tinyAsrModelPath) return false;
 		const previous = helper;
 		// Another surface's dictation ends here; tell it, since the helper it was
 		// listening to goes quiet. Within one renderer the new owner ends the old one.

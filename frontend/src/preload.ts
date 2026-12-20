@@ -302,7 +302,8 @@ const api = {
 	},
 	dictation: {
 		...dictationIpc(ipcRenderer),
-		authorize: () => ipcRenderer.invoke("dictation:authorize") as Promise<DictationAuthorization>,
+		authorize: (options?: { microphoneOnly?: boolean }) =>
+			ipcRenderer.invoke("dictation:authorize", options) as Promise<DictationAuthorization>,
 	},
 	app: {
 		getVersion: () => ipcRenderer.invoke("app:getVersion") as Promise<string>,

@@ -306,7 +306,7 @@ export function useDictationUpgrade(ownerKey?: string) {
 									onClick={() => void choose(accurateModel)}
 								/>
 							)}
-							{options.models[lightweightModel] && nativeDictationAvailable() && (
+							{options.models[lightweightModel] && (
 								<DictationRow
 									icon={modelIcon(options.models[lightweightModel])}
 									label="TinyASR"
@@ -322,7 +322,7 @@ export function useDictationUpgrade(ownerKey?: string) {
 												)
 									}
 									action={t("dictation.upgrade.useLightweight")}
-									disabled={busy || !options.models[lightweightModel].available}
+									disabled={busy || !options.models[lightweightModel].available || !nativeDictationAvailable()}
 									onClick={() => void choose(lightweightModel)}
 								/>
 							)}
