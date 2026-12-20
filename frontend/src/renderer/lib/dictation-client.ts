@@ -49,7 +49,10 @@ export const dictationClient = {
 		const { data, error } = await apiClient.GET("/api/v1/dictation");
 		if (started !== generation) return;
 		if (error || !data) throw new AoError("DICTATION_STATUS_LOAD_FAILED", "Could not load dictation settings.");
-		if (data.selected === "native-macos") {
+		const tinyAsrModel = data.selected.startsWith("tinyasr/")
+			? data.models.find((model) => model.id === data.selected && model.installed && model.path)
+			: undefined;
+		if (data.selected === "native-macos" || tinyAsrModel) {
 			if (!nativeDictationAvailable())
 				throw new AoError("DICTATION_NATIVE_DESKTOP_REQUIRED", "macOS dictation needs the desktop app. Choose a downloaded model in Settings → Dictation.");
 			const access = await aoBridge.dictation.authorize();
@@ -62,7 +65,7 @@ export const dictationClient = {
 					void aoBridge.dictation.cancel();
 				},
 			};
-			const accepted = await aoBridge.dictation.start(started, { onDeviceOnly: true, ...(language ? { language } : {}) });
+			const accepted = await aoBridge.dictation.start(started, tinyAsrModel ? { tinyAsrModelPath: tinyAsrModel.path } : { onDeviceOnly: true, ...(language ? { language } : {}) });
 			if (started !== generation) return;
 			if (!accepted) {
 				active = undefined;
