@@ -143,6 +143,7 @@ type Service struct {
 	now              func() time.Time
 	chatHibernation  atomic.Bool
 	harnessDefaultMu sync.Mutex
+	agentOrderMu     sync.Mutex
 	// versionRefresh caches the durable toggle: 0 unread, 1 on, 2 off.
 	versionRefresh atomic.Int32
 	// cuaInstalled reports whether Cua Driver is installed; nil skips the check.
@@ -566,9 +567,9 @@ func (s *Service) SetSessionRetentionDays(ctx context.Context, days int) (Snapsh
 	return s.Get(ctx)
 }
 
-// SetAgentOrder sets the user's harness order; an empty order restores the
-// automatic order. Ids are trimmed and de-duplicated, keeping the given order.
-func (s *Service) SetAgentOrder(ctx context.Context, order []string) (Snapshot, error) {
+// SetAgentOrder sets the user's harness order; expected, when given, is the
+// order the caller read and the save is refused when it no longer matches.
+func (s *Service) SetAgentOrder(ctx context.Context, order []string, expected *[]string) (Snapshot, error) {
 	known := make(map[string]struct{}, len(domain.AllHarnesses))
 	for _, harness := range domain.AllHarnesses {
 		known[string(harness)] = struct{}{}
@@ -585,6 +586,30 @@ func (s *Service) SetAgentOrder(ctx context.Context, order []string) (Snapshot, 
 		}
 		seen[id] = struct{}{}
 		normalized = append(normalized, id)
+	}
+	s.agentOrderMu.Lock()
+	defer s.agentOrderMu.Unlock()
+	saved, err := s.store.GetAppSettings(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if expected != nil {
+		want := make([]string, 0, len(*expected))
+		seenExpected := make(map[string]struct{}, len(*expected))
+		for _, id := range *expected {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				continue
+			}
+			if _, dup := seenExpected[id]; dup {
+				continue
+			}
+			seenExpected[id] = struct{}{}
+			want = append(want, id)
+		}
+		if !slices.Equal(want, saved.AgentOrder) {
+			return Snapshot{}, apierr.Conflict("AGENT_ORDER_CONFLICT", "the saved agent order changed since it was read; refetch and retry", nil)
+		}
 	}
 	if err := s.store.SetAgentOrder(ctx, normalized, s.now()); err != nil {
 		return Snapshot{}, err

@@ -40110,9 +40110,14 @@ components:
             ids are de-duplicated by the daemon.
           items:
             type: string
-          type:
-          - "null"
-          - array
+          type: array
+        expectedAgentOrder:
+          description: The agent order the caller read this edit from. When given
+            and no longer saved, the daemon refuses the save with a conflict instead
+            of overwriting it.
+          items:
+            type: string
+          type: array
       required:
       - agentOrder
       type: object

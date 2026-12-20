@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
+	"github.com/aoagents/agent-orchestrator/backend/internal/httpd/apierr"
 	settingssvc "github.com/aoagents/agent-orchestrator/backend/internal/service/settings"
 )
 
@@ -22,9 +24,12 @@ type harnessDefaultSettingsService struct {
 	orderCalls int
 }
 
-func (s *harnessDefaultSettingsService) SetAgentOrder(_ context.Context, order []string) (settingssvc.Snapshot, error) {
-	s.agentOrder = order
+func (s *harnessDefaultSettingsService) SetAgentOrder(_ context.Context, order []string, expected *[]string) (settingssvc.Snapshot, error) {
 	s.orderCalls++
+	if expected != nil && !slices.Equal(*expected, s.agentOrder) {
+		return settingssvc.Snapshot{}, apierr.Conflict("AGENT_ORDER_CONFLICT", "stale", nil)
+	}
+	s.agentOrder = order
 	return settingssvc.Snapshot{AgentOrder: order}, nil
 }
 
@@ -97,6 +102,12 @@ func TestSettingsAgentOrderPatch(t *testing.T) {
 	}
 	if w.Code != http.StatusOK || !reflect.DeepEqual(got.AgentOrder, []string{"opencode-v2", "codex"}) {
 		t.Fatalf("status=%d order=%v, want the saved order", w.Code, got.AgentOrder)
+	}
+	if w := patch(`{"agentOrder":["codex"],"expectedAgentOrder":["claude-code"]}`); w.Code != http.StatusConflict {
+		t.Fatalf("stale expected status=%d, want 409", w.Code)
+	}
+	if w := patch(`{"agentOrder":["codex"],"expectedAgentOrder":["opencode-v2","codex"]}`); w.Code != http.StatusOK {
+		t.Fatalf("matching expected status=%d, want 200", w.Code)
 	}
 	w = patch(`{"agentOrder":[]}`)
 	got = SettingsResponse{}

@@ -30,17 +30,21 @@ export function useCreateArtifactSession() {
 	const { client: cloudClient } = useCloudCp();
 	const navigateToSession = useNavigateToSession();
 	const agentsQuery = useAgentReadinessQuery();
-	const { settings } = useSettings();
+	const { settings, isLoading: settingsLoading, error: settingsError } = useSettings();
 	const [pending, setPending] = useState(false);
+	// No agent is chosen until settings settle, so the saved order is never
+	// skipped just because readiness loaded first; a failed read ranks without it.
 	const readyAgent = useMemo(
 		() =>
-			buildRankedAgentOptions({
-				agents: agentsQuery.data?.agents,
-				priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
-				agentOrder: settings?.agentOrder,
-				fallbackAgents: [],
-			}).find(isReadyAgent)?.id ?? "",
-		[agentsQuery.data, settings?.agentOrder],
+			settingsLoading
+				? ""
+				: buildRankedAgentOptions({
+					agents: agentsQuery.data?.agents,
+					priorityRank: DEFAULT_AGENT_PRIORITY_RANK,
+					agentOrder: settingsError ? undefined : settings?.agentOrder,
+					fallbackAgents: [],
+				}).find(isReadyAgent)?.id ?? "",
+		[agentsQuery.data, settings?.agentOrder, settingsError, settingsLoading],
 	);
 
 	const create = useCallback(

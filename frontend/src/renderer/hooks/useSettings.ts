@@ -210,14 +210,14 @@ export function useUpdateHarnessDefault(hostId?: string) {
 	return { update: mutation.mutateAsync, saving: mutation.isPending, error: mutation.error ? apiErrorMessage(mutation.error) : undefined };
 }
 
-/** Saves the user's agent order; an empty list restores the automatic order. */
+/** Saves the user's agent order; expectedAgentOrder, when given, refuses the save when the saved order has moved on. */
 export function useUpdateAgentOrder(hostId?: string) {
 	const queryClient = useQueryClient();
 	const key = hostId ? ["settings", hostId] : settingsQueryKey;
 	const mutation = useMutation({
-		mutationFn: async (agentOrder: string[]) => {
+		mutationFn: async ({ agentOrder, expectedAgentOrder }: { agentOrder: string[]; expectedAgentOrder?: string[] }) => {
 			const { data, error } = await (hostId ? clientForHost(hostId) : apiClient).PATCH("/api/v1/settings/agent-order", {
-				body: { agentOrder },
+				body: { agentOrder, ...(expectedAgentOrder ? { expectedAgentOrder } : {}) },
 			});
 			if (error) throw error;
 			return data;
@@ -225,6 +225,9 @@ export function useUpdateAgentOrder(hostId?: string) {
 		onSuccess: async (data) => {
 			queryClient.setQueryData<Settings>(key, (current) => current ? { ...current, agentOrder: data?.agentOrder ?? [] } : current);
 			await queryClient.invalidateQueries({ queryKey: key, exact: true });
+		},
+		onError: () => {
+			void queryClient.invalidateQueries({ queryKey: key, exact: true });
 		},
 	});
 	return { update: mutation.mutateAsync, saving: mutation.isPending, error: mutation.error ? apiErrorMessage(mutation.error) : undefined };

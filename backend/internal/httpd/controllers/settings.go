@@ -25,7 +25,7 @@ type SettingsService interface {
 	SetComputerUse(ctx context.Context, enabled bool) (settingssvc.Snapshot, error)
 	SetCommitAttribution(ctx context.Context, enabled bool) (settingssvc.Snapshot, error)
 	SetSessionRetentionDays(ctx context.Context, days int) (settingssvc.Snapshot, error)
-	SetAgentOrder(ctx context.Context, order []string) (settingssvc.Snapshot, error)
+	SetAgentOrder(ctx context.Context, order []string, expected *[]string) (settingssvc.Snapshot, error)
 	SetAccountHandoff(ctx context.Context, enabled bool) (settingssvc.Snapshot, error)
 	SetArchiveOnMerge(ctx context.Context, enabled bool) (settingssvc.Snapshot, error)
 	ChatHarnesses(candidates []domain.AgentHarness) []domain.AgentHarness
@@ -471,7 +471,7 @@ func (c *SettingsController) setAgentOrder(w http.ResponseWriter, r *http.Reques
 			"AGENT_ORDER_INVALID", "agentOrder is required; use an empty list for the automatic order", nil)
 		return
 	}
-	snapshot, err := c.Svc.SetAgentOrder(r.Context(), *req.AgentOrder)
+	snapshot, err := c.Svc.SetAgentOrder(r.Context(), *req.AgentOrder, req.ExpectedAgentOrder)
 	if err != nil {
 		envelope.WriteError(w, r, err)
 		return

@@ -14245,7 +14245,9 @@ export interface components {
         };
         UpdateAgentOrderRequest: {
             /** @description Harness ids, first agent first. Unknown ids are rejected; repeated ids are de-duplicated by the daemon. */
-            agentOrder: null | string[];
+            agentOrder: string[];
+            /** @description The agent order the caller read this edit from. When given and no longer saved, the daemon refuses the save with a conflict instead of overwriting it. */
+            expectedAgentOrder?: string[];
         };
         UpdateArchiveOnMergeRequest: {
             enabled: null | boolean;
