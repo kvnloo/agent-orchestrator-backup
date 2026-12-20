@@ -603,10 +603,9 @@ func (m *Manager) resumeChatController(
 	reconnectOnly bool,
 	controllerGeneration string,
 	historyPolicy domain.SessionInterfaceTransitionHistoryPolicy,
-	awakeTargets ...domain.AwakeAgentTarget,
 ) (RestoreResult, error) {
 	return m.resumeChatControllerWithWorkspace(
-		ctx, operation, rec, project, ws, requireNativeHistory, reconnectOnly, false, controllerGeneration, historyPolicy, awakeTargets...,
+		ctx, operation, rec, project, ws, requireNativeHistory, reconnectOnly, false, controllerGeneration, historyPolicy,
 	)
 }
 
@@ -621,7 +620,6 @@ func (m *Manager) resumeChatControllerWithWorkspace(
 	prepareRestoredWorkspace bool,
 	controllerGeneration string,
 	historyPolicy domain.SessionInterfaceTransitionHistoryPolicy,
-	awakeTargets ...domain.AwakeAgentTarget,
 ) (RestoreResult, error) {
 	if m.chat == nil {
 		return RestoreResult{}, errors.Errorf("%s %s: %w: chat mode is not available in this build",
@@ -726,20 +724,11 @@ func (m *Manager) resumeChatControllerWithWorkspace(
 		}
 	}
 	freshIfMissing := !requireNativeHistory && !reconnectOnly && providerHandoff == nil && m.providerNeverPersisted(ctx, rec)
-	var awakeTarget *domain.AwakeAgentTarget
-	if len(awakeTargets) > 0 {
-		if len(awakeTargets) != 1 || !reconnectOnly || awakeTargets[0].SessionID != rec.ID || awakeTargets[0].Owner != rec.ControllerOwner() {
-			return RestoreResult{}, errors.Errorf("awake reconnect ownership changed")
-		}
-		target := awakeTargets[0]
-		awakeTarget = &target
-	}
 	var completionErr error
 	if err := m.versionMoveStage(ctx, rec.ID, domain.VersionMoveStarting); err != nil {
 		return RestoreResult{}, err
 	}
 	_, err = m.chat.StartChat(ctx, ChatStart{
-		AwakeReconnectTarget:    awakeTarget,
 		ReconnectOnly:           reconnectOnly,
 		SessionID:               rec.ID,
 		ProjectID:               rec.ProjectID,
