@@ -1164,7 +1164,14 @@ export function useTaskLaunch({ projectId, hostId }: {
 		setModel(pickModelVariant(cursorChoice.family, { ...cursorChoice.variant, ...want }).id);
 		setModelTouched(true);
 	};
-	const requestedEffort = listsModelVariants(selectedAgent)
+	// OpenCode and Grok take an effort only in Chat; a terminal launch has no
+	// effort flag, so a TUI launch must not send the catalog's levels.
+	const effortNeedsChatLaunch = !isCloudProject &&
+		(selectedAgent === "opencode" || selectedAgent === "opencode-v2" || selectedAgent === "grok");
+	const launchWillBeChat = isChatOnlyAgent(selectedAgent) ||
+		(!requiresTuiFallback && settings?.defaultSessionMode === "chat");
+	const effortBlockedForLaunch = effortNeedsChatLaunch && !launchWillBeChat;
+	const requestedEffort = listsModelVariants(selectedAgent) || effortBlockedForLaunch
 		? undefined
 		: isCloudProject
 		? effectiveEffort || undefined
@@ -1176,7 +1183,7 @@ export function useTaskLaunch({ projectId, hostId }: {
 		: effortTouched || effortFromPreference
 			? !effectiveEffort || effectiveEffort === implicitEffort ? undefined : effectiveEffort
 			: aoDefaultEffort;
-	const effortAvailability: EffortAvailability = requiresTuiFallback
+	const effortAvailability: EffortAvailability = requiresTuiFallback || effortBlockedForLaunch
 		? "launch-unavailable"
 		: !effortModel || effortModel.efforts === undefined
 			? "unknown"
