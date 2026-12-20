@@ -95,9 +95,9 @@ export function DictationSection({ titleHidden }: { titleHidden?: boolean }) {
 					<div key={model.id} className="settings-content-row flex items-center justify-between gap-4">
 						<div className="min-w-0">
 							<div className="text-sm font-medium">
-								{model.id.startsWith("handy-computer/") ? (
+								{model.id.startsWith("handy-computer/") || model.id.startsWith("tinyasr/") ? (
 									<a
-										href={`https://huggingface.co/${model.id}`}
+										href={`https://huggingface.co/${model.id.startsWith("tinyasr/") ? "TelegramMessenger/TinyASR" : model.id}`}
 										target="_blank"
 										rel="noreferrer"
 										className="hover:underline"
@@ -207,7 +207,7 @@ export function DictationSection({ titleHidden }: { titleHidden?: boolean }) {
 										(model) =>
 											model.id === status.data?.selected &&
 											model.installed &&
-											(model.id !== "native-macos" || nativeDictationAvailable()),
+											((model.id !== "native-macos" && !model.id.startsWith("tinyasr/")) || nativeDictationAvailable()),
 									)))
 						}
 						// The selected model is already usable here (the button is disabled otherwise), so this never
