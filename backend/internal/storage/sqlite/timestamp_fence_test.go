@@ -132,12 +132,6 @@ func TestTimestampRepairTriggerInventory(t *testing.T) {
 	// chat_attachment_leases_commit_* fire on inserts, or on updates OF text and
 	// delivery_content_json only, so a representation-only timestamp rewrite
 	// never fires them.
-	// bots_cdc_update watches no timestamp column (it was recreated without
-	// objective when that column was dropped), and bots_cdc_delete fires
-	// only on DELETE, which repair never does. bot_repos_cdc_*
-	// fire on any bot_repos write, but bot rows only ever hold canonical
-	// timestamps (they postdate the legacy encodings), so repair has nothing
-	// to rewrite there; a stray event would only be a harmless invalidation.
 	// pr_checks_cdc_update also compares url, which repair never writes.
 	// usage_bindings_cdc_update fires only on state or last_error_code changes,
 	// which repair never writes.
@@ -146,7 +140,7 @@ func TestTimestampRepairTriggerInventory(t *testing.T) {
 	// session_reads_cdc_* fire on inserts and on reply_at/read_at changes. Its
 	// rows only ever hold canonical timestamps (the table postdates the legacy
 	// encodings), and repair removes any emitted CDC rows transactionally.
-	const reviewed = "9a817dcd4af35f0b171c3500433765fb3bf300605a3d324db1299c262cd0b513"
+	const reviewed = "f2a9c647a00c3bd95de476b6ce514ef2c860e56378b83ddce0f25fd6ed8ac80b"
 	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != reviewed {
 		t.Fatalf("timestamp trigger inventory changed; review preservation logic before updating fingerprint: %s", got)
 	}

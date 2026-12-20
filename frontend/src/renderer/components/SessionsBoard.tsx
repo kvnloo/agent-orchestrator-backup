@@ -22,7 +22,6 @@ import {
 	workerSessions,
 } from "../types/workspace";
 import { isArchivedSession } from "../lib/standalone-archive";
-import { withoutBotSessions } from "../lib/bots";
 import { boardSearchTokens, filterBoardSessions } from "../lib/board-search";
 import {
 	boardKanbanColumnOrder,
@@ -119,7 +118,7 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 		providerStartsInPlace(projectSandboxProvider(cloudProject.config, offering));
 	// Board chrome stays route-oriented; project context remains in the sidebar.
 	const boardLabel = t("shell.board");
-	const liveSessions = workspaces.flatMap((workspace) => withoutBotSessions(workerSessions(workspace.sessions))).filter((session) => !session.needsResume || isArchivedSession(session));
+	const liveSessions = workspaces.flatMap((workspace) => workerSessions(workspace.sessions)).filter((session) => !session.needsResume || isArchivedSession(session));
 	const demoWorkspaceId = projectId ?? workspaces[0]?.id;
 	const sessions = !hostId && usesPreviewWorkspaceData && demoWorkspaceId && liveSessions.length === 0
 		? demoBoardSessions(demoWorkspaceId)
@@ -241,11 +240,10 @@ export function SessionsBoard({ projectId, hostId }: SessionsBoardProps) {
 	const visibleBoardSessions = filterBoardSessions(boardSessions, deferredSearchQuery);
 	const boardView: BoardView = useViewPreferencesStore((state) => state.boardView);
 	const setBoardView = useViewPreferencesStore((state) => state.setBoardView);
-	// Graph and Gantt show orchestrators and archived parents too, but never a
-	// bot's sessions, which stay in the Bots section as in the lanes. Searching
+	// Graph and Gantt show orchestrators and archived parents too. Searching
 	// them keeps each match's ancestors, which the views dim, so a match stays
 	// in its tree.
-	const hierarchySessions = workspaces.flatMap((candidate) => withoutBotSessions(candidate.sessions));
+	const hierarchySessions = workspaces.flatMap((candidate) => candidate.sessions);
 	const hierarchyEmpty = !hierarchySessions.some((session) => !isArchivedSession(session));
 	const hierarchyMatches = searching ? filterBoardSessions(hierarchySessions.filter((session) => !isArchivedSession(session)), deferredSearchQuery) : hierarchySessions;
 	const searchMissed = searching && (boardView === "lanes"

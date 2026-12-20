@@ -2678,8 +2678,6 @@ describe("SessionsBoard graph view", () => {
 					blockedBy: [{ number: 41, url: "https://github.com/acme/repo/pull/41", session: "s-base" }],
 					prs: [openPR(42)],
 				}),
-				// A bot's session stays in the Bots section, as in the lanes.
-				boardSession({ id: "s-bot", title: "bot worker", status: "working", kind: "worker", botId: "bot-1", blockedBy: [{ number: 41, url: "https://github.com/acme/repo/pull/41" }] }),
 			])],
 			isError: false,
 			isSuccess: true,
@@ -2693,7 +2691,6 @@ describe("SessionsBoard graph view", () => {
 		const cardOf = (title: string) => within(graph).getByText(title).closest<HTMLElement>('[data-testid="board-session-card"]')!;
 		const nodeOf = (title: string) => cardOf(title).closest<HTMLElement>("[data-graph-node]")!;
 		expect(within(graph).getAllByTestId("board-session-card")).toHaveLength(3);
-		expect(within(graph).queryByText("bot worker")).not.toBeInTheDocument();
 		// The blocker sits a row above the session it holds up, in one group, with a line between them.
 		expect(nodeOf("base worker").closest("li")).toBe(nodeOf("child worker").closest("li"));
 		expect(nodeOf("base worker").parentElement).not.toBe(nodeOf("child worker").parentElement);

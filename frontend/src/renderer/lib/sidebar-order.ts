@@ -1,4 +1,3 @@
-import { isBotSession } from "./bots";
 import {
 	attentionZone,
 	isOrchestratorSession,
@@ -211,7 +210,7 @@ function listedSessions(
 	sessionOrders: SidebarOrderInput["sessionOrders"],
 	tree = false,
 ): WorkspaceSession[] {
-	const visible = sortedWorkerSessions(workspace.sessions).filter((session) => session.isTerminated !== true && !isBotSession(session));
+	const visible = sortedWorkerSessions(workspace.sessions).filter((session) => session.isTerminated !== true);
 	const published = sessionOrders?.[sessionUiKey(workspace.id, workspace.hostId)] ?? [];
 	// As a tree, a pinned session follows the session that started it. Before
 	// the group has published its rows, pins lead as in a list.
