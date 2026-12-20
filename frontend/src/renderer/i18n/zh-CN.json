@@ -2636,7 +2636,7 @@
 	"settings.notifications.orchestrator": "编排器",
 	"settings.notifications.orchestratorDescription": "你会在铃铛、这台电脑和手机上收到哪些通知。",
 	"settings.notifications.orchestrator.needsYou": "需要你时",
-	"settings.notifications.orchestrator.needsYouDescription": "工作在等你回答或批准，或卡住了。其他问题只显示在聊天中。",
+	"settings.notifications.orchestrator.needsYouDescription": "它用提问卡片问你、需要你批准，或卡住了。普通文本中的问题只显示在聊天中。",
 	"settings.notifications.orchestrator.routines": "例行任务",
 	"settings.notifications.orchestrator.routinesDescription": "例行任务已完成，有结果给你。",
 	"settings.notifications.types": "通知我以下内容",

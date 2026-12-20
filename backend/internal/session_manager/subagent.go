@@ -659,7 +659,7 @@ func clampPermission(harness domain.AgentHarness, requested, preferred, ceiling 
 }
 
 func (m *Manager) subagentSystemPrompt(ctx context.Context, project domain.ProjectRecord, projectID domain.ProjectID, id domain.SessionID, isolated bool) (string, error) {
-	words := func(text string) string { return text }
+	words := func(text string, _ ...string) string { return text }
 	if projectID != "" && m.orchestratorMode(ctx) == domain.OrchestratorModeV2 {
 		words = v2Wording
 	}
@@ -675,11 +675,11 @@ func (m *Manager) subagentSystemPrompt(ctx context.Context, project domain.Proje
 		sections = append(sections, words("## Project Rules")+"\n"+rules)
 	}
 	if projectID != "" {
-		workspace, err := m.workspaceProjectPrompt(ctx, domain.KindWorker, projectID)
+		workspace, repoNames, err := m.workspaceProjectPrompt(ctx, domain.KindWorker, projectID)
 		if err != nil {
 			return "", err
 		}
-		sections = append(sections, words(workspace))
+		sections = append(sections, words(workspace, repoNames...))
 	}
 	sections = append(sections, m.skillIndexPrompt(ctx, id, true), timeZonePrompt(userTimeZone(ctx, m.dataDir)))
 	sections = slices.DeleteFunc(sections, func(section string) bool { return strings.TrimSpace(section) == "" })

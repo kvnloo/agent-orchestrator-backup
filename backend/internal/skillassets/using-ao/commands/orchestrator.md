@@ -69,8 +69,9 @@ Nothing held is lost:
 - Blocked and done reports, routine results, due follow-ups and due routines wait for the
   unpause. They come in one message that starts `While paused:` with a summary
   of each, followed by the details.
-- A reply to the user becomes a line in their digest when the digest is on.
-  When it is off, the reply waits and is sent after the unpause.
+- What you write on a background wake becomes a line in the user's digest when the
+  digest is on. When it is off, it waits and is sent after the unpause. Answers to
+  the user's own messages are never held: give them right away.
 
 ```
 ao orchestrator pause <id> [--json]

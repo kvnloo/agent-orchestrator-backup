@@ -3190,7 +3190,7 @@
 	"settings.notifications.orchestrator": "Orchestrator",
 	"settings.notifications.orchestratorDescription": "What you get notified about in the bell, on this computer and on your phone.",
 	"settings.notifications.orchestrator.needsYou": "When it needs you",
-	"settings.notifications.orchestrator.needsYouDescription": "Work is waiting on your answer or approval, or it's stuck. Other questions only show in the chat.",
+	"settings.notifications.orchestrator.needsYouDescription": "It asks you with a question card, needs your approval, or is stuck. Questions in plain text only show in the chat.",
 	"settings.notifications.orchestrator.routines": "Routines",
 	"settings.notifications.orchestrator.routinesDescription": "A routine finished and has a result for you.",
 	"settings.notifications.types": "Notify me about",

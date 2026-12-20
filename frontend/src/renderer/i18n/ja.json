@@ -2654,7 +2654,7 @@
 	"settings.notifications.orchestrator": "オーケストレーター",
 	"settings.notifications.orchestratorDescription": "ベル、このコンピューター、スマートフォンに届く通知の内容です。",
 	"settings.notifications.orchestrator.needsYou": "あなたの対応が必要なとき",
-	"settings.notifications.orchestrator.needsYouDescription": "作業があなたの回答や承認を待っているとき、または止まっているとき。その他の質問はチャットにのみ表示されます。",
+	"settings.notifications.orchestrator.needsYouDescription": "質問カードで尋ねたとき、承認が必要なとき、または止まっているとき。通常のテキストでの質問はチャットにのみ表示されます。",
 	"settings.notifications.orchestrator.routines": "ルーティン",
 	"settings.notifications.orchestrator.routinesDescription": "ルーティンが完了し、結果が届いたとき。",
 	"settings.notifications.types": "通知する内容",

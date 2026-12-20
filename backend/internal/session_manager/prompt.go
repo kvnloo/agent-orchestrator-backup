@@ -55,6 +55,8 @@ type systemPromptConfig struct {
 	// TimeZone is the user's IANA zone name; empty omits the section.
 	TimeZone           string
 	AdditionalSections []string
+	// RepoNames are the workspace repo names and paths in AdditionalSections.
+	RepoNames []string
 }
 
 // projectRulesConfig loads standing rules text plus an optional repo-relative
@@ -108,7 +110,8 @@ func buildSystemPromptText(cfg systemPromptConfig) string {
 	sections := make([]string, 0, 6)
 	words := func(text string) string { return text }
 	if cfg.V2 {
-		words = v2Wording
+		keep := append([]string{cfg.Project.ID, cfg.Project.Name, cfg.Project.Repo, cfg.Project.DefaultBranch, cfg.Project.Path}, cfg.RepoNames...)
+		words = func(text string) string { return v2Wording(text, keep...) }
 	}
 	switch cfg.Role {
 	case sessionPromptRoleOrchestrator:

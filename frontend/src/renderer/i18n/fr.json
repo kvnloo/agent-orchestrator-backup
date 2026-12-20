@@ -2710,7 +2710,7 @@
 	"settings.notifications.orchestrator": "Orchestrateur",
 	"settings.notifications.orchestratorDescription": "Ce dont vous êtes notifié dans la cloche, sur cet ordinateur et sur votre téléphone.",
 	"settings.notifications.orchestrator.needsYou": "Quand il a besoin de vous",
-	"settings.notifications.orchestrator.needsYouDescription": "Le travail attend votre réponse ou votre approbation, ou il est bloqué. Les autres questions restent dans le chat.",
+	"settings.notifications.orchestrator.needsYouDescription": "Il pose une question avec une carte, demande votre approbation ou est bloqué. Les questions en texte simple restent dans le chat.",
 	"settings.notifications.orchestrator.routines": "Routines",
 	"settings.notifications.orchestrator.routinesDescription": "Une routine est terminée et a un résultat pour vous.",
 	"settings.notifications.types": "Me notifier pour",

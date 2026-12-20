@@ -80,6 +80,19 @@ func TestV2PromptsNeverSayProject(t *testing.T) {
 	}
 }
 
+func TestV2WordingKeepsConfiguredValues(t *testing.T) {
+	const path, repo = "/repo/{project-id}", "docs/{project-id}"
+	prompt := buildSystemPromptText(systemPromptConfig{
+		Role: sessionPromptRoleWorker, V2: true, OrchestratorSessionID: "a-1", Project: promptProject{ID: "demo", Path: path},
+		AdditionalSections: []string{"## Project repos\n\n- docs: " + repo}, RepoNames: []string{"docs", repo},
+	})
+	for _, want := range []string{"- Path: " + path, "## Your Repos\n\n- docs: " + repo, "{orchestrator-id}"} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("worker prompt is missing %q", want)
+		}
+	}
+}
+
 func TestOrchestratorV1PromptKeepsProjectCommands(t *testing.T) {
 	v1 := orchestratorSystemPrompt(promptProject{ID: "mer", Name: "Mercury"})
 	for _, want := range []string{

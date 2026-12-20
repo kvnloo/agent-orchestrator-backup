@@ -2654,7 +2654,7 @@
 	"settings.notifications.orchestrator": "Orchestrator",
 	"settings.notifications.orchestratorDescription": "Worüber du in der Glocke, auf diesem Computer und auf deinem Handy benachrichtigt wirst.",
 	"settings.notifications.orchestrator.needsYou": "Wenn er dich braucht",
-	"settings.notifications.orchestrator.needsYouDescription": "Die Arbeit wartet auf deine Antwort oder Freigabe oder hängt fest. Andere Fragen stehen nur im Chat.",
+	"settings.notifications.orchestrator.needsYouDescription": "Er fragt dich mit einer Fragekarte, braucht deine Freigabe oder hängt fest. Fragen im Text stehen nur im Chat.",
 	"settings.notifications.orchestrator.routines": "Routinen",
 	"settings.notifications.orchestrator.routinesDescription": "Eine Routine ist fertig und hat ein Ergebnis für dich.",
 	"settings.notifications.types": "Benachrichtige mich über",

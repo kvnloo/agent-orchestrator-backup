@@ -38,10 +38,23 @@ func identityPrompt(identity, file string) string {
 const v2ProjectWordRule = "Never call an orchestrator or its repos a \"project\" when you talk to the user; that word is only for things like a GitHub or Linear project."
 
 // v2Wording gives text shared with V1 its V2 names, where an orchestrator and
-// its repos are never called a project. Text the user wrote must not go through it.
-func v2Wording(text string) string { return v2Words.Replace(text) }
+// its repos are never called a project. Values the user chose, such as names and
+// paths, go in keep and stay as they are. Other text they wrote must not go through it.
+func v2Wording(text string, keep ...string) string {
+	words := strings.NewReplacer(v2Words...)
+	var kept []string
+	for _, value := range keep {
+		if words.Replace(value) != value {
+			kept = append(kept, value, value)
+		}
+	}
+	if len(kept) > 0 {
+		words = strings.NewReplacer(append(kept, v2Words...)...)
+	}
+	return words.Replace(text)
+}
 
-var v2Words = strings.NewReplacer(
+var v2Words = []string{
 	"the active project orchestrator", "your orchestrator",
 	"An active orchestrator session exists for this project.", "Your orchestrator has an active session.",
 	"{project-id}", "{orchestrator-id}",
@@ -65,4 +78,4 @@ var v2Words = strings.NewReplacer(
 	"This project's repos are folders below", "Your repos are folders below",
 	"## Workspace project", "## Your Repos",
 	"This project is a multi-repository workspace.", "Your repos form a multi-repository workspace.",
-)
+}

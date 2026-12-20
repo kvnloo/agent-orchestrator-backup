@@ -3151,7 +3151,7 @@
 	"settings.notifications.orchestrator": "Orkestratör",
 	"settings.notifications.orchestratorDescription": "Zilde, bu bilgisayarda ve telefonunuzda size bildirilecekler.",
 	"settings.notifications.orchestrator.needsYou": "Size ihtiyaç duyduğunda",
-	"settings.notifications.orchestrator.needsYouDescription": "İş yanıtınızı veya onayınızı beklediğinde ya da takıldığında. Diğer sorular yalnızca sohbette görünür.",
+	"settings.notifications.orchestrator.needsYouDescription": "Soru kartıyla sorduğunda, onayınız gerektiğinde veya takıldığında. Düz metin sorular yalnızca sohbette görünür.",
 	"settings.notifications.orchestrator.routines": "Rutinler",
 	"settings.notifications.orchestrator.routinesDescription": "Bir rutin bittiğinde ve sizin için bir sonucu olduğunda.",
 	"settings.notifications.types": "Beni şunlar hakkında bilgilendir",
