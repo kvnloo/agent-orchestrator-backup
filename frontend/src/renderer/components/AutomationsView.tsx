@@ -66,6 +66,7 @@ import {
 	type CloudAutomation,
 } from "../hooks/useCloudAutomations";
 import { useCloudOffering } from "../hooks/useCloudOffering";
+import { useScheduleLabel } from "../hooks/useScheduleLabel";
 import { useProviderConnections } from "../hooks/useProviderConnections";
 import { sessionNavigateTarget } from "../lib/navigate-to-session";
 import { CloudCpError, type CloudCpUpdateAutomationRequest } from "../lib/cloud-cp";
@@ -80,7 +81,6 @@ import {
 	clampHourDraft,
 	clampMinuteDraft,
 	clampMonthDayDraft,
-	describeSchedule,
 	formatTimeDraft,
 	nextScheduledRun,
 	nowLocalHHMM,
@@ -180,38 +180,7 @@ function sortAutomations(items: ListedAutomation[], order: SortOrder) {
 	});
 }
 
-/** "Weekdays at 9:00 AM": a rule's cadence and clock time as a person reads it. */
-function useScheduleLabel() {
-	const { t, i18n } = useTranslation();
-	const locale = i18n.resolvedLanguage;
-	return (rrule: string) => {
-		const summary = describeSchedule(rrule);
-		// Rule times are wall-clock values in the automation's timezone, so format them without shifting.
-		const time = summary.time
-			? new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(2000, 0, 1, summary.time.hour, summary.time.minute)))
-			: null;
-		const at = time ? "At" : "";
-		switch (summary.kind) {
-			case "daily":
-				return t(`automations.summary.daily${at}`, { time });
-			case "weekdays":
-				return t(`automations.summary.weekdays${at}`, { time });
-			case "weekly": {
-				const shortDay = (day: WeekdayCode) => new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2026, 0, 5 + WEEKDAY_CODES.indexOf(day))));
-				const days = summary.days.length === 1 ? t(`automations.weekday.${summary.days[0]}`) : summary.days.map(shortDay).join(", ");
-				return t(`automations.summary.weekly${at}`, { days, time });
-			}
-			case "monthly":
-				return t(`automations.summary.monthly${at}`, { day: summary.day, time });
-			default:
-				return summary.frequency
-					? t(`automations.summary.other${at}`, { frequency: t(`automations.frequency.${summary.frequency}`, { defaultValue: summary.frequency }), time })
-					: t("automations.summary.custom");
-		}
-	};
-}
-
-export function AutomationsView() {
+export function AutomationsView({ initialAutomationId }: { initialAutomationId?: string } = {}) {
 	const { t } = useTranslation();
 	const query = useAutomations();
 	const workspaces = useWorkspaceQuery().data ?? [];
@@ -248,7 +217,7 @@ export function AutomationsView() {
 	}, [cloud.accountId, cloud.orgId]);
 	const [deleteTarget, setDeleteTarget] = useState<ListedAutomation | null>(null);
 	// The selected row's key: local:<id> or cloud:<id>.
-	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const [selectedId, setSelectedId] = useState<string | null>(initialAutomationId ? `local:${initialAutomationId}` : null);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const cloudItems = cloud.available ? cloud.data : undefined;
 	const automations = useMemo(() => [...(query.data ?? []).map(listLocal), ...(cloudItems ?? []).map(listCloud)], [query.data, cloudItems]);
@@ -286,10 +255,15 @@ export function AutomationsView() {
 	const hasAutomations = automations.length > 0;
 	// Details stay open only while their automation is in the visible list.
 	const selected = visibleAutomations.find((item) => item.key === selectedId);
-	// Forget a selection that left the list, so clearing a filter doesn't reopen it unasked.
+	const { refetch } = query;
 	useEffect(() => {
-		if (selectedId && !selected) setSelectedId(null);
-	}, [selectedId, selected]);
+		if (initialAutomationId) void refetch();
+	}, [initialAutomationId, refetch]);
+	// Forget a selection that left the list, so clearing a filter doesn't reopen it unasked.
+	const listed = query.data !== undefined && (!initialAutomationId || query.isFetchedAfterMount);
+	useEffect(() => {
+		if (listed && selectedId && !selected) setSelectedId(null);
+	}, [listed, selectedId, selected]);
 	// Re-render when the day turns, so the rows' Today/Tomorrow labels stay true between refetches.
 	const [dayTick, setDayTick] = useState(0);
 	useEffect(() => {
