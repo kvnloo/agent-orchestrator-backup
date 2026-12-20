@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { components } from "../../api/schema";
-import { buildRankedAgentOptions, composerAgentChoices, defaultProjectAgents, isLaunchableAgent, moveAgentInOrder, preferredAgentList, preferredAgentNeedsChecks, sortedByAgentOrder } from "./agent-select-options";
+import { buildRankedAgentOptions, composerAgentChoices, defaultProjectAgents, isLaunchableAgent, moveAgentOrder, preferredAgentList, preferredAgentNeedsChecks, sortedByAgentOrder } from "./agent-select-options";
 
 type Agent = components["schemas"]["AgentReadinessSnapshot"];
 
@@ -234,12 +234,23 @@ describe("a saved agent order", () => {
 		expect(sortedByAgentOrder(items, undefined).map((item) => item.id)).toEqual(["b", "a", "c"]);
 	});
 
-	it("moves an agent one place and stays put at the edges", () => {
-		expect(moveAgentInOrder(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
-		expect(moveAgentInOrder(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
-		expect(moveAgentInOrder(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
-		expect(moveAgentInOrder(["a", "b", "c"], "c", 1)).toEqual(["a", "b", "c"]);
-		expect(moveAgentInOrder(["a", "b", "c"], "missing", 1)).toEqual(["a", "b", "c"]);
+	it("moves in the saved order without freezing the displayed automatic order", () => {
+		// Both listed: a plain swap in the saved order.
+		expect(moveAgentOrder(["a", "b", "c"], ["a", "b", "c", "x"], "b", -1)).toEqual(["b", "a", "c"]);
+		// Listed moving down past the listed block pins only the neighbour it passed.
+		expect(moveAgentOrder(["a", "b"], ["a", "b", "x", "y"], "b", 1)).toEqual(["a", "x", "b"]);
+		// Unlisted moving up past the last listed joins the order before it.
+		expect(moveAgentOrder(["a", "b"], ["a", "b", "x", "y"], "x", -1)).toEqual(["a", "x", "b"]);
+		// Both unlisted: only the pair is pinned, at the end of the saved order.
+		expect(moveAgentOrder(["a"], ["a", "x", "y", "z"], "y", -1)).toEqual(["a", "y", "x"]);
+		expect(moveAgentOrder(["a"], ["a", "x", "y", "z"], "x", 1)).toEqual(["a", "y", "x"]);
+		// From no saved order, one move pins only the moved agent and its neighbour.
+		expect(moveAgentOrder([], ["a", "b", "c"], "b", -1)).toEqual(["b", "a"]);
+		// Saved ids the display does not show keep their places.
+		expect(moveAgentOrder(["a", "unknown", "b"], ["a", "b", "x"], "b", -1)).toEqual(["b", "a", "unknown"]);
+		// Edges stay put.
+		expect(moveAgentOrder(["a", "b"], ["a", "b"], "a", -1)).toEqual(["a", "b"]);
+		expect(moveAgentOrder(["a", "b"], ["a", "b"], "b", 1)).toEqual(["a", "b"]);
 	});
 });
 
