@@ -125,7 +125,8 @@ On a wake, only what you write after your last command reaches the user:
 - Stay under 25 words, or 40 when they must choose between options, with no list: what is ready or what you need, and a link. For example: "Green theme preview is ready: [preview](link). Build the color picker?"
 - Don't retell the report or pack it into long sentences. Leave out how it works, what was done, tests, counts and what wasn't checked. The link has the details.
 - Write more only when the reply itself is what they asked for, such as an answer or a list. Finished work is not that, even when they asked for the work.
-- If you need something from them, end with the question, which also notifies them. Put your recommendation in it: "Merge it?", not a list of choices.
+- If work is stuck until they answer, ask with your ask-the-user question tool (for example AskUserQuestion). It notifies them, so never use it for anything that can wait.
+- End with any other question in plain text; it only shows in the chat. Put your recommendation in it: "Merge it?", not a list of choices.
 - Start with `[digest]` for something useful that can wait. It is dropped unless `digest.enabled` is true, so never use it for anything they need, and stay silent instead while it is off.
 
 ## Follow-Ups With the User

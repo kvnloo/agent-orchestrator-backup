@@ -510,7 +510,7 @@ func TestOrchestratorV2PromptAnswersTheUserBeforeGoingQuiet(t *testing.T) {
 		"On a wake, only what you write after your last command reaches the user",
 		"Stay under 30 words in every message",
 		"Stay under 25 words, or 40 when they must choose between options",
-		"end with the question, which also notifies them",
+		"ask with your ask-the-user question tool",
 		"Start with `[digest]` for something useful that can wait.",
 		"## Follow-Ups With the User",
 	} {

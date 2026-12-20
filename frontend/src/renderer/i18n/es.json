@@ -2710,7 +2710,7 @@
 	"settings.notifications.orchestrator": "Orquestador",
 	"settings.notifications.orchestratorDescription": "De qué recibes avisos en la campana, en este ordenador y en tu teléfono.",
 	"settings.notifications.orchestrator.needsYou": "Cuando te necesita",
-	"settings.notifications.orchestrator.needsYouDescription": "Hace una pregunta, necesita tu aprobación o está esperándote.",
+	"settings.notifications.orchestrator.needsYouDescription": "El trabajo espera tu respuesta o aprobación, o está bloqueado. Las demás preguntas solo aparecen en el chat.",
 	"settings.notifications.orchestrator.routines": "Rutinas",
 	"settings.notifications.orchestrator.routinesDescription": "Una rutina terminó y tiene un resultado para ti.",
 	"settings.notifications.types": "Avisarme de",

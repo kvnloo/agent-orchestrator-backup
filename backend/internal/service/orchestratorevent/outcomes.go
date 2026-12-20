@@ -170,7 +170,7 @@ func (o *Outcomes) ComposeWake(ctx context.Context, in reportsvc.WakeInput) (rep
 		return reportsvc.Wake{Key: key, Text: b.String(), Input: in}, true
 	}
 	b.WriteString("\n\nStatus:\n" + o.status(ctx, in.ProjectID))
-	b.WriteString("\n\nWhat you write after your last command reaches the user in your chat. Keep it under 25 words, or 40 when they must choose between options, and don't retell the reports: say what is ready or what you need, with a link. Only an answer or a list they asked for can be longer. When you need something from them, end it with the question, which also notifies them. Start it with " + DigestMarker + " to put it in their digest instead, or end with no text if nothing here needs them.")
+	b.WriteString("\n\nWhat you write after your last command reaches the user in your chat. Keep it under 25 words, or 40 when they must choose between options, and don't retell the reports: say what is ready or what you need, with a link. Only an answer or a list they asked for can be longer. If work is stuck until they answer, ask with your ask-the-user question tool (for example AskUserQuestion), which notifies them. End with any other question in plain text; it only shows in the chat. Start it with " + DigestMarker + " to put it in their digest instead, or end with no text if nothing here needs them.")
 	return reportsvc.Wake{Key: key, Text: b.String(), Input: in}, true
 }
 
@@ -507,17 +507,17 @@ func (o *Outcomes) sendTell(ctx context.Context, wake openWake, message string) 
 	return o.d.Notify(ctx, intent)
 }
 
-// tellNotification is the notification a tell sends, if the user wants one: when the orchestrator needs them, or
-// when it passes on a routine's result. Any other tell only shows in the chat.
+// tellNotification is the notification a tell sends, if the user wants one: when a worker needs them and the
+// orchestrator gave no answer, or when it passes on a routine's result. Any other tell, questions included, only
+// shows in the chat; a question that blocks work is a question card, which raises needs input.
 func (o *Outcomes) tellNotification(ctx context.Context, wake openWake, message, text, detail string) (ports.NotificationIntent, bool, error) {
 	wants := domain.DefaultOrchestratorNotifications()
 	if o.d.Notifications != nil {
 		wants = o.d.Notifications(ctx)
 	}
-	asks := wake.NeedsUser || domain.AsksUser(message)
 	routine := wake.TriggerKind == domain.WakeTriggerRoutine || len(wake.RoutineResults) > 0
 	wanted := routine && wants.Routines
-	if asks {
+	if wake.NeedsUser {
 		wanted = wants.NeedsYou
 	}
 	if !wanted {
@@ -528,7 +528,7 @@ func (o *Outcomes) tellNotification(ctx context.Context, wake openWake, message,
 		return ports.NotificationIntent{}, false, err
 	}
 	key, name := "orchestrator_message:"+wake.Key, cmp.Or(project.DisplayName, "Orchestrator")
-	if asks {
+	if wake.NeedsUser {
 		return ports.OrchestratorQuestion(wake.SessionID, wake.ProjectID, name, message, key), true, nil
 	}
 	return ports.NotificationIntent{

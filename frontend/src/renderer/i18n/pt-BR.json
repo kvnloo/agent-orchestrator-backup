@@ -2710,7 +2710,7 @@
 	"settings.notifications.orchestrator": "Orquestrador",
 	"settings.notifications.orchestratorDescription": "Sobre o que você é notificado no sino, neste computador e no seu celular.",
 	"settings.notifications.orchestrator.needsYou": "Quando ele precisa de você",
-	"settings.notifications.orchestrator.needsYouDescription": "Ele faz uma pergunta, precisa da sua aprovação ou está esperando você.",
+	"settings.notifications.orchestrator.needsYouDescription": "O trabalho espera sua resposta ou aprovação, ou está travado. Outras perguntas aparecem só no chat.",
 	"settings.notifications.orchestrator.routines": "Rotinas",
 	"settings.notifications.orchestrator.routinesDescription": "Uma rotina terminou e tem um resultado para você.",
 	"settings.notifications.types": "Notificar sobre",

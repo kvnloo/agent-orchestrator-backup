@@ -2654,7 +2654,7 @@
 	"settings.notifications.orchestrator": "오케스트레이터",
 	"settings.notifications.orchestratorDescription": "벨, 이 컴퓨터, 휴대폰으로 받을 알림입니다.",
 	"settings.notifications.orchestrator.needsYou": "내가 필요할 때",
-	"settings.notifications.orchestrator.needsYouDescription": "질문이 있거나, 승인이 필요하거나, 나를 기다리며 멈춰 있을 때.",
+	"settings.notifications.orchestrator.needsYouDescription": "작업이 내 답변이나 승인을 기다리거나 막혀 있을 때. 다른 질문은 채팅에만 표시됩니다.",
 	"settings.notifications.orchestrator.routines": "루틴",
 	"settings.notifications.orchestrator.routinesDescription": "루틴이 끝나 전할 결과가 있을 때.",
 	"settings.notifications.types": "알림 받을 항목",
