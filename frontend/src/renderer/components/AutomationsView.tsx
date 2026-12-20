@@ -261,13 +261,12 @@ export function AutomationsView({ initialAutomationId }: { initialAutomationId?:
 	}, [initialAutomationId, refetch]);
 	const [linkPending, setLinkPending] = useState(Boolean(initialAutomationId));
 	useEffect(() => {
-		if (selected || (query.isFetchedAfterMount && query.isSuccess)) setLinkPending(false);
-	}, [selected, query.isFetchedAfterMount, query.isSuccess]);
+		if (selected || (query.isFetchedAfterMount && query.isSuccess && !query.isFetching)) setLinkPending(false);
+	}, [selected, query.isFetchedAfterMount, query.isSuccess, query.isFetching]);
 	// Forget a selection that left the list, so clearing a filter doesn't reopen it unasked.
-	const listed = query.data !== undefined && !linkPending;
 	useEffect(() => {
-		if (listed && selectedId && !selected) setSelectedId(null);
-	}, [listed, selectedId, selected]);
+		if (!linkPending && selectedId && !selected) setSelectedId(null);
+	}, [linkPending, selectedId, selected]);
 	// Re-render when the day turns, so the rows' Today/Tomorrow labels stay true between refetches.
 	const [dayTick, setDayTick] = useState(0);
 	useEffect(() => {
