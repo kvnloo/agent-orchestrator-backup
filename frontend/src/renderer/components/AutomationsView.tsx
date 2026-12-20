@@ -256,13 +256,13 @@ export function AutomationsView({ initialAutomationId }: { initialAutomationId?:
 	// Details stay open only while their automation is in the visible list.
 	const selected = visibleAutomations.find((item) => item.key === selectedId);
 	const { refetch } = query;
-	useEffect(() => {
-		if (initialAutomationId) void refetch();
-	}, [initialAutomationId, refetch]);
 	const [linkPending, setLinkPending] = useState(Boolean(initialAutomationId));
 	useEffect(() => {
-		if (selected || (query.isFetchedAfterMount && query.isSuccess && !query.isFetching)) setLinkPending(false);
-	}, [selected, query.isFetchedAfterMount, query.isSuccess, query.isFetching]);
+		if (initialAutomationId) void refetch().then((result) => result.isSuccess && setLinkPending(false));
+	}, [initialAutomationId, refetch]);
+	useEffect(() => {
+		if (selected) setLinkPending(false);
+	}, [selected]);
 	// Forget a selection that left the list, so clearing a filter doesn't reopen it unasked.
 	useEffect(() => {
 		if (!linkPending && selectedId && !selected) setSelectedId(null);
