@@ -1495,6 +1495,9 @@ export const TurnActionsCopyOnly = createContext(false);
  */
 export const BubbleReplies = createContext(false);
 
+/** On in a project orchestrator's bubbles chat: the subagents it starts show only in the Subagents panel. */
+export const HideSubagentLaunches = createContext(false);
+
 
 /** The reply the "New messages" line sits above: the first that arrived while the reader was away. */
 export const FirstNewMessage = createContext<string | undefined>(undefined);
@@ -2207,7 +2210,8 @@ export const AssistantMessage = memo(function AssistantMessage({
 			data-chat-message-role={!renderingStreaming ? message.role : undefined}
 		>
 			{firstNew ? (
-				<div role="separator" className="chat-live-label flex items-center gap-3 pb-3 text-xs text-muted-foreground" data-new-messages="">
+				// Fades in with a reply that lands while the reader watches; one the chat opened on is just there.
+				<div role="separator" className={cn("flex items-center gap-3 pb-3 text-xs text-muted-foreground", bubblesEnter && "chat-live-label")} data-new-messages="">
 					<span aria-hidden="true" className="h-px flex-1 bg-border" />
 					{t("chat.newMessages")}
 					<span aria-hidden="true" className="h-px flex-1 bg-border" />
@@ -4981,11 +4985,10 @@ function AccountSwitchedRow({ accountId }: { accountId?: string }) {
 	return <TwoRowTimelineMarker message={t("chat.accountSwitched", { email: label(accountId) })} detail={t("chat.accountSwitchedDetail")} wrapDetail />;
 }
 
-/** Orchestrator V2: a tell, or a digest of what happened while the user was away, drawn as one of the orchestrator's own replies. */
+/** Orchestrator V2: a tell, or background updates the user turned on, drawn as one of the orchestrator's own replies. */
 function OrchestratorMessageRow({ activity, message }: { activity: ConversationActivity; message: OrchestratorMessageDetail }) {
-	const { t } = useTranslation();
 	const text = message.kind === "digest"
-		? `**${t("chat.orchestratorMessage.digestHeading")}**\n\n${(message.items ?? []).map((item) => `- ${item}`).join("\n")}`
+		? (message.items ?? []).join("\n\n")
 		: [message.text, message.detail].filter(Boolean).join("\n\n");
 	const reply: ConversationMessage = {
 		kind: "message", id: activity.id, turnId: activity.turnId, sequence: activity.sequence, revision: activity.revision,
