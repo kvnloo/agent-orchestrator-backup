@@ -31146,6 +31146,10 @@ components:
           type: string
         stage:
           type: string
+        tinyasrRunnerInstalled:
+          type: boolean
+        tinyasrRunnerPath:
+          type: string
       required:
       - selected
       - models
@@ -31156,6 +31160,7 @@ components:
       - error
       - recording
       - preparing
+      - tinyasrRunnerInstalled
       type: object
     DomainActivity:
       properties:

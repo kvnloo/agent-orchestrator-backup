@@ -10720,6 +10720,8 @@ export interface components {
             recording: boolean;
             selected: string;
             stage: string;
+            tinyasrRunnerInstalled: boolean;
+            tinyasrRunnerPath?: string;
         };
         DomainActivity: {
             /** Format: date-time */

@@ -68,6 +68,11 @@ type Status struct {
 	// Preparing is true while the selected local model is still loading into memory. Dictation
 	// works then, but its first result waits for the load.
 	Preparing bool `json:"preparing"`
+	// TinyasrRunnerInstalled reports whether the separate user-installed
+	// ao-tinyasr program exists; TinyasrRunnerPath is where it is expected
+	// (or the AO_TINYASR_BIN override), for display in Settings.
+	TinyasrRunnerInstalled bool   `json:"tinyasrRunnerInstalled"`
+	TinyasrRunnerPath      string `json:"tinyasrRunnerPath,omitempty"`
 }
 
 // Event carries a local recognizer result to its owning client.
@@ -255,7 +260,7 @@ func (s *Service) downloaded(m modelSpec) bool {
 }
 func (s *Service) installed(m modelSpec) bool {
 	if m.tinyasrPack() {
-		return s.host.goos == "darwin" && s.downloaded(m) && fileExists(s.tinyasrVadPath())
+		return s.host.goos == "darwin" && s.downloaded(m) && fileExists(s.tinyasrVadPath()) && s.tinyasrRunnerInstalled()
 	}
 	py := s.python()
 	lock, _ := fermionLockFor(s.host)
@@ -277,13 +282,18 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	defer s.mu.Unlock()
 	result := Status{Selected: s.selected, Models: []Model{}, Installing: s.installing, Stage: s.stage, ProgressDone: s.progressDone, ProgressTotal: s.progressTotal, Error: s.failure, Recording: s.recording}
 	result.Preparing = s.worker != nil && !s.worker.ready
+	result.TinyasrRunnerInstalled = s.tinyasrRunnerInstalled()
+	result.TinyasrRunnerPath = s.tinyasrRunnerPath()
 	if runtime.GOOS == "darwin" {
 		result.Models = append(result.Models, Model{ID: "native-macos", Name: "macOS · on-device", Installed: true, Available: true})
 	}
 	for _, m := range models {
 		available, reason := modelAvailability(m, s.host)
 		model := Model{ID: m.id, Name: m.name, DownloadBytes: m.bytes, Installed: s.installed(m), Available: available, UnavailableReason: reason, Description: m.description, Languages: m.languages, License: m.license}
-		if m.tinyasrPack() && model.Installed {
+		// Path is reported whenever the pack is downloaded, even before the
+		// runner exists: dictation then fails over to Apple dictation instead
+		// of reporting the selected model missing entirely.
+		if m.tinyasrPack() && s.downloaded(m) && fileExists(s.tinyasrVadPath()) {
 			model.Path = s.tinyasrPackDir(m)
 		}
 		result.Models = append(result.Models, model)

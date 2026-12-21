@@ -12,6 +12,27 @@ import (
 
 const tinyasrVersion = "1"
 
+// TinyASR (GPL-3.0) is deliberately not part of Orchestrator's build: no
+// TinyASR code is linked into or shipped with the Apache-2.0 daemon, desktop
+// app or dictation helper. Recognition runs in a separate user-installed
+// program (ao-tinyasr, built by the user from upstream TinyASR plus the
+// runner source in frontend/native/dictation-helper/tinyasr-runner) that the
+// helper drives over pipes. The runner is found at AO_TINYASR_BIN when set
+// to an absolute path, else at <root>/tinyasr/ao-tinyasr.
+const tinyasrRunnerEnv = "AO_TINYASR_BIN"
+
+func (s *Service) tinyasrRunnerPath() string {
+	if p := os.Getenv(tinyasrRunnerEnv); p != "" && filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(s.root, "tinyasr", "ao-tinyasr")
+}
+
+func (s *Service) tinyasrRunnerInstalled() bool {
+	info, err := os.Stat(s.tinyasrRunnerPath())
+	return err == nil && !info.IsDir() && info.Mode().Perm()&0o111 != 0
+}
+
 func (s *Service) tinyasrPackDir(m modelSpec) string {
 	return filepath.Join(s.root, "models", "tinyasr", m.pack)
 }
