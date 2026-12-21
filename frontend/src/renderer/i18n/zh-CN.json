@@ -2789,7 +2789,7 @@
 	"shell.noProject": "无项目",
 	"shell.orchestrators": "编排器",
 	"shell.globalOrchestrator": "所有项目",
-	"shell.globalOrchestratorHint": "每个项目共用一个编排器",
+	"shell.globalOrchestratorHint": "所有项目共用的一个编排器",
 	"shell.orchestratorsOptions": "编排器选项",
 	"shell.resizeSections": "调整编排器和会话的大小",
 	"shell.sortBy": "排序方式",

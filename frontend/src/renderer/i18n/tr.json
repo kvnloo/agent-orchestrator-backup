@@ -3301,7 +3301,7 @@
 	"shell.noProject": "Proje yok",
 	"shell.orchestrators": "Orkestratörler",
 	"shell.globalOrchestrator": "Tüm projeler",
-	"shell.globalOrchestratorHint": "Her proje için tek bir orkestratör",
+	"shell.globalOrchestratorHint": "Tüm projeler için tek bir ortak orkestratör",
 	"shell.orchestratorsOptions": "Orkestratör seçenekleri",
 	"shell.resizeSections": "Orkestratörler ve Oturumlar boyutunu değiştirin",
 	"shell.sortBy": "Sırala",
