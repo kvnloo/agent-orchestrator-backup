@@ -78,9 +78,12 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 	const openAppLink = useAppLinkNavigation(remoteHostId);
 	const openInPanel = useContext(OpenSessionInPanel);
 	return useCallback((url: string) => {
-		fallback?.cancel();
 		const place = parseAppLink(url);
-		if (place) return openAppLink(place);
+		if (place) {
+			const opened = openAppLink(place);
+			if (opened) fallback?.cancel();
+			return opened;
+		}
 		const artifact = parseArtifactLink(url);
 		const target = parseSessionLink(url) ?? artifact;
 		if (!target) {
@@ -115,6 +118,7 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 			});
 			return false;
 		}
+		fallback?.cancel();
 		const mutationKey = ["resume-agent", remoteHostId ?? "local", resolved.sessionId];
 		if (resolved.isTerminated && !artifact && queryClient.isMutating({ mutationKey }) === 0) {
 			void queryClient.getMutationCache().build(queryClient, {
