@@ -3292,7 +3292,7 @@ const OrchestratorListRow = memo(function OrchestratorListRow({
 	}, [openOnMount, onOpened, rowKey]);
 	const indicatorLabel =
 		indicator === "quiet"
-			? (formatQuietActivityLabel(orchestrator?.activity, t) ?? t("activity.working"))
+			? (formatQuietActivityLabel(orchestrator?.activity, t) ?? t("activity.active"))
 			: indicator
 				? t(indicator === "attention" ? attentionLabelKey(orchestrator?.displayStatus) : ACTIVITY_LABEL_KEYS[indicator])
 				: null;
