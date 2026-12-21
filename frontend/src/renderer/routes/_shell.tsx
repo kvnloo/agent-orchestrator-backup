@@ -1659,7 +1659,17 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		};
 	}, [cloudBaseUrl, cloudUserId, cloudOrg?.id, cloudReady]);
 	const handleSessionDeepLink = useCallback(
-		(rawUrl: string, fromChat = false) => {
+		(rawUrl: string, source: "external" | "chat" | "pendingExternal" = "external") => {
+			// Main hands over ao-app://sessions/… (ao:// links arrive in that form too).
+			const link = rawUrl.replace(/^ao(?:-app)?:\/\//i, "ao://");
+			const artifact = parseArtifactLink(link);
+			const target = parseSessionLink(link) ?? artifact;
+			if (!target || target.sessionId === "." || target.sessionId === "..") {
+				useUiStore.getState().showGlobalToast(t("deepLink.sessionNotFound"));
+				return;
+			}
+			if (source === "external") chatLink.current = null;
+			const fromChat = source === "chat";
 			const slot = fromChat ? chatLink : externalLink;
 			const delivery: LinkDelivery = {};
 			slot.current = delivery;
@@ -1667,10 +1677,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				delivery.pending = rawUrl;
 				return;
 			}
-			// Main hands over ao-app://sessions/… (ao:// links arrive in that form too).
-			const link = rawUrl.replace(/^ao(?:-app)?:\/\//i, "ao://");
-			const artifact = parseArtifactLink(link);
-			const target = parseSessionLink(link) ?? artifact;
 			const finish = (action: () => void) => {
 				if (slot.current !== delivery) return;
 				if (!fromChat && chatLink.current) {
@@ -1688,7 +1694,6 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			const showMiss = (unavailable: boolean) => finish(() => {
 				useUiStore.getState().showGlobalToast(t(unavailable ? "deepLink.sessionHostUnavailable" : "deepLink.sessionNotFound"));
 			});
-			if (!target || target.sessionId === "." || target.sessionId === "..") return showMiss(false);
 			const holders = (entries: WorkspaceSummary[]) => entries.flatMap((entry) => {
 				const session = entry.id === target.projectId ? entry.sessions.find((candidate) => candidate.id === target.sessionId) : undefined;
 				return session ? [{ entry, lastUsed: sessionLastMessageTimestamp(session) }] : [];
@@ -1732,16 +1737,13 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 		},
 		[cancelSessionLink, cloudClient, cloudLookupPending, cloudOrg, cloudReady, navigate, remoteFailedHostIds, remoteHosts, sessionDeepLinksReady, t],
 	);
-	const openSessionLinkFallback = useLatestCallback((url: string) => handleSessionDeepLink(url, true));
+	const openSessionLinkFallback = useLatestCallback((url: string) => handleSessionDeepLink(url, "chat"));
 	const sessionLinkFallback = useMemo(() => ({ open: openSessionLinkFallback, cancel: cancelSessionLink }), [openSessionLinkFallback, cancelSessionLink]);
-	useEffect(() => aoBridge.app.onOpenSessionDeepLink((url) => {
-		chatLink.current = null;
-		handleSessionDeepLink(url);
-	}), [handleSessionDeepLink]);
+	useEffect(() => aoBridge.app.onOpenSessionDeepLink(handleSessionDeepLink), [handleSessionDeepLink]);
 	useEffect(() => {
 		if (!sessionDeepLinksReady) return;
-		if (chatLink.current?.pending) handleSessionDeepLink(chatLink.current.pending, true);
-		if (externalLink.current?.pending) handleSessionDeepLink(externalLink.current.pending);
+		if (chatLink.current?.pending) handleSessionDeepLink(chatLink.current.pending, "chat");
+		if (externalLink.current?.pending) handleSessionDeepLink(externalLink.current.pending, "pendingExternal");
 	}, [handleSessionDeepLink, sessionDeepLinksReady]);
 
 	useEffect(() => {
