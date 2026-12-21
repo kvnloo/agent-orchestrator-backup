@@ -261,6 +261,7 @@ export const WorkerListRow = memo(
 				pr,
 				machine: machine?.name,
 				updated,
+				nextStep: session.nextStep,
 				unreachable,
 				unread: workerUnread(session),
 			})}
@@ -278,6 +279,7 @@ export const WorkerListRow = memo(
 					readState={session.unread}
 					pr={pr}
 					updated={updated}
+					nextStep={session.nextStep}
 					harness={session.harness}
 					machine={machine}
 					unreachable={unreachable}
@@ -297,6 +299,7 @@ export const WorkerListRow = memo(
 					readState={session.unread}
 					pr={pr}
 					updated={updated}
+					nextStep={session.nextStep}
 					harness={session.harness}
 					machine={machine}
 					unreachable={unreachable}
@@ -385,6 +388,7 @@ function WorkerRowContents({
 	pr,
 	updated,
 	trailing,
+	nextStep,
 	harness,
 	machine,
 	unreachable = false,
@@ -407,6 +411,8 @@ function WorkerRowContents({
 	updated: string;
 	/** Takes the age's place at the title line's end, as a picked row's check. */
 	trailing?: ReactNode;
+	/** What happens next to the worker's PR work while its agent is not working. */
+	nextStep?: DashboardSession["nextStep"];
 	harness: DashboardSession["harness"];
 	machine?: { name: string; appearance: MachineAppearance };
 	unreachable?: boolean;
@@ -509,6 +515,14 @@ function WorkerRowContents({
 					</View>
 				) : null}
 			</View>
+			{/* What happens next to its PR work while the agent is not working,
+			    so a loop that will pick it up reads differently from a stall. It
+			    wraps rather than cut off what a person has to do. */}
+			{nextStep ? (
+				<Text testID="worker-next-step" style={[styles.meta, styles.shrink]}>
+					{nextStep}
+				</Text>
+			) : null}
 		</View>
 	);
 }
