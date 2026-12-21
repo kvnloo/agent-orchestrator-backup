@@ -1633,23 +1633,16 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 	const sessionDeepLinksReady = workspaceQuery.isSuccess && workspaceStartupState === "ready" && remoteWorkspaceLoadSettled;
 	const { isLoading: sharedCloudLoading } = useSharedCloudWorkspacesQuery();
 	const cloudLookupPending = cloudGateLoading || accountStatus === "loading" || cloudOrgLoading || sharedCloudLoading;
-	const externalLink = useRef({ pending: null as string | null, request: 0 });
-	const chatLink = useRef({ pending: null as string | null, request: 0 });
-	const cancelChatLink = useCallback(() => {
-		chatLink.current.request += 1;
-		chatLink.current.pending = null;
-	}, []);
-	const cancelExternalLink = useCallback(() => {
-		externalLink.current.request += 1;
-		externalLink.current.pending = null;
-	}, []);
+	type LinkDelivery = { pending?: string; deferred?: () => void };
+	const externalLink = useRef<LinkDelivery | null>(null);
+	const chatLink = useRef<LinkDelivery | null>(null);
 	const cancelSessionLink = useCallback(() => {
-		cancelChatLink();
-		cancelExternalLink();
-	}, [cancelChatLink, cancelExternalLink]);
+		chatLink.current = null;
+		externalLink.current = null;
+	}, []);
 	useEffect(() => router.subscribe("onBeforeNavigate", ({ hrefChanged }) => {
-		if (hrefChanged) cancelChatLink();
-	}), [cancelChatLink, router]);
+		if (hrefChanged && chatLink.current) cancelSessionLink();
+	}), [cancelSessionLink, router]);
 	const linkScope = useRef({ cloudBaseUrl, cloudUserId, orgId: cloudOrg?.id, cloudReady });
 	useLayoutEffect(() => {
 		const previous = linkScope.current;
@@ -1659,17 +1652,17 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			|| (previous.cloudUserId && previous.cloudUserId !== cloudUserId)
 			|| (previous.orgId && previous.orgId !== cloudOrg?.id)
 			|| (previous.cloudReady && !cloudReady)
-		) chatLink.current.pending = null;
+		) chatLink.current = null;
 		return () => {
-			chatLink.current.request += 1;
-			externalLink.current.request += 1;
+			if (!chatLink.current?.pending) chatLink.current = null;
+			if (!externalLink.current?.pending) externalLink.current = null;
 		};
 	}, [cloudBaseUrl, cloudUserId, cloudOrg?.id, cloudReady]);
 	const handleSessionDeepLink = useCallback(
 		(rawUrl: string, fromChat = false) => {
-			const delivery = fromChat ? chatLink.current : externalLink.current;
-			const request = ++delivery.request;
-			delivery.pending = null;
+			const slot = fromChat ? chatLink : externalLink;
+			const delivery: LinkDelivery = {};
+			slot.current = delivery;
 			if (!sessionDeepLinksReady) {
 				delivery.pending = rawUrl;
 				return;
@@ -1678,7 +1671,23 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 			const link = rawUrl.replace(/^ao(?:-app)?:\/\//i, "ao://");
 			const artifact = parseArtifactLink(link);
 			const target = parseSessionLink(link) ?? artifact;
-			const showMiss = (unavailable: boolean) => useUiStore.getState().showGlobalToast(t(unavailable ? "deepLink.sessionHostUnavailable" : "deepLink.sessionNotFound"));
+			const finish = (action: () => void) => {
+				if (slot.current !== delivery) return;
+				if (!fromChat && chatLink.current) {
+					delivery.deferred = action;
+					return;
+				}
+				slot.current = null;
+				action();
+				if (fromChat && externalLink.current?.deferred) {
+					const resume = externalLink.current.deferred;
+					externalLink.current = null;
+					resume();
+				}
+			};
+			const showMiss = (unavailable: boolean) => finish(() => {
+				useUiStore.getState().showGlobalToast(t(unavailable ? "deepLink.sessionHostUnavailable" : "deepLink.sessionNotFound"));
+			});
 			if (!target || target.sessionId === "." || target.sessionId === "..") return showMiss(false);
 			const holders = (entries: WorkspaceSummary[]) => entries.flatMap((entry) => {
 				const session = entry.id === target.projectId ? entry.sessions.find((candidate) => candidate.id === target.sessionId) : undefined;
@@ -1692,20 +1701,19 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				if (hostId && !remoteHosts.some((host) => host.hostId === hostId && host.status === "connected")) return showMiss(true);
 			}
 			const workspace = local[0]?.entry ?? remote.sort((a, b) => b.lastUsed - a.lastUsed)[0]?.entry;
-			const open = (projectId: string, sessionId: string, hostId?: string) => {
+			const open = (projectId: string, sessionId: string, hostId?: string) => finish(() => {
 				cancelSessionLink();
 				// Global settings hides the routed page; close it (its manual close path) so the session shows.
 				if (useUiStore.getState().settingsModal?.scope === "global") useUiStore.getState().closeSettings();
 				if (artifact) useUiStore.getState().requestWorkspaceFileOpen(sessionId, artifact.path, hostId, "artifact");
 				void navigate(sessionNavigateTarget(projectId, sessionId, hostId));
-			};
+			});
 			if (!workspace) {
 				// A failed host query settles the gate with that host's projects
 				// holding empty session lists, so a miss on such a project is
 				// "could not load", not "does not exist" (CodeRabbit round 4).
 				const missOnFailedHost = remoteFailedHostIds.some((hostId) =>
 					remoteWorkspacesRef.current.some((entry) => entry.hostId === hostId && entry.id === target.projectId));
-				if (fromChat && (cloudLookupPending || (cloudReady && cloudOrg))) cancelExternalLink();
 				if (cloudLookupPending) {
 					delivery.pending = rawUrl;
 					return;
@@ -1713,29 +1721,27 @@ const replacementErrorCount = Object.keys(orchestratorReplacementErrors).length;
 				if (!cloudReady) return showMiss(missOnFailedHost);
 				if (!cloudOrg) return showMiss(true);
 				void cloudClient.getSession(cloudOrg.id, target.sessionId).then(({ session }) => {
-					if (request !== delivery.request) return;
 					if (session.id === target.sessionId && session.projectId === target.projectId && session.orgId === cloudOrg.id) open(session.projectId, session.id);
 					else showMiss(missOnFailedHost);
 				}, (error: unknown) => {
-					if (request !== delivery.request) return;
 					showMiss(missOnFailedHost || !(error instanceof CloudCpError && error.status === 404));
 				});
 				return;
 			}
 			open(target.projectId, target.sessionId, workspace.hostId);
 		},
-		[cancelExternalLink, cancelSessionLink, cloudClient, cloudLookupPending, cloudOrg, cloudReady, navigate, remoteFailedHostIds, remoteHosts, sessionDeepLinksReady, t],
+		[cancelSessionLink, cloudClient, cloudLookupPending, cloudOrg, cloudReady, navigate, remoteFailedHostIds, remoteHosts, sessionDeepLinksReady, t],
 	);
 	const openSessionLinkFallback = useLatestCallback((url: string) => handleSessionDeepLink(url, true));
 	const sessionLinkFallback = useMemo(() => ({ open: openSessionLinkFallback, cancel: cancelSessionLink }), [openSessionLinkFallback, cancelSessionLink]);
 	useEffect(() => aoBridge.app.onOpenSessionDeepLink((url) => {
-		cancelChatLink();
+		chatLink.current = null;
 		handleSessionDeepLink(url);
-	}), [cancelChatLink, handleSessionDeepLink]);
+	}), [handleSessionDeepLink]);
 	useEffect(() => {
 		if (!sessionDeepLinksReady) return;
-		if (chatLink.current.pending) handleSessionDeepLink(chatLink.current.pending, true);
-		if (externalLink.current.pending) handleSessionDeepLink(externalLink.current.pending);
+		if (chatLink.current?.pending) handleSessionDeepLink(chatLink.current.pending, true);
+		if (externalLink.current?.pending) handleSessionDeepLink(externalLink.current.pending);
 	}, [handleSessionDeepLink, sessionDeepLinksReady]);
 
 	useEffect(() => {
