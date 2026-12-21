@@ -10229,6 +10229,13 @@ export interface components {
             terminalHandleId?: string;
             terminalTitle?: string;
             terminateOnPrMerge: boolean;
+            /**
+             * Format: int64
+             * @description Milliseconds the active turn has shown no output, tool activity, or hook events when turnStalled is true.
+             */
+            turnSilentForMs?: number;
+            /** @description Whether the active turn has been quiet past the silence threshold with no running tool. */
+            turnStalled?: boolean;
             unread: boolean;
             /** Format: date-time */
             updatedAt: string;
@@ -12844,6 +12851,13 @@ export interface components {
             terminalHandleId?: string;
             terminalTitle?: string;
             terminateOnPrMerge: boolean;
+            /**
+             * Format: int64
+             * @description Milliseconds the active turn has shown no output, tool activity, or hook events when turnStalled is true.
+             */
+            turnSilentForMs?: number;
+            /** @description Whether the active turn has been quiet past the silence threshold with no running tool. */
+            turnStalled?: boolean;
             /** Format: date-time */
             updatedAt: string;
             /** @enum {string} */
