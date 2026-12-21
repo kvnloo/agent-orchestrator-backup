@@ -13,6 +13,7 @@ import { ArtifactCommentChatContext, ThreadView, type ArtifactCommentChat, type 
 import { Button } from "../ui/button";
 import { ArtifactCommentsCountButton } from "./ArtifactCommentsCountButton";
 import { placeBeside, useArtifactOverlay } from "./artifact-overlay";
+import { useArtifactComments } from "./useArtifactComments";
 
 const HIGHLIGHT_NAME = "artifact-comment-pending";
 /** How long a view stays still before text it does not show counts as gone from the file. */
@@ -113,12 +114,13 @@ const threadDrafts = new Map<string, string>();
 /** A thread on an unpublished file, opened from its pin; Esc or a press elsewhere closes it. */
 export function ShownLocalNote({ className, comment, queue }: { className?: string; comment: PendingArtifactComment; queue: ArtifactCommentQueue }) {
 	const { t } = useTranslation();
-	const { canSend, key, owner } = queue;
+	const { canSend, key, owner, published } = queue;
 	const threadId = comment.id;
 	const local = queue.threads.find((thread) => thread.id === threadId);
 	const you = t("artifactComments.you");
-	const thread = useMemo(() => (local ? localThreadAsShared(local, you) : null), [local, you]);
+	const thread = useMemo(() => (published ? published.thread(threadId) ?? null : local ? localThreadAsShared(local, you) : null), [local, published, threadId, you]);
 	const actions = useMemo(() => {
+		if (published) return { ...published.actions, drafts: threadDrafts };
 		const store = () => useArtifactCommentsStore.getState();
 		return {
 			reply: async (id: string, body: string) => store().replyThread(key, id, body),
@@ -129,10 +131,15 @@ export function ShownLocalNote({ className, comment, queue }: { className?: stri
 			removesThread: true,
 			drafts: threadDrafts,
 		} as unknown as ArtifactThreadActions;
-	}, [key, threadId]);
+	}, [key, published, threadId]);
 	const chat = useMemo<ArtifactCommentChat | null>(() => (canSend ? {
-		addToChat: (id, commentId) => useArtifactCommentsStore.getState().addThreadToChat(key, id, commentId, heldArtifactNoteIds(owner.sessionId, owner.hostId)),
-	} : null), [canSend, key, owner]);
+		addToChat: (id, commentId) => {
+			const held = heldArtifactNoteIds(owner.sessionId, owner.hostId);
+			if (!published) return useArtifactCommentsStore.getState().addThreadToChat(key, id, commentId, held);
+			const shown = queue.threads.find((item) => item.id === id);
+			if (shown) useArtifactCommentsStore.getState().addSharedThreadToChat(key, owner, shown, commentId, held);
+		},
+	} : null), [canSend, key, owner, published, queue.threads]);
 	if (!thread) return null;
 	const quote = comment.place.kind === "selection" ? comment.place.quote : undefined;
 	return (
@@ -140,7 +147,7 @@ export function ShownLocalNote({ className, comment, queue }: { className?: stri
 		<div className={cn(selectionToolbarClass, "board-scrollbar max-h-[calc(100vh-2rem)] min-h-0 w-85 max-w-full flex-col flex-nowrap items-stretch gap-3 overflow-y-auto rounded-(--radius-overlay) p-3", className)} data-artifact-comment-ui="" data-local-thread-card="" data-testid="local-thread-card">
 			{quote ? <blockquote className="line-clamp-3 border-l-2 border-border-strong pl-2.5 text-xs leading-5 break-words text-muted-foreground">{quote}</blockquote> : null}
 			<ArtifactCommentChatContext.Provider value={chat}>
-				<ThreadView comments={actions} thread={thread} version={0} viewer={LOCAL_VIEWER} />
+				<ThreadView comments={actions} thread={thread} viewer={published?.viewer ?? LOCAL_VIEWER} />
 			</ArtifactCommentChatContext.Provider>
 		</div>
 	);
@@ -273,6 +280,7 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 	const { t } = useTranslation();
 	const queueKey = queue.key;
 	const comments = queue.comments;
+	const checkedLines = queue.checkedLines;
 	const toggleShown = useArtifactCommentsStore((state) => state.toggleShown);
 	const setOutdated = useArtifactCommentsStore((state) => state.setOutdated);
 	const shownId = useArtifactCommentsStore((state) => (state.shown?.key === queueKey ? state.shown.id : null));
@@ -286,6 +294,13 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 		const quoted = numbered.filter(({ comment }) => comment.place.kind === "selection");
 		// A code or JSON file's line notes, beside their first line while it is drawn.
 		const lined = numbered.filter(({ comment }) => comment.place.kind === "line");
+		// A line thread from an earlier published version is outdated once its line holds other text.
+		const checked = lined.filter(({ comment }) => checkedLines.has(comment.id) && comment.place.kind === "line" && comment.place.code);
+		const checkedIds = new Set(checked.map(({ comment }) => comment.id));
+		const withLines = (ids: readonly string[], changed: readonly string[] | null) => {
+			const known = changed ?? (useArtifactCommentsStore.getState().outdated[queueKey] ?? []).filter((id) => checkedIds.has(id));
+			return [...ids.filter((id) => !checkedIds.has(id)), ...known];
+		};
 		const { Highlight, registry } = highlights();
 		let frame = 0;
 		let settle = 0;
@@ -303,6 +318,15 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 		};
 		const place = () => {
 			watchRows();
+			// Lines are read only where they are drawn, in code view.
+			const changedLines = container.querySelector("diffs-container") ? checked.flatMap(({ comment }) => {
+				if (comment.place.kind !== "line" || !comment.place.code) return [];
+				const row = codeLineRow(container, comment.place.line);
+				// A line not drawn now keeps what was known of it.
+				if (!row) return (useArtifactCommentsStore.getState().outdated[queueKey] ?? []).includes(comment.id) ? [comment.id] : [];
+				const code = comment.place.code.replace(/\s+/g, "");
+				return !(row.textContent ?? "").replace(/\s+/g, "").includes(code) ? [comment.id] : [];
+			}) : null;
 			// The page's text is read once for every comment.
 			const index = quoted.length > 0 ? quoteIndex(container) : undefined;
 			const found = quoted.flatMap(({ comment, number }) => {
@@ -310,14 +334,17 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 				return range ? [{ id: comment.id, number, range }] : [];
 			});
 			// Code view (a shadow tree this search does not read) and a sorted table (rows out of order) decide nothing.
-			if (container.querySelector("diffs-container, [data-table-sorted]")) window.clearTimeout(settle);
+			if (container.querySelector("diffs-container, [data-table-sorted]")) {
+				window.clearTimeout(settle);
+				if (changedLines) setOutdated(queueKey, withLines(useArtifactCommentsStore.getState().outdated[queueKey] ?? [], changedLines));
+			}
 			// Once shown (not loading or an error), a quote the file no longer has makes its thread outdated.
 			else if (!container.querySelector("[data-file-panel-message]")) {
 				const placed = new Set(found.map(({ id }) => id));
 				const missing = quoted.filter(({ comment }) => !placed.has(comment.id));
 				const before = useArtifactCommentsStore.getState().outdated[queueKey] ?? [];
 				// Text drawn since is current at once; text not drawn yet is not outdated until known.
-				setOutdated(queueKey, before.filter((id) => missing.some(({ comment }) => comment.id === id)));
+				setOutdated(queueKey, withLines(before.filter((id) => missing.some(({ comment }) => comment.id === id)), changedLines));
 				window.clearTimeout(settle);
 				const pdf = container.querySelector("[data-pdf-document]");
 				if (pdf) {
@@ -335,11 +362,11 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 					}
 					if (pdfText !== undefined) {
 						const text = pdfText;
-						setOutdated(queueKey, missing.flatMap(({ comment }) => (comment.place.kind === "selection" && !text.includes(comment.place.quote.replace(/\s+/g, "")) ? [comment.id] : [])));
+						setOutdated(queueKey, withLines(missing.flatMap(({ comment }) => (comment.place.kind === "selection" && !text.includes(comment.place.quote.replace(/\s+/g, "")) ? [comment.id] : [])), changedLines));
 					}
 				} else if (missing.length > 0) {
 					// A view still drawing after its text arrived: outdated once it has settled.
-					settle = window.setTimeout(() => setOutdated(queueKey, missing.map(({ comment }) => comment.id)), OUTDATED_SETTLE_MS);
+					settle = window.setTimeout(() => setOutdated(queueKey, withLines(missing.map(({ comment }) => comment.id), changedLines)), OUTDATED_SETTLE_MS);
 				}
 			}
 			if (Highlight && registry) {
@@ -387,7 +414,7 @@ export function LocalArtifactCommentMarks({ containerRef, queue }: { containerRe
 			resize?.disconnect();
 			highlights().registry?.delete(HIGHLIGHT_NAME);
 		};
-	}, [comments, containerRef, queueKey, setOutdated]);
+	}, [checkedLines, comments, containerRef, queueKey, setOutdated]);
 	useEffect(() => () => setOutdated(queueKey, []), [queueKey, setOutdated]);
 	const container = containerRef.current;
 	const shownIndex = shownId ? comments.findIndex((comment) => comment.id === shownId) : -1;
@@ -438,7 +465,8 @@ export function UnplacedNoteBox({ comment, queue }: { comment: PendingArtifactCo
 	useDismissShown(boxRef, true);
 	const { available: zoomable } = useArtifactZoomState(useArtifactZoomController());
 	// Above the bar at the foot of the file: the zoom controls, and the threads' controls any thread brings.
-	const footer = useArtifactCommentsStore((state) => (state.pending[queue.key]?.threads?.length ?? 0) > 0);
+	// The bar also shows for threads only kept here on a published file.
+	const footer = queue.threads.length + (queue.published?.keptHere ?? 0) > 0;
 	return (
 		<div className={cn("pointer-events-none absolute inset-x-0 top-4 z-10 flex items-end justify-center px-3", zoomable || footer ? "bottom-14" : "bottom-4")} data-artifact-comment-ui="">
 			{/* As wide as chat's box, or the view where a narrow panel holds less; no taller than the view. */}
@@ -449,10 +477,12 @@ export function UnplacedNoteBox({ comment, queue }: { comment: PendingArtifactCo
 	);
 }
 
-/** An unpublished file's Comments button: toggles comment mode, with its count of open threads. */
-export function LocalArtifactCommentsButton({ queueKey }: { queueKey: string }) {
+/** A file's Comments button: toggles comment mode, with its count of open threads, here or on its published link (`slug`). */
+export function LocalArtifactCommentsButton({ queueKey, slug = null }: { queueKey: string; slug?: string | null }) {
 	const { t } = useTranslation();
-	const count = useArtifactCommentsStore((state) => state.pending[queueKey]?.threads?.filter((thread) => !thread.resolvedAt).length ?? 0);
+	const localCount = useArtifactCommentsStore((state) => state.pending[queueKey]?.threads?.filter((thread) => !thread.resolvedAt).length ?? 0);
+	const { openCount } = useArtifactComments(slug, { enabled: Boolean(slug) });
+	const count = slug ? openCount : localCount;
 	const picking = useArtifactCommentsStore((state) => state.pickingFor === queueKey);
 	const setPicking = useArtifactCommentsStore((state) => state.setPicking);
 	const label = t(picking ? "artifactComments.local.pickOff" : "artifactComments.local.pickOn");

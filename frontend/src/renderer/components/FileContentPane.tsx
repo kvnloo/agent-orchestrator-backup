@@ -168,7 +168,7 @@ export function FileContentPane({
 	const annotation = useMemo<FileAnnotationModel>(() => feedbackOff
 		? { ...annotationProp, targets: [], begin: () => {}, submit: async () => {} }
 		: annotationProp, [annotationProp, feedbackOff]);
-	// A comment already open on the file when its session is archived is closed.
+	// A comment already open on a file that no longer takes new ones is closed.
 	// Memory panes share the annotation store by path, so never let a memory
 	// pane cancel an open workspace comment on a same-named file.
 	useEffect(() => {

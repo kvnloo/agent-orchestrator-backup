@@ -52,7 +52,7 @@ export function takeSessionArtifactComments(sessionId: string, hostId: string | 
 		entries.flatMap(({ artifact, notes }, index) => (chosen[index] ? [{
 			path: artifact.path,
 			name: artifact.name,
-			comments: notes.slice(0, chosen[index]).flatMap(({ place }, at) => parts[index]![at]!.map((feedback) => ({ place, feedback }))),
+			comments: notes.slice(0, chosen[index]).flatMap(({ place, shared }, at) => parts[index]![at]!.map((feedback) => ({ place, feedback, shared }))),
 		}] : [])),
 		typed,
 		maxBytes,
@@ -80,7 +80,7 @@ export function takeSessionArtifactComments(sessionId: string, hostId: string | 
 }
 
 function noteMessage(artifact: PendingArtifact, note: PendingArtifactComment, parts: readonly string[], maxBytes: number) {
-	return formatArtifactBatchesWithMessage([{ path: artifact.path, name: artifact.name, comments: parts.map((feedback) => ({ place: note.place, feedback })) }], "", maxBytes);
+	return formatArtifactBatchesWithMessage([{ path: artifact.path, name: artifact.name, comments: parts.map((feedback) => ({ place: note.place, feedback, shared: note.shared })) }], "", maxBytes);
 }
 
 function fitsOneMessage(artifact: PendingArtifact, note: PendingArtifactComment, maxBytes: number): boolean {

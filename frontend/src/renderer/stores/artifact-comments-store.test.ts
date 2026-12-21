@@ -31,6 +31,29 @@ describe("artifact comments store", () => {
 		useArtifactCommentsStore.setState({ pending: {}, sending: [], pickingFor: null, shown: null });
 	});
 
+	it("drops an unpublished file's link-thread notes, but one a message carries or holds, and its own notes", () => {
+		const store = useArtifactCommentsStore.getState();
+		const key = artifactCommentsKey("sess-drop", "plan.md");
+		const owner = { sessionId: "sess-drop", path: "plan.md", name: "plan.md" };
+		const linkThread = (id: string) => ({ id, place: { kind: "file" as const }, createdAt: "2026-12-21T00:00:00Z", comments: [{ id: `c-${id}`, body: `Body ${id}`, createdAt: "2026-12-21T00:00:00Z", author: "Sam" }] });
+		for (const id of ["gone", "going", "held", "other"]) store.addSharedThreadToChat(key, owner, linkThread(id));
+		store.add(key, owner, { place: { kind: "file" }, feedback: "Mine" });
+		const noteOf = (threadId: string) => useArtifactCommentsStore.getState().pending[key]!.comments.find((note) => note.threadId === threadId)!.id;
+		store.markSending([noteOf("going")]);
+		store.setShown({ key, id: "gone" });
+
+		store.dropSharedNotes(key, new Set([noteOf("held")]));
+		const left = useArtifactCommentsStore.getState().pending[key]!.comments;
+		expect(left.map((note) => note.threadId ?? note.feedback)).toEqual(["going", "held", "Mine"]);
+		expect(useArtifactCommentsStore.getState().shown).toBeNull();
+
+		// A card shown for something else stays.
+		store.addSharedThreadToChat(key, owner, linkThread("again"));
+		store.setShown({ key, id: "elsewhere" });
+		store.dropSharedNotes(key);
+		expect(useArtifactCommentsStore.getState().shown).toEqual({ key, id: "elsewhere" });
+	});
+
 	it("shows no thread once it is resolved, deleted or moved to a page", () => {
 		const store = useArtifactCommentsStore.getState();
 		const key = artifactCommentsKey("sess-shown", "plan.md");

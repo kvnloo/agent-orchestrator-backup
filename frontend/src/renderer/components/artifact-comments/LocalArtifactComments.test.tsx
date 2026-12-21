@@ -1,6 +1,7 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render as baseRender, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { createElement, useEffect, useRef, type ReactNode } from "react";
+import { createElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useArtifactCommentQueue } from "../../hooks/useArtifactCommentQueue";
 import { registerPdfDocumentText } from "../../lib/pdf-document-text";
@@ -8,6 +9,14 @@ import { artifactCommentsKey, useArtifactCommentsStore } from "../../stores/arti
 import { TableFileView } from "../TableFileView";
 import { TooltipProvider } from "../ui/tooltip";
 import { LocalArtifactCommentMarks, revealRange, stackPins, useDismissShown } from "./LocalArtifactComments";
+
+const testQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function QueryWrapper({ children }: { children: ReactNode }) {
+	const [client] = useState(testQueryClient);
+	return createElement(QueryClientProvider, { client }, children);
+}
+const render = ((ui: ReactElement, options?: Parameters<typeof baseRender>[1]) => baseRender(ui, { wrapper: QueryWrapper, ...options })) as typeof baseRender;
+
 
 const KEY = artifactCommentsKey("sess-pdf", "report.pdf");
 

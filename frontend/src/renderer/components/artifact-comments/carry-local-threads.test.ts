@@ -31,17 +31,19 @@ function fakeClient(failOn?: string, version = 4) {
 describe("carryLocalThreads", () => {
 	afterEach(() => useArtifactCommentsStore.setState({ pending: {}, sending: [] }));
 
-	it("keeps an image box's place, and puts a comment on text on the whole page quoting it", () => {
+	it("keeps an image box's place, and keeps the text a comment is on in its anchor, not its body", async () => {
 		const anchor = imageCommentAnchor({ x: 0.1, y: 0.1, w: 0.2, h: 0.2 });
 		const media = { id: "a", createdAt: "", place: { kind: "media" as const, anchor }, comments: [{ id: "c", body: "Crop", createdAt: "" }] };
-		expect(publishedThreadStart(media, EMPTY, "plan.md")).toEqual({ anchor, body: "Crop" });
+		expect(await publishedThreadStart(media, EMPTY, "plan.md")).toEqual({ anchor, body: "Crop" });
 		// A pin with no comment, only replies, still makes a thread on the link.
-		expect(publishedThreadStart({ ...media, comments: [{ id: "c", body: " ", createdAt: "" }] }, EMPTY, "plan.md")).toEqual({ anchor, body: EMPTY });
+		expect(await publishedThreadStart({ ...media, comments: [{ id: "c", body: " ", createdAt: "" }] }, EMPTY, "plan.md")).toEqual({ anchor, body: EMPTY });
 		const text = { id: "b", createdAt: "", place: { kind: "selection" as const, quote: "Ship on Friday." }, comments: [{ id: "c", body: "Which Friday?", createdAt: "" }] };
-		expect(publishedThreadStart(text, EMPTY, "plan.md")).toEqual({
-			anchor: { path: "body", tag: "body", textHash: "e3b0c44298fc1c14", excerpt: "Ship on Friday." },
-			body: "> Ship on Friday.\n\nWhich Friday?",
+		const start = await publishedThreadStart(text, EMPTY, "plan.md");
+		expect(start).toEqual({
+			anchor: { path: "body", tag: "body", textHash: "e3b0c44298fc1c14", excerpt: "Ship on Friday.", quote: "Ship on Friday." },
+			body: "Which Friday?",
 		});
+		expect(isArtifactCommentAnchor(start.anchor)).toBe(true);
 	});
 
 	it.each([
@@ -127,15 +129,25 @@ describe("carryLocalThreads", () => {
 		expect(useArtifactCommentsStore.getState().pending[key]?.threads).toHaveLength(2);
 	});
 
-	it("shortens the quote, never the comment, to fit the body limit", () => {
+	it("shortens a long quote to what an anchor holds, never the comment", async () => {
+		const comment = "x".repeat(5000);
+		const thread = { id: "b", createdAt: "", place: { kind: "selection" as const, quote: "q".repeat(1500) }, comments: [{ id: "c", body: comment, createdAt: "" }] };
+		const { anchor, body } = await publishedThreadStart(thread, EMPTY, "plan.md");
+		expect(body).toBe(comment);
+		expect(anchor.quote).toBe("q".repeat(1200));
+		expect(anchor.excerpt.length).toBeLessThanOrEqual(120);
+		expect(isArtifactCommentAnchor(anchor)).toBe(true);
+	});
+
+	it("shortens the quote of a picture's source, never the comment, to fit the body limit", async () => {
 		const comment = "x".repeat(4990);
-		const thread = { id: "b", createdAt: "", place: { kind: "selection" as const, quote: "Ship on Friday." }, comments: [{ id: "c", body: comment, createdAt: "" }] };
-		const { body } = publishedThreadStart(thread, EMPTY, "plan.md");
+		const thread = { id: "b", createdAt: "", place: { kind: "line" as const, line: 2, code: "<rect width=\"10\"/>" }, comments: [{ id: "c", body: comment, createdAt: "" }] };
+		const { body } = await publishedThreadStart(thread, EMPTY, "chart.svg");
 		expect(body.endsWith(comment)).toBe(true);
 		expect(body.length).toBeLessThanOrEqual(5000);
-		expect(body.startsWith("> Ship…\n\n")).toBe(true);
+		expect(body.startsWith("> <rect…\n\n")).toBe(true);
 		const full = { ...thread, comments: [{ id: "c", body: "y".repeat(5000), createdAt: "" }] };
-		expect(publishedThreadStart(full, EMPTY, "plan.md").body).toBe("y".repeat(5000));
+		expect((await publishedThreadStart(full, EMPTY, "chart.svg")).body).toBe("y".repeat(5000));
 	});
 
 	it("keeps a thread replied to while it was being carried, so the reply is not lost", async () => {

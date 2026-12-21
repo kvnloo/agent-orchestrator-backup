@@ -21,14 +21,15 @@ const PANEL = "rounded-lg border border-(--color-border-overlay) bg-overlay text
 /** Send N in chat sends every open thread on this file to the session's agent now. */
 export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQueue }) {
 	const { t } = useTranslation();
-	const { canSend, key, send, threads } = queue;
+	const { canSend, key, published, send, setResolved, threads } = queue;
 	const placeLabel = useCommentPlaceLabel();
 	const setShown = useArtifactCommentsStore((state) => state.setShown);
 	const shownId = useArtifactCommentsStore((state) => (state.shown?.key === key ? state.shown.id : null));
 	const outdated = useArtifactCommentsStore((state) => state.outdated[key] ?? NO_IDS);
 	// The viewer's bar at the bottom (its zoom controls) takes the threads' controls; without one they draw their own.
 	const bar = useArtifactBar();
-	const shownInBar = threads.length > 0;
+	const keptHere = published?.keptHere ?? 0;
+	const shownInBar = threads.length + keptHere > 0;
 	const setBarThreads = bar?.setThreads;
 	useEffect(() => {
 		if (!setBarThreads) return;
@@ -97,7 +98,17 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 		const timer = setTimeout(() => setStatus("idle"), SENT_SHOWN_MS);
 		return () => clearTimeout(timer);
 	}, [status]);
-	if (threads.length === 0) return null;
+	const [moving, setMoving] = useState(false);
+	if (!shownInBar) return null;
+	const moveHere = async () => {
+		if (!published || moving) return;
+		setMoving(true);
+		setError("");
+		const { failed, partial } = await published.moveHere().catch(() => ({ failed: keptHere, partial: 0 }));
+		setMoving(false);
+		if (failed > partial) setError(t("artifacts.share.keepThreadsFailed", { count: failed - partial }));
+		else if (partial > 0) setError(t("artifacts.share.keepThreadsPartly", { count: partial }));
+	};
 	const sendAll = async () => {
 		if (status === "sending" || !canSend) return;
 		setError("");
@@ -144,7 +155,7 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 					{body}
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<Button aria-label={t("artifactComments.reopen")} onClick={() => useArtifactCommentsStore.getState().setThreadResolved(key, thread.id, false)} size="icon-xs" type="button" variant="quiet">
+							<Button aria-label={t("artifactComments.reopen")} onClick={() => setResolved(thread.id, false)} size="icon-xs" type="button" variant="quiet">
 								<RotateCcw aria-hidden="true" className="size-icon-sm" />
 							</Button>
 						</TooltipTrigger>
@@ -184,6 +195,13 @@ export function LocalArtifactThreadsFooter({ queue }: { queue: ArtifactCommentQu
 						{openThreads.map((thread, index) => row(thread, index + 1))}
 						{showResolved ? resolved.map((thread) => row(thread, null)) : null}
 					</div>
+					{/* A published file's threads still only on this computer, kept back at publish or not taken by the link. */}
+					{keptHere > 0 ? (
+						<div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-1.5" data-testid="threads-kept-here">
+							<span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("artifacts.share.moveThreadsHint", { count: keptHere })}</span>
+							<Button loading={moving} onClick={() => void moveHere()} size="xs" type="button" variant="secondary">{t("artifacts.share.moveThreads")}</Button>
+						</div>
+					) : null}
 					{error ? <p className="shrink-0 border-t border-border px-3 py-1.5 text-xs text-error" role="alert">{error}</p> : null}
 				</div>
 			) : null}
