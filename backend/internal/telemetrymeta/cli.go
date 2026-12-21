@@ -94,6 +94,7 @@ var legacyActorlessUserCLICommands = map[string]struct{}{
 	"ao account switch":                         {},
 	"ao agent":                                  {},
 	"ao agent ls":                               {},
+	"ao report log":                             {},
 	"ao automation":                             {},
 	"ao automation create":                      {},
 	"ao automation delete":                      {},
