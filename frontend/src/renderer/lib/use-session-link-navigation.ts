@@ -1,6 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useCallback, useContext, useMemo, useRef, useSyncExternalStore } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from "react";
 import { useRestoreSession } from "../hooks/useRestoreSession";
 import { cloudProjectsQueryKey, sharedCloudWorkspacesQueryKey, useCloudProjectsQuery, useCloudSessionsQuery, remoteWorkspaceQueryKey, toCloudWorkspace, useWorkspaceQuery, workspaceQueryOptions } from "../hooks/useWorkspaceQuery";
 import { useCloudOrg } from "../hooks/useCloudOrg";
@@ -12,6 +12,8 @@ import { anchorSpells, currentSettingsNavigation, missingAnchorNotice, parseAppL
 import { OpenSessionInPanel } from "./bot-navigation";
 import { projectNavigateTarget, useNavigateToSession } from "./navigate-to-session";
 import { parseArtifactLink, parseSessionLink, resolveSessionLink } from "./session-links";
+
+export const SessionLinkFallbackContext = createContext<{ open: (url: string) => void; cancel: () => void } | null>(null);
 
 export type SessionLinkSource = {
 	ready: boolean;
@@ -67,6 +69,7 @@ export function useSessionLinkSource(sourceHostId?: string, sourceKind?: "cloud"
 export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cloud"): (url: string) => boolean {
 	const remoteHostId = sourceHostId && sourceHostId !== LOCAL_HOST ? sourceHostId : undefined;
 	const source = useSessionLinkSource(sourceHostId, sourceKind);
+	const fallback = useContext(SessionLinkFallbackContext);
 	const navigateToSession = useNavigateToSession();
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const requestWorkspaceFileOpen = useUiStore((state) => state.requestWorkspaceFileOpen);
@@ -75,6 +78,7 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 	const openAppLink = useAppLinkNavigation(remoteHostId);
 	const openInPanel = useContext(OpenSessionInPanel);
 	return useCallback((url: string) => {
+		fallback?.cancel();
 		const place = parseAppLink(url);
 		if (place) return openAppLink(place);
 		const artifact = parseArtifactLink(url);
@@ -98,6 +102,10 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 			return false;
 		}
 		const resolved = resolveSessionLink(url, source.workspaces);
+		if (!resolved && !artifact && !remoteHostId && fallback) {
+			fallback.open(url);
+			return true;
+		}
 		if (!resolved) {
 			showGlobalToast("That session is missing or is not accessible in this Orchestrator workspace.", undefined, {
 				tone: "error",
@@ -129,7 +137,7 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 		if (remoteHostId) navigateToSession(resolved.projectId, resolved.sessionId, remoteHostId);
 		else navigateToSession(resolved.projectId, resolved.sessionId);
 		return true;
-	}, [navigateToSession, openAppLink, openInPanel, queryClient, remoteHostId, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source, sourceKind]);
+	}, [fallback, navigateToSession, openAppLink, openInPanel, queryClient, remoteHostId, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source, sourceKind]);
 }
 
 type KnownProjects = { find: (id: string) => AppLinkProject | undefined; complete: boolean };
