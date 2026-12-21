@@ -3290,13 +3290,17 @@ const OrchestratorListRow = memo(function OrchestratorListRow({
 		onOpened(rowKey);
 		openRef.current();
 	}, [openOnMount, onOpened, rowKey]);
+	const indicatorLabel =
+		indicator === "quiet"
+			? (formatQuietActivityLabel(orchestrator?.activity, t) ?? t("activity.working"))
+			: indicator
+				? t(indicator === "attention" ? attentionLabelKey(orchestrator?.displayStatus) : ACTIVITY_LABEL_KEYS[indicator])
+				: null;
 	const activity = busy
 		? t("shell.activityWorking")
 		: !orchestrator
 			? t("shell.orchestratorNotStarted")
-			: indicator
-				? t(indicator === "attention" ? attentionLabelKey(orchestrator.displayStatus) : ACTIVITY_LABEL_KEYS[indicator])
-				: t("activity.idle");
+			: (indicatorLabel ?? t("activity.idle"));
 	const detailText = busy
 		? t("shell.activityWorking")
 		: !orchestrator
@@ -3305,9 +3309,7 @@ const OrchestratorListRow = memo(function OrchestratorListRow({
 				? lastMessage.text
 				: lastMessage?.attachmentsOnly
 					? t("chat.unsent.attachmentsOnly")
-					: indicator
-						? t(indicator === "attention" ? attentionLabelKey(orchestrator.displayStatus) : ACTIVITY_LABEL_KEYS[indicator])
-						: null;
+					: indicatorLabel;
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [contextMenuOpen, setContextMenuOpen] = useState(false);
 	const dragging = Boolean(reorder?.isDragging || listIsDragging);
