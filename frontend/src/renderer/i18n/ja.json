@@ -2804,6 +2804,8 @@
 	"shell.sessions": "セッション",
 	"shell.noProject": "プロジェクトなし",
 	"shell.orchestrators": "オーケストレーター",
+	"shell.globalOrchestrator": "すべてのプロジェクト",
+	"shell.globalOrchestratorHint": "すべてのプロジェクト向けのオーケストレーター1つ",
 	"shell.orchestratorsOptions": "オーケストレーターのオプション",
 	"shell.resizeSections": "オーケストレーターとセッションのサイズを変更",
 	"shell.sortBy": "並べ替え",

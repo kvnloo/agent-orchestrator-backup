@@ -2862,6 +2862,8 @@
 	"shell.sessions": "Sesiones",
 	"shell.noProject": "Sin proyecto",
 	"shell.orchestrators": "Orquestadores",
+	"shell.globalOrchestrator": "Todos los proyectos",
+	"shell.globalOrchestratorHint": "Un orquestador para cada proyecto",
 	"shell.orchestratorsOptions": "Opciones de orquestadores",
 	"shell.resizeSections": "Cambiar el tamaño de Orquestadores y Sesiones",
 	"shell.sortBy": "Ordenar por",

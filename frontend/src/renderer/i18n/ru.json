@@ -3343,6 +3343,8 @@
 	"shell.sessions": "Сессии",
 	"shell.noProject": "Без проекта",
 	"shell.orchestrators": "Оркестраторы",
+	"shell.globalOrchestrator": "Все проекты",
+	"shell.globalOrchestratorHint": "Один оркестратор на все проекты",
 	"shell.orchestratorsOptions": "Параметры оркестраторов",
 	"shell.resizeSections": "Изменить размер разделов оркестраторов и сессий",
 	"shell.sortBy": "Сортировка",

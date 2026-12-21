@@ -3339,6 +3339,8 @@
 	"shell.sessions": "Sessions",
 	"shell.noProject": "No project",
 	"shell.orchestrators": "Orchestrators",
+	"shell.globalOrchestrator": "All projects",
+	"shell.globalOrchestratorHint": "One orchestrator for every project",
 	"shell.orchestratorsOptions": "Orchestrator options",
 	"shell.resizeSections": "Resize Orchestrators and Sessions",
 	"shell.sortBy": "Sort by",

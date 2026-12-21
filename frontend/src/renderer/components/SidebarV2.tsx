@@ -45,6 +45,7 @@ import {
 	ArrowLeft,
 	MessagesSquare,
 	FolderPlus,
+	Globe,
 	MoreHorizontal,
 } from "@/components/app-icons";
 import {
@@ -1403,7 +1404,7 @@ export const SidebarV2 = memo(function SidebarV2({
 				<SidebarGroup className="min-h-0 flex-1 p-0">
 					{/* Tree (project-sidebar__tree) */}
 					<SidebarGroupContent
-						className="sidebar-sections-container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] auto-rows-[minmax(0,auto)] content-start group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:flex-col"
+						className="sidebar-sections-container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] auto-rows-[minmax(2.25rem,auto)] content-start group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:flex-col"
 					>
 						{/* The create-project flow stays mounted out of sight so it keeps
 						    owning ⌘N on every route; the strip's ⋯ menu opens it on request. */}
@@ -2645,6 +2646,59 @@ function scratchpadSummary(name: string): Pick<WorkspaceSummary, "id" | "name" |
  * that follow. The project it starts for is in the tooltip and the
  * accessible name, and on the second line when Detailed.
  */
+/**
+ * The global orchestrator's row, pinned above the per-project list: one
+ * projectless orchestrator that coordinates work across every project.
+ * Clicking ensures it exists (the spawn is idempotent) and opens it.
+ */
+function GlobalOrchestratorRow({
+	detailed,
+	active,
+	busy,
+	onOpen,
+}: {
+	detailed: boolean;
+	active: boolean;
+	busy: boolean;
+	onOpen: () => void;
+}) {
+	const { t } = useTranslation();
+	const label = t("shell.globalOrchestrator");
+	return (
+		<div className={cn("group/orch-global relative flex items-center", detailed ? "h-12" : "h-8")} data-global-orchestrator-row="">
+			<Tooltip>
+				<TooltipTrigger asChild>
+					<Pressable
+						aria-label={label}
+						aria-busy={busy || undefined}
+						className={cn(
+							NAV_ROW_HIGHLIGHT_HOST_CLASS,
+							"flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-2 text-left text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+							active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+							detailed && DETAILED_ROW_REACH_CLASS,
+							detailed ? "pl-2.5" : "pl-1.5",
+						)}
+						data-telemetry-id="sidebar.global_orchestrator"
+						disabled={busy}
+						onClick={onOpen}
+						type="button"
+					>
+						<NavRowHighlight active={active} />
+						<span aria-hidden="true" className={cn("relative z-[1] grid shrink-0 place-items-center", detailed ? "size-7" : "size-5.5")}>
+							{busy ? <LoaderCircle className="size-icon-md animate-spin" /> : <Globe className="size-icon-md" />}
+						</span>
+						<span className="relative z-[1] flex min-w-0 flex-1 flex-col">
+							<span className="truncate">{label}</span>
+							{detailed ? <span className="truncate text-caption text-passive">{t("shell.globalOrchestratorHint")}</span> : null}
+						</span>
+					</Pressable>
+				</TooltipTrigger>
+				<TooltipContent side="right">{t("shell.globalOrchestratorHint")}</TooltipContent>
+			</Tooltip>
+		</div>
+	);
+}
+
 function OrchestratorStarterRow({
 	project,
 	detailed,
@@ -2838,6 +2892,33 @@ function OrchestratorsSection({
 				localAddable.find((project) => project.id === activeProjectId) ??
 				localAddable.find((project) => project.id === lastProjectId(localAddable)) ??
 				localAddable[0]);
+	// The global orchestrator is projectless, so it rides in the standalone
+	// workspace's sessions; its row is active while its page is open.
+	const globalOrchestrator = useMemo(() => {
+		// Local only: the row spawns and navigates on this machine, so a
+		// remote host's projectless orchestrator must not light it up.
+		const standalone = allProjects.find((project) => project.id === STANDALONE_WORKSPACE_ID && !project.hostId);
+		return standalone ? newestActiveOrchestrator(standalone.sessions) : undefined;
+	}, [allProjects]);
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
+	const [globalSpawning, setGlobalSpawning] = useState(false);
+	const openGlobalOrchestrator = useCallback(async () => {
+		if (globalSpawning) return;
+		setGlobalSpawning(true);
+		try {
+			const sessionId = await spawnOrchestrator("", "sidebar");
+			await queryClient.invalidateQueries({ queryKey: workspaceQueryKey });
+			void navigate(sessionNavigateTarget(undefined, sessionId));
+		} catch (err) {
+			console.error("Failed to spawn global orchestrator:", err);
+			showGlobalToast(t("shell.globalOrchestrator"), err instanceof Error ? err.message : t("shell.couldNotSpawn"), "error");
+			void captureRendererException(err, { source: "orchestrator-open", operation: "open_global_orchestrator", surface: "sidebar" });
+		} finally {
+			setGlobalSpawning(false);
+		}
+	}, [globalSpawning, navigate, queryClient, showGlobalToast, t]);
 
 	return (
 		<div className="mb-2 flex min-h-0 flex-col overflow-hidden" data-orchestrators-section="">
@@ -2942,6 +3023,12 @@ function OrchestratorsSection({
 					<SortableContext items={listedIds} strategy={verticalListSortingStrategy}>
 						{/* The same space between rows as the session lists: 2px compact, 6px detailed. */}
 						<div className={cn("flex flex-col", density === "detailed" ? "gap-1.5" : "gap-0.5")}>
+							<GlobalOrchestratorRow
+								active={Boolean(globalOrchestrator && globalOrchestrator.id === activeSessionId)}
+								busy={globalSpawning}
+								detailed={density === "detailed"}
+								onOpen={() => void openGlobalOrchestrator()}
+							/>
 							{starter ? (
 								<OrchestratorStarterRow
 									detailed={density === "detailed"}
