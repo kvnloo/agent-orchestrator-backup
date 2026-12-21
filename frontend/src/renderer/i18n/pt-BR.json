@@ -2873,6 +2873,8 @@
 	"shell.archivedSessions": "Sessões arquivadas",
 	"shell.sessions": "Sessões",
 	"shell.orchestrators": "Orquestradores",
+	"shell.globalOrchestrator": "Todos os projetos",
+	"shell.globalOrchestratorHint": "Um orquestrador para cada projeto",
 	"shell.orchestratorsOptions": "Opções de orquestradores",
 	"shell.sortBy": "Ordenar por",
 	"shell.sortRecent": "Recentes",

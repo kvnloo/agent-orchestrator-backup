@@ -2815,6 +2815,8 @@
 	"shell.archivedSessions": "アーカイブ済みセッション",
 	"shell.sessions": "セッション",
 	"shell.orchestrators": "オーケストレーター",
+	"shell.globalOrchestrator": "すべてのプロジェクト",
+	"shell.globalOrchestratorHint": "すべてのプロジェクト向けのオーケストレーター1つ",
 	"shell.orchestratorsOptions": "オーケストレーターのオプション",
 	"shell.sortBy": "並べ替え",
 	"shell.sortRecent": "最近",
