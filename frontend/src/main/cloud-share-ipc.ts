@@ -21,6 +21,7 @@ import {
 	type CloudShareGrants,
 	type CloudShareInvite,
 	type CloudShareInspection,
+	type PublishedContent,
 	type CloudShareLinks,
 	type CloudSharePageFiles,
 	type CloudSharePublishResult,
@@ -31,6 +32,7 @@ import {
 } from "../shared/cloud-share";
 import {
 	CloudShareError,
+	HOST_SHARE_TIMEOUTS,
 	type CloudShareApi,
 	cloudSessionArtifactVersion,
 	type CloudSessionArtifact,
@@ -44,7 +46,10 @@ import {
 	type SharePageFeatures,
 	stageCloudSessionShareFiles,
 	type CloudSessionPageFilesResult,
+	hashHostShareFile,
+	hashShareFile,
 	type HostFetch,
+	type HostShareFileInfo,
 	hostShareFileUrl,
 	inspectHostShareFile,
 	inviteShareGrants,
@@ -60,6 +65,7 @@ import {
 	type PageFilesOutcome,
 	readShareFileText,
 	type ResolvedShareFile,
+	type ShareFileHash,
 	type ShareSnapshot,
 	shareFileFingerprint,
 	snapshotHostShareFile,
@@ -68,7 +74,7 @@ import {
 	unpublishShareLink,
 	uploadShare,
 } from "./cloud-share";
-import { type ShareLinkRecordStore, artifactRecordKey, shareAccess, shareRecordKey } from "./cloud-share-links";
+import { type PublishedPage, type ShareLinkRecordStore, artifactRecordKey, shareAccess, shareRecordKey } from "./cloud-share-links";
 import { includePageLibraries, libraryURL, type LibraryFetch } from "./cloud-share-libraries";
 import { browserLimitedVideoCodec } from "./share-video-codec";
 import { BATCHED_PAGE_FILE_LIMITS, collectPageFiles, findPageFiles, isSharePage, LISTED_PAGE_FILE_LIMITS, MAX_PAGE_FILES, pageImportMap, type PageExternalReference, type PageFilesOptions, type PageImportMapEntry, type PageFileSkip } from "./cloud-share-page-files";
@@ -404,6 +410,70 @@ function shareIdArgument(value: unknown): string {
 	return shareId;
 }
 
+/** What the file's link serves, to compare its bytes with; undefined when not asked. */
+function publishedContentArgument(options: unknown): PublishedContent | undefined {
+	const { size, sha256 } = ((options as { published?: unknown } | undefined)?.published ?? {}) as Partial<Record<keyof PublishedContent, unknown>>;
+	return typeof size === "number" && typeof sha256 === "string" && sha256 !== "" ? { size, sha256 } : undefined;
+}
+
+/** A file up to this size is read again for every comparison, which also tells a rewrite its version does not show. */
+const REREAD_SIZE = 1024 * 1024;
+
+/** A file as compared with its link: `key` names it on this computer, `version` tells one state of it from another. */
+interface ComparedFile {
+	key: string;
+	version: string;
+	size: number;
+	fingerprint: string;
+	/** A page may have been uploaded rewritten, to load the libraries copied with it. */
+	page: boolean;
+}
+
+/** Files' SHA-256 while the app runs: a large file, maybe on a remote host, is read once per version, not for every comment on it. */
+class FileContents {
+	private readonly hashes = new Map<string, { version: string; hash: Promise<ShareFileHash> }>();
+
+	/** The file's own content as it was just published. */
+	published(file: ComparedFile, taken: ShareSnapshot): void {
+		this.keep(file, Promise.resolve({ sha256: taken.sha256, fingerprint: taken.fingerprint }));
+	}
+
+	/**
+	 * Whether the file's bytes are the ones its link serves. A different size answers without reading it; a read that
+	 * fails, or of another version, leaves it unset. So does a page with other bytes than its link when `recorded`
+	 * is not of the copy the link serves: that copy may be this page, rewritten.
+	 */
+	async matches(published: PublishedContent, file: ComparedFile, recorded: PublishedPage | undefined, read: () => Promise<ShareFileHash>): Promise<Pick<CloudShareInspection, "contentMatches">> {
+		const source = recorded?.uploadedSha256 === published.sha256 ? recorded.pageSha256 : undefined;
+		const differs = file.page && source === undefined ? {} : { contentMatches: false };
+		if (source === undefined && file.size !== published.size) return differs;
+		const known = this.hashes.get(file.key);
+		const hash = known?.version === file.version ? known.hash : this.keep(file, read());
+		const found = await hash.catch(() => undefined);
+		if (found?.fingerprint !== file.fingerprint) return {};
+		return found.sha256 === (source ?? published.sha256) ? { contentMatches: true } : differs;
+	}
+
+	private keep(file: ComparedFile, hash: Promise<ShareFileHash>): Promise<ShareFileHash> {
+		if (file.size <= REREAD_SIZE) return hash;
+		const entry = { version: file.version, hash };
+		this.hashes.set(file.key, entry);
+		const forget = () => {
+			if (this.hashes.get(file.key) === entry) this.hashes.delete(file.key);
+		};
+		hash.then((found) => { if (found?.fingerprint !== file.fingerprint) forget(); }, forget);
+		return hash;
+	}
+}
+
+function localContent(resolved: ResolvedShareFile, fingerprint: string): ComparedFile {
+	return { key: resolved.realPath, version: `${fingerprint}:${resolved.ino}:${resolved.ctimeMs}`, size: resolved.size, fingerprint, page: isSharePage(resolved.name) };
+}
+
+function hostContent(file: CloudHostShareFile, info: HostShareFileInfo): ComparedFile {
+	return { key: JSON.stringify([file.hostId, file.sessionId, info.relativePath]), version: `${info.fingerprint}:${info.resolvedPath ?? ""}`, size: info.size, fingerprint: info.fingerprint, page: isSharePage(info.name) };
+}
+
 function isCloudFile(file: CloudShareFile): file is CloudSessionShareFile {
 	return file.source === "cloud" && typeof file.orgId === "string";
 }
@@ -525,12 +595,13 @@ function refusal(error: unknown): CloudSharePublishResult {
 
 export function registerCloudShareIpc(deps: CloudShareIpcDeps): void {
 	const inFlight = new Map<number, AbortController>();
+	const contents = new FileContents();
 
 	// A cloud session's file is named by its committed version: the
 	// fingerprint is its SHA-256, which the renderer already has from the
 	// session's artifact list, and the control plane refuses to share another
 	// version. Only when the renderer did not name it is the list read here.
-	const inspectCloudFile = async (file: CloudSessionShareFile, refresh = false, linkOnly = false): Promise<CloudShareInspection> => {
+	const inspectCloudFile = async (file: CloudSessionShareFile, refresh = false, linkOnly = false, published?: PublishedContent): Promise<CloudShareInspection> => {
 		const key = await cloudRecordKey(deps.records, file.baseUrl, file);
 		const listed = refresh || !file.fingerprint ? await cloudSessionArtifactVersion(deps, file.baseUrl, file) : undefined;
 		const name = listed?.name ?? (file.path.split("/").pop() || file.path);
@@ -542,6 +613,7 @@ export function registerCloudShareIpc(deps: CloudShareIpcDeps): void {
 			...(listed ? { size: listed.size } : {}),
 			unsupported: isUnplayableShareVideo(name),
 			fingerprint: listed?.sha256 ?? file.fingerprint ?? "",
+			...(published && (listed?.sha256 ?? file.fingerprint) ? { contentMatches: (listed?.sha256 ?? file.fingerprint) === published.sha256 } : {}),
 			...(shareId ? { shareId } : {}),
 			...(publishedFingerprint ? { publishedFingerprint } : {}),
 			...(pageFiles && await cloudPageFilesChangedOrUnknown(file, pageFiles) ? { pageFilesChanged: true } : {}),
@@ -750,7 +822,7 @@ export function registerCloudShareIpc(deps: CloudShareIpcDeps): void {
 		return changed;
 	};
 
-	const inspectHostFile = async (file: CloudHostShareFile, linkOnly = false): Promise<CloudShareInspection> => {
+	const inspectHostFile = async (file: CloudHostShareFile, linkOnly = false, published?: PublishedContent): Promise<CloudShareInspection> => {
 		const located = hostFile(file);
 		const info = await inspectHostShareFile(deps.fetchHost, located);
 		const key = await hostRecordKey(file, info.relativePath);
@@ -762,6 +834,7 @@ export function registerCloudShareIpc(deps: CloudShareIpcDeps): void {
 			size: info.size,
 			unsupported: isUnplayableShareVideo(info.name),
 			fingerprint: info.fingerprint,
+			...(published ? await contents.matches(published, hostContent(file, info), await deps.records.publishedPage(key), () => hashHostShareFile(deps.fetchHost, located)) : {}),
 			...(shareId ? { shareId } : {}),
 			...(publishedFingerprint ? { publishedFingerprint } : {}),
 			...(pageFiles && await hostPageFilesChanged(file, pageFiles, path.posix.dirname(info.resolvedPath ?? info.relativePath)) ? { pageFilesChanged: true } : {}),
@@ -965,7 +1038,8 @@ export function registerCloudShareIpc(deps: CloudShareIpcDeps): void {
 			const outcome = pageFiles ? pageFilesOutcome(pageFiles, result.pageFiles, (relativePath) => { pageFiles.fingerprints[relativePath] = ""; }) : isSharePage(located.name) ? UNSCANNED_PAGE_FILES : undefined;
 			// The link serves the page's files only when the control plane took them.
 			const served = pageFiles && result.pageFiles && !result.pageFiles.unsupported ? pageFiles.fingerprints : undefined;
-			await deps.records.set(key, result.share.id, taken.fingerprint, artifactShareUrl(result.share), shareAccess(result.share), served);
+			await deps.records.set(key, result.share.id, taken.fingerprint, artifactShareUrl(result.share), shareAccess(result.share), served, isSharePage(located.name) ? { pageSha256: taken.sha256, uploadedSha256: upload.sha256 } : undefined);
+			contents.published(hostContent(file, { ...expected, fingerprint: taken.fingerprint }), taken);
 			return { status: "published", share: result.share, replaced: result.replaced, ...(outcome ? { pageFiles: outcome } : {}) };
 		} finally {
 			// Each copy is removed on its own, and a failed removal never undoes a
@@ -981,23 +1055,27 @@ export function registerCloudShareIpc(deps: CloudShareIpcDeps): void {
 	// names. Read from this computer's record and the file's metadata (a cloud
 	// file's listed SHA-256): the file itself is never read.
 	// linkOnly reads the link alone, for a delete that unpublishes it: whether
-	// the page's files changed is not looked up.
+	// the page's files changed is not looked up. published also compares the
+	// file's bytes with what its link serves.
 	deps.ipcMain.handle("cloudShare:inspect", async (event, value: unknown, options?: unknown): Promise<CloudShareInspection> => {
 		requireMainFrame(event);
 		const file = shareFileArgument(value);
 		const linkOnly = (options as { linkOnly?: unknown } | undefined)?.linkOnly === true;
-		if (isCloudFile(file)) return inspectCloudFile(file, false, linkOnly);
-		if (isHostFile(file)) return inspectHostFile(file, linkOnly);
+		const published = publishedContentArgument(options);
+		if (isCloudFile(file)) return inspectCloudFile(file, false, linkOnly, published);
+		if (isHostFile(file)) return inspectHostFile(file, linkOnly, published);
 		const resolved = await resolveShareFile(deps.daemonDataDir(), file.sessionId, file.path);
 		const key = await recordKey(deps.records, file.baseUrl, file.sessionId, resolved.relativePath, file.artifactId);
 		const shareId = await deps.records.get(key);
 		const publishedFingerprint = shareId ? await deps.records.publishedFingerprint(key) : undefined;
 		const pageFiles = shareId && !linkOnly ? await deps.records.publishedPageFiles(key) : undefined;
+		const fingerprint = await statShareFile(resolved);
 		return {
 			name: resolved.name,
 			size: resolved.size,
 			unsupported: isUnplayableShareVideo(resolved.name),
-			fingerprint: await statShareFile(resolved),
+			fingerprint,
+			...(published ? await contents.matches(published, localContent(resolved, fingerprint), await deps.records.publishedPage(key), () => hashShareFile(resolved, AbortSignal.timeout(HOST_SHARE_TIMEOUTS.download))) : {}),
 			...(shareId ? { shareId } : {}),
 			...(publishedFingerprint ? { publishedFingerprint } : {}),
 			...(pageFiles && await pageFilesChanged(deps.daemonDataDir(), file.sessionId, pageFiles) ? { pageFilesChanged: true } : {}),
@@ -1244,7 +1322,8 @@ export function registerCloudShareIpc(deps: CloudShareIpcDeps): void {
 			const outcome = pageFiles ? pageFilesOutcome(pageFiles, result.pageFiles, (relativePath) => { pageFiles.fingerprints[relativePath] = ""; }) : isSharePage(resolved.name) ? UNSCANNED_PAGE_FILES : undefined;
 			// The link serves the page's files only when the control plane took them.
 			const served = pageFiles && result.pageFiles && !result.pageFiles.unsupported ? pageFiles.fingerprints : undefined;
-			await deps.records.set(key, result.share.id, taken.fingerprint, artifactShareUrl(result.share), shareAccess(result.share), served);
+			await deps.records.set(key, result.share.id, taken.fingerprint, artifactShareUrl(result.share), shareAccess(result.share), served, isSharePage(resolved.name) ? { pageSha256: taken.sha256, uploadedSha256: upload.sha256 } : undefined);
+			contents.published(localContent(resolved, taken.fingerprint), taken);
 			return { status: "published", share: result.share, replaced: result.replaced, ...(outcome ? { pageFiles: outcome } : {}) };
 		} catch (error) {
 			if (controller.signal.aborted) return { status: "cancelled" };

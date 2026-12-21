@@ -15,6 +15,8 @@ export type PendingArtifactComment = {
 	threadId?: string;
 	/** The thread's comment it carries; unset: the whole thread. */
 	commentId?: string;
+	/** Its thread is on the file's published link, not kept here: the note keeps its own text. */
+	shared?: true;
 };
 
 /** One comment of a thread on an unpublished artifact: always the person's own. */
@@ -23,6 +25,8 @@ export type LocalThreadComment = {
 	body: string;
 	createdAt: string;
 	editedAt?: string;
+	/** Who wrote it, on a published file's thread; a thread kept here is the person's own. */
+	author?: string;
 };
 
 /** Kept until deleted, resolved or not; adding it to chat leaves it here. */
@@ -34,6 +38,8 @@ export type LocalArtifactThread = {
 	createdAt: string;
 	/** Set while resolved. */
 	resolvedAt?: string;
+	/** The link it was written for, on a version not published there yet: publishing that version there takes it along. */
+	waitsFor?: string;
 	/** Oldest first; the first is the thread's own comment, which may be empty (the place alone). */
 	comments: LocalThreadComment[];
 };
@@ -84,7 +90,7 @@ function isPlace(value: unknown): value is ArtifactCommentPlace {
 		const anchor = place.anchor as Record<string, unknown> | null;
 		return Boolean(anchor) && typeof anchor === "object" && (anchor!.kind === "image" || anchor!.kind === "video");
 	}
-	if (place.kind === "described") return typeof place.where === "string" && (place.path === undefined || typeof place.path === "string") && (place.signature === undefined || typeof place.signature === "string");
+	if (place.kind === "described") return typeof place.where === "string" && (place.path === undefined || typeof place.path === "string") && (place.signature === undefined || typeof place.signature === "string") && (place.linkText === undefined || typeof place.linkText === "string");
 	return place.kind === "file";
 }
 
@@ -96,7 +102,8 @@ function validComments(comments: unknown): PendingArtifactComment[] {
 		&& typeof comment.createdAt === "string" && isPlace(comment.place)
 		&& (comment.stamp === undefined || typeof comment.stamp === "string")
 		&& (comment.threadId === undefined || typeof comment.threadId === "string")
-		&& (comment.commentId === undefined || typeof comment.commentId === "string"));
+		&& (comment.commentId === undefined || typeof comment.commentId === "string")
+		&& (comment.shared === undefined || comment.shared === true));
 }
 
 function validThreads(threads: unknown): LocalArtifactThread[] {
@@ -112,6 +119,7 @@ function validThreads(threads: unknown): LocalArtifactThread[] {
 			id: thread.id, place: thread.place, createdAt: thread.createdAt, comments,
 			...(typeof thread.stamp === "string" ? { stamp: thread.stamp } : {}),
 			...(typeof thread.resolvedAt === "string" ? { resolvedAt: thread.resolvedAt } : {}),
+			...(typeof thread.waitsFor === "string" ? { waitsFor: thread.waitsFor } : {}),
 		}];
 	});
 }
@@ -265,11 +273,49 @@ function keptUnsaved(reason: unknown): false {
 	return false;
 }
 
+/** What an element with no text was picked by, for a link thread that came from this computer. */
+export type LinkThreadElement = { key: string; path: string; signature: string; at: number };
+
+/** Kept apart from the lists: these stay here, as a signature may hold the page's text, and never go to the link. */
+const ELEMENTS_STORAGE_KEY = "ao.artifactComments.elements";
+/** A read of the link begun before a thread was made may lack it: only an older one's absence says it was deleted. */
+const ELEMENT_SETTLED_MS = 60_000;
+
+function readElements(): Record<string, LinkThreadElement> {
+	try {
+		const saved: unknown = JSON.parse(storage()?.getItem(ELEMENTS_STORAGE_KEY) ?? "{}");
+		return Object.fromEntries(Object.entries(saved as Record<string, LinkThreadElement>).filter(([, item]) => typeof item?.key === "string" && typeof item.path === "string" && typeof item.signature === "string" && typeof item.at === "number"));
+	} catch {
+		return {};
+	}
+}
+
+function saveElements(elements: Record<string, LinkThreadElement>): Record<string, LinkThreadElement> {
+	try {
+		storage()?.setItem(ELEMENTS_STORAGE_KEY, JSON.stringify(elements));
+	} catch (error) {
+		keptUnsaved(error);
+	}
+	return elements;
+}
+
+/** The elements without those `gone` picks; the same object when none go. */
+function withoutElements(elements: Record<string, LinkThreadElement>, gone: (id: string, item: LinkThreadElement) => boolean): Record<string, LinkThreadElement> {
+	const kept = Object.entries(elements).filter(([id, item]) => !gone(id, item));
+	return kept.length === Object.keys(elements).length ? elements : saveElements(Object.fromEntries(kept));
+}
+
 type ArtifactCommentsState = {
+	/** By link thread, the element it is on, to find it again once the page has changed. Kept until the thread or the link is gone. */
+	elements: Record<string, LinkThreadElement>;
+	forgetElement: (threadId: string) => void;
 	/** Unsent comments per artifact, kept across restarts until the agent has them or they are removed. */
 	pending: Record<string, PendingArtifact>;
 	/** Comments being sent, hidden. Not saved: they stay in `pending` until accepted and survive a restart. */
 	sending: readonly string[];
+	/** Threads kept here while the link they were written for takes them: out of view and of any send, as their copy for the link shows. Not saved: after a restart they are threads kept here. */
+	confirming: readonly string[];
+	setConfirming: (id: string, confirming: boolean) => void;
 	/** The artifact in comment mode, where a click picks a part of the page to comment on. Not saved. */
 	pickingFor: string | null;
 	setPicking: (key: string | null) => void;
@@ -301,7 +347,7 @@ type ArtifactCommentsState = {
 	settle: (ids: readonly string[]) => void;
 	clear: (key: string) => void;
 	/** Starts a thread on the artifact with its first comment (which may be empty: the place alone); returns its id. */
-	addThread: (key: string, owner: ArtifactCommentsOwner, thread: { place: ArtifactCommentPlace; body: string; stamp?: string }) => string;
+	addThread: (key: string, owner: ArtifactCommentsOwner, thread: { id?: string; place: ArtifactCommentPlace; body: string; stamp?: string; waitsFor?: string }) => string;
 	/** Adds a comment at the end of a thread. */
 	replyThread: (key: string, threadId: string, body: string) => void;
 	/** Changes one of a thread's comments. */
@@ -311,10 +357,22 @@ type ArtifactCommentsState = {
 	setThreadResolved: (key: string, threadId: string, resolved: boolean) => void;
 	/** Deletes a thread, and its note waiting in the chat box. */
 	deleteThread: (key: string, threadId: string) => void;
-	/** Takes a thread off this computer, as when it moved to a published page: its notes stay in the chat box as they are. */
-	removeThreadKeepingNotes: (key: string, threadId: string) => void;
+	/**
+	 * Takes a thread off this computer once it moved to the file's published link as `moved`, whose comments are in the same order.
+	 * Its notes stay in the chat box, now of the moved thread; one a message `held` for its retry carries stays as it is.
+	 */
+	moveThreadToLink: (key: string, threadId: string, moved: LocalArtifactThread, held?: ReadonlySet<string>) => void;
 	/** Puts a thread in the chat box as a note for the next message; it stays on the file. */
 	addThreadToChat: (key: string, threadId: string, commentId?: string, held?: ReadonlySet<string>) => void;
+	/** The same for a thread on the file's published link, which is not kept here. */
+	addSharedThreadToChat: (key: string, owner: ArtifactCommentsOwner, thread: LocalArtifactThread, commentId?: string, held?: ReadonlySet<string>) => void;
+	/**
+	 * Keeps the chat box's notes of the published link's threads in step with them, as each read of the link brings them.
+	 * `complete`: the read has every version's threads, so a note whose thread is missing was deleted.
+	 */
+	syncSharedNotes: (key: string, threads: readonly LocalArtifactThread[], complete: boolean) => void;
+	/** The file was unpublished, and its link's threads with it: their notes leave the chat box, but one a message carries or holds. */
+	dropSharedNotes: (key: string, held?: ReadonlySet<string>) => void;
 	/** Drops every comment on a session's artifacts, as when the session is deleted. */
 	pruneSession: (sessionId: string, hostId?: string) => void;
 	/** Drops a deleted file's comments; with `pathShared`, notes kept only by its path may be another's and stay. */
@@ -329,18 +387,35 @@ function withComments(pending: Record<string, PendingArtifact>, key: string, own
 	return next;
 }
 
-/** The text a note carries to chat: its comment's, or the whole thread's in order, the empty ones left out. */
+const oneLine = (text: string) => text.replace(/[\s\u0085]+/g, " ").trim();
+/** An author's name with no ": " in it, so a line's first one ends the name. */
+const authorName = (name: string) => oneLine(name).replace(/:(?=\s|$)/g, "");
+
+/** The text a note carries to chat: its comment's, or the whole thread's in order, the empty ones left out; a published thread's are one line each after their author's name, so none reads as another's or the user's. */
 export function threadNoteText(thread: LocalArtifactThread, commentId?: string): string {
-	return thread.comments.filter((comment) => !commentId || comment.id === commentId).map((comment) => comment.body.trim()).filter(Boolean).join("\n\n");
+	return thread.comments.filter((comment) => !commentId || comment.id === commentId)
+		.flatMap((comment) => (comment.body.trim() ? [comment.author ? `${authorName(comment.author)}: ${oneLine(comment.body)}` : comment.body.trim()] : []))
+		.join("\n\n");
 }
 
 /** Threads a Send N that did not finish got to the agent, with the text it has: the next one skips them. */
 export const deliveredThreads = new Map<string, string>();
 
+/** A published file's threads, as its link was last read: its Send N sends these, and the ones kept here. */
+const linkThreadsByKey = new Map<string, { threads: readonly LocalArtifactThread[]; complete: boolean }>();
+
+/** Files unpublished while a message carried their link's notes: those go too if the message fails. */
+const unpublishedKeys = new Set<string>();
+
+/** The file is not published (any more): its Send N is of the threads kept here again. */
+export function forgetLinkThreads(key: string): void {
+	linkThreadsByKey.delete(key);
+}
+
 /** Counts notes sent any way toward their file's unfinished Send N, which ends once every open thread went. */
 function countDelivered(pending: Record<string, PendingArtifact>, ids: readonly string[]): void {
-	for (const { comments, threads = [] } of Object.values(pending)) {
-		const open = threads.filter((thread) => !thread.resolvedAt);
+	for (const [key, { comments, threads = [] }] of Object.entries(pending)) {
+		const open = [...(linkThreadsByKey.get(key)?.threads ?? []), ...threads].filter((thread) => !thread.resolvedAt);
 		const sent = comments.filter((note) => note.threadId && ids.includes(note.id));
 		if (sent.length === 0 || !open.some((thread) => deliveredThreads.has(thread.id))) continue;
 		for (const thread of open) {
@@ -360,6 +435,26 @@ function changeThreads(state: ArtifactCommentsState, key: string, change: (threa
 	return { pending: withComments(state.pending, key, artifact, freshNotes(artifact.comments, threads, state.sending), threads), shown: shownAmong(state, key, threads) };
 }
 
+/** The chat box with a note of the thread, or of one of its comments, unless one is there already. */
+function threadToChat(state: ArtifactCommentsState, key: string, artifact: PendingArtifact, thread: LocalArtifactThread, commentId: string | undefined, held: ReadonlySet<string> | undefined, shared = false): Partial<ArtifactCommentsState> | ArtifactCommentsState {
+	const threadId = thread.id;
+	if (commentId && !thread.comments.some((comment) => comment.id === commentId)) return state;
+	// Already in the chat box, the comment or its whole thread: a link thread's note takes the thread's current text.
+	const existing = artifact.comments.find((comment) => comment.threadId === threadId && (!comment.commentId || comment.commentId === commentId) && !state.sending.includes(comment.id));
+	if (existing) {
+		const feedback = threadNoteText(thread, existing.commentId);
+		if (!shared || feedback === existing.feedback) return state;
+		return { pending: withComments(state.pending, key, artifact, artifact.comments.map((comment) => (comment.id === existing.id ? { ...comment, feedback } : comment))) };
+	}
+	const note: PendingArtifactComment = {
+		id: crypto.randomUUID(), place: thread.place, feedback: threadNoteText(thread, commentId), createdAt: new Date().toISOString(), threadId,
+		...(commentId ? { commentId } : {}), ...(thread.stamp ? { stamp: thread.stamp } : {}), ...(shared ? { shared: true as const } : {}),
+	};
+	// The thread replaces its own waiting comments, except one a chat message carries or holds for retry.
+	const kept = commentId ? artifact.comments : artifact.comments.filter((comment) => comment.threadId !== threadId || !comment.commentId || state.sending.includes(comment.id) || held?.has(comment.id));
+	return { pending: withComments(state.pending, key, artifact, [...kept, note]) };
+}
+
 /** What is shown, or nothing once its thread is resolved or gone: an Escape would close a card that is not there. */
 function shownAmong({ shown }: ArtifactCommentsState, key: string, threads: readonly LocalArtifactThread[]): ArtifactCommentsState["shown"] {
 	return shown?.key === key && !threads.some((thread) => thread.id === shown.id && !thread.resolvedAt) ? null : shown;
@@ -369,13 +464,30 @@ function shownAmong({ shown }: ArtifactCommentsState, key: string, threads: read
 function freshNotes(notes: PendingArtifactComment[], threads: readonly LocalArtifactThread[], sending: readonly string[]): PendingArtifactComment[] {
 	const byId = new Map(threads.map((thread) => [thread.id, thread]));
 	return notes.flatMap((note) => {
-		if (!note.threadId || sending.includes(note.id)) return [note];
+		if (!note.threadId || note.shared || sending.includes(note.id)) return [note];
 		const thread = byId.get(note.threadId);
 		if (!thread || (note.commentId && !thread.comments.some((item) => item.id === note.commentId))) return [];
 		const feedback = threadNoteText(thread, note.commentId);
 		return [feedback === note.feedback ? note : { ...note, feedback }];
 	});
 }
+
+/** The published link's notes not on their way, with their thread's text as last read; one whose thread or comment was deleted is dropped. */
+function freshSharedNotes(notes: PendingArtifactComment[], threads: readonly LocalArtifactThread[], complete: boolean, sending: readonly string[]): PendingArtifactComment[] {
+	const byId = new Map(threads.map((thread) => [thread.id, thread]));
+	return notes.flatMap((note) => {
+		if (!note.shared || !note.threadId || sending.includes(note.id)) return [note];
+		const thread = byId.get(note.threadId);
+		// Not read: a control plane from before every version's threads lists only the current one's.
+		if (!thread && !complete) return [note];
+		// Its thread, or the comment it carries, was deleted on the link: a deleted comment stays there as an empty one.
+		if (!thread || (note.commentId && !thread.comments.find((item) => item.id === note.commentId)?.body)) return [];
+		const feedback = threadNoteText(thread, note.commentId);
+		return [feedback === note.feedback ? note : { ...note, feedback }];
+	});
+}
+
+const sameNotes = (a: readonly PendingArtifactComment[], b: readonly PendingArtifactComment[]) => a.length === b.length && a.every((note, at) => note === b[at]);
 
 function ownerOf(entry: ArtifactCommentsOwner): ArtifactCommentsOwner {
 	return { sessionId: entry.sessionId, hostId: artifactCommentsHost(entry.hostId), artifactId: entry.artifactId || undefined, path: entry.path, name: entry.name };
@@ -413,7 +525,11 @@ function pruned(state: ArtifactCommentsState, gone: (entry: PendingArtifact) => 
 
 export const useArtifactCommentsStore = create<ArtifactCommentsState>((set, get) => ({
 	pending: readPending(),
+	elements: readElements(),
+	forgetElement: (threadId) => set((state) => ({ elements: withoutElements(state.elements, (id) => id === threadId) })),
 	sending: [],
+	confirming: [],
+	setConfirming: (id, confirming) => set((state) => ({ confirming: [...state.confirming.filter((other) => other !== id), ...(confirming ? [id] : [])] })),
 	pickingFor: null,
 	setPicking: (key) => set({ pickingFor: key }),
 	outdated: {},
@@ -498,8 +614,10 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set, get)
 		let pending = state.pending;
 		for (const [key, artifact] of Object.entries(state.pending)) {
 			if (!artifact.comments.some((note) => ids.includes(note.id) && note.threadId)) continue;
-			const comments = freshNotes(artifact.comments, artifact.threads ?? [], sending);
-			if (comments.length !== artifact.comments.length || comments.some((note, at) => note !== artifact.comments[at])) pending = withComments(pending, key, artifact, comments);
+			const read = linkThreadsByKey.get(key);
+			const kept = unpublishedKeys.has(key) ? artifact.comments.filter((note) => !note.shared || !ids.includes(note.id)) : artifact.comments;
+			const comments = freshNotes(read ? freshSharedNotes(kept, read.threads, read.complete, sending) : kept, artifact.threads ?? [], sending);
+			if (!sameNotes(comments, artifact.comments)) pending = withComments(pending, key, artifact, comments);
 		}
 		return { sending, ...(pending === state.pending ? {} : { pending }) };
 	}),
@@ -519,13 +637,12 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set, get)
 		if (!artifact) return state;
 		return { pending: withComments(state.pending, key, artifact, artifact.comments.filter((comment) => state.sending.includes(comment.id))) };
 	}),
-	addThread: (key, owner, { place, body, stamp }) => {
-		const id = crypto.randomUUID();
+	addThread: (key, owner, { id = crypto.randomUUID(), place, body, stamp, waitsFor }) => {
 		const at = new Date().toISOString();
 		set((state) => ({
 			pending: withComments(state.pending, key, state.pending[key] ?? owner, state.pending[key]?.comments ?? [], [
 				...(state.pending[key]?.threads ?? []),
-				{ id, place, createdAt: at, ...(stamp ? { stamp } : {}), comments: [{ id: crypto.randomUUID(), body, createdAt: at }] },
+				{ id, place, createdAt: at, ...(stamp ? { stamp } : {}), ...(waitsFor ? { waitsFor } : {}), comments: [{ id: crypto.randomUUID(), body, createdAt: at }] },
 			]),
 		}));
 		return id;
@@ -556,30 +673,52 @@ export const useArtifactCommentsStore = create<ArtifactCommentsState>((set, get)
 		});
 	})),
 	deleteThread: (key, threadId) => set((state) => changeThreads(state, key, (threads) => (threads.some((thread) => thread.id === threadId) ? threads.filter((thread) => thread.id !== threadId) : threads))),
-	removeThreadKeepingNotes: (key, threadId) => set((state) => {
+	moveThreadToLink: (key, threadId, moved, held) => set((state) => {
 		const artifact = state.pending[key];
-		if (!artifact?.threads?.some((thread) => thread.id === threadId)) return state;
+		const from = artifact?.threads?.find((thread) => thread.id === threadId);
+		if (!artifact?.threads || !from) return state;
 		const comments = artifact.comments.map((note) => {
 			if (note.threadId !== threadId) return note;
-			const { threadId: _thread, commentId: _comment, ...plain } = note;
-			return plain;
+			const { threadId: _thread, commentId, ...plain } = note;
+			const movedComment = commentId ? moved.comments[from.comments.findIndex((comment) => comment.id === commentId)]?.id : undefined;
+			if (held?.has(note.id) || (commentId && !movedComment)) return plain;
+			// One on its way keeps the text it went with.
+			const feedback = state.sending.includes(note.id) ? note.feedback : threadNoteText(moved, movedComment);
+			return { ...plain, feedback, threadId: moved.id, ...(movedComment ? { commentId: movedComment } : {}), shared: true as const };
 		});
 		const threads = artifact.threads.filter((thread) => thread.id !== threadId);
-		return { pending: withComments(state.pending, key, artifact, comments, threads), shown: shownAmong(state, key, threads) };
+		const { place } = from;
+		const elements = place.kind === "described" && place.path && place.signature
+			? saveElements({ ...state.elements, [moved.id]: { key, path: place.path, signature: place.signature, at: Date.now() } }) : state.elements;
+		return { pending: withComments(state.pending, key, artifact, comments, threads), shown: shownAmong(state, key, threads), elements };
 	}),
 	addThreadToChat: (key, threadId, commentId, held) => set((state) => {
 		const artifact = state.pending[key];
 		const thread = artifact?.threads?.find((item) => item.id === threadId);
-		if (!artifact || !thread || (commentId && !thread.comments.some((comment) => comment.id === commentId))) return state;
-		// Already in the chat box, the comment or its whole thread.
-		if (artifact.comments.some((comment) => comment.threadId === threadId && (!comment.commentId || comment.commentId === commentId) && !state.sending.includes(comment.id))) return state;
-		const note: PendingArtifactComment = {
-			id: crypto.randomUUID(), place: thread.place, feedback: threadNoteText(thread, commentId), createdAt: new Date().toISOString(), threadId,
-			...(commentId ? { commentId } : {}), ...(thread.stamp ? { stamp: thread.stamp } : {}),
-		};
-		// The thread replaces its own waiting comments, except one a chat message carries or holds for retry.
-		const kept = commentId ? artifact.comments : artifact.comments.filter((comment) => comment.threadId !== threadId || !comment.commentId || state.sending.includes(comment.id) || held?.has(comment.id));
-		return { pending: withComments(state.pending, key, artifact, [...kept, note]) };
+		return artifact && thread ? threadToChat(state, key, artifact, thread, commentId, held) : state;
+	}),
+	addSharedThreadToChat: (key, owner, thread, commentId, held) => set((state) => threadToChat(state, key, state.pending[key] ?? { ...owner, comments: [] }, thread, commentId, held, true)),
+	dropSharedNotes: (key, held) => set((state) => {
+		linkThreadsByKey.delete(key);
+		const elements = withoutElements(state.elements, (_id, item) => item.key === key);
+		const artifact = state.pending[key];
+		if (!artifact?.comments.some((note) => note.shared)) return { elements };
+		unpublishedKeys.add(key);
+		const comments = artifact.comments.filter((note) => !note.shared || state.sending.includes(note.id) || held?.has(note.id));
+		if (comments.length === artifact.comments.length) return { elements };
+		const gone = new Set(artifact.comments.filter((note) => !comments.includes(note)).flatMap((note) => note.threadId ?? []));
+		return { elements, pending: withComments(state.pending, key, artifact, comments), ...(state.shown?.key === key && gone.has(state.shown.id) ? { shown: null } : {}) };
+	}),
+	syncSharedNotes: (key, threads, complete) => set((state) => {
+		linkThreadsByKey.set(key, { threads, complete });
+		unpublishedKeys.delete(key);
+		const there = new Set(threads.map((thread) => thread.id));
+		const elements = complete ? withoutElements(state.elements, (id, item) => item.key === key && !there.has(id) && Date.now() - item.at > ELEMENT_SETTLED_MS) : state.elements;
+		const artifact = state.pending[key];
+		if (!artifact) return elements === state.elements ? state : { elements };
+		const comments = freshSharedNotes(artifact.comments, threads, complete, state.sending);
+		if (sameNotes(comments, artifact.comments)) return elements === state.elements ? state : { elements };
+		return { elements, pending: withComments(state.pending, key, artifact, comments) };
 	}),
 	pruneSession: (sessionId, hostId) => set((state) => pruned(state, (entry) => entry.sessionId === sessionId && entry.hostId === artifactCommentsHost(hostId))),
 	pruneArtifact: (sessionId, path, hostId, artifactId, pathShared = false) => set((state) => pruned(state, (entry) => entry.sessionId === sessionId && entry.hostId === artifactCommentsHost(hostId)

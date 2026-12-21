@@ -12,7 +12,7 @@ import {
 } from "../../../shared/artifact-comments";
 
 /** How often an open panel asks whether anything changed. */
-export const ARTIFACT_COMMENTS_POLL_MS = ARTIFACT_COMMENTS_POLL_INTERVAL_MS;
+const ARTIFACT_COMMENTS_POLL_MS = ARTIFACT_COMMENTS_POLL_INTERVAL_MS;
 
 type Cached = { snapshot: ArtifactCommentsSnapshot; etag: string | null };
 
@@ -26,7 +26,7 @@ type PendingWrite =
 	| { kind: "status"; clientId: string; threadId: string; status: ArtifactCommentThreadStatus };
 
 /** Marks a comment or thread that only exists on this screen so far. */
-export const PENDING_ID_PREFIX = "pending:";
+const PENDING_ID_PREFIX = "pending:";
 
 export function isPendingId(id: string): boolean {
 	return id.startsWith(PENDING_ID_PREFIX);
@@ -63,13 +63,14 @@ function replaceThread(snapshot: ArtifactCommentsSnapshot, next: ArtifactComment
 }
 
 /** Whether an error means the link is gone or no longer opens for this person. */
-export function isLostAccess(error: unknown): boolean {
+function isLostAccess(error: unknown): boolean {
 	return error instanceof CloudCpError && error.status === 404;
 }
 
 /**
- * One published link's comments for the signed-in person: the current
- * version's snapshot, read with its ETag so an unchanged read is a 304.
+ * One published link's comments for the signed-in person: every version's
+ * threads (the snapshot's version is the current one), read with its ETag so
+ * an unchanged read is a 304.
  * Read once when a published file opens (the header count) and again when
  * the window regains focus; while `panelOpen`, also every 30 seconds while
  * the document is visible, and right after each of this person's writes.
@@ -91,11 +92,11 @@ export function useArtifactComments(slug: string | null, { panelOpen = false, en
 		retry: (count, error) => !isLostAccess(error) && count < 1,
 		queryFn: async ({ signal }): Promise<Cached> => {
 			const previous = queryClient.getQueryData<Cached>(key);
-			const result = await client.listArtifactShareComments(slug!, { signal, ...(previous?.etag ? { etag: previous.etag } : {}) });
+			const result = await client.listArtifactShareComments(slug!, { signal, allVersions: true, ...(previous?.etag ? { etag: previous.etag } : {}) });
 			if (result.notModified) {
 				// Same object: nothing downstream redraws.
 				if (previous) return previous;
-				const fresh = await client.listArtifactShareComments(slug!, { signal });
+				const fresh = await client.listArtifactShareComments(slug!, { signal, allVersions: true });
 				if (fresh.notModified) throw new CloudCpError("The control plane answered 304 to a first read.", { status: 304 });
 				return { snapshot: fresh.snapshot, etag: fresh.etag };
 			}
@@ -128,11 +129,14 @@ export function useArtifactComments(slug: string | null, { panelOpen = false, en
 	}, [key, queryClient]);
 
 	const actions = useMemo(() => ({
-		createThread: (anchor: ArtifactCommentAnchor, body: string, clientId: string) => {
-			const version = query.data?.snapshot.version ?? 1;
+		/** On `version`, or the current one. `allowed` runs first, with the thread already shown; it is not created when that throws. */
+		createThread: (anchor: ArtifactCommentAnchor, body: string, clientId: string, version = query.data?.snapshot.version ?? 1, allowed?: () => Promise<void>) => {
 			return write(
 				{ kind: "thread", clientId, anchor, body, at: new Date().toISOString() },
-				() => client.createArtifactShareThread(slug!, { version, anchor, body, clientId }),
+				async () => {
+					await allowed?.();
+					return client.createArtifactShareThread(slug!, { version, anchor, body, clientId });
+				},
 				(thread) => patch((current) => replaceThread(current, thread)),
 			);
 		},
@@ -169,11 +173,14 @@ export function useArtifactComments(slug: string | null, { panelOpen = false, en
 
 	const openCount = snapshot?.threads.filter((thread) => thread.status === "open").length ?? 0;
 	return {
+		baseUrl,
+		client,
 		snapshot,
 		openCount,
-		isLoading: query.isPending && query.fetchStatus !== "idle",
-		error: query.error,
-		lostAccess: isLostAccess(query.error),
+		// The last read of the link failed; with nothing read before, until one succeeds, also while it is tried again.
+		unreachable: query.isError || (!query.data && query.errorUpdateCount > 0),
+		// The read has every version's threads: a control plane from before ?versions=all sends only the current one's.
+		allVersions: /-all"?$/.test(query.data?.etag ?? ""),
 		refetch: query.refetch,
 		...actions,
 	};
