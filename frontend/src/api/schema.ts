@@ -8039,6 +8039,7 @@ export interface components {
             state: "authorized" | "unauthorized" | "unknown" | "not_applicable" | "configured";
         };
         AgentConfig: {
+            accountId?: string;
             effort?: string;
             mode?: string;
             model?: string;

@@ -24522,6 +24522,8 @@ components:
       type: object
     AgentConfig:
       properties:
+        accountId:
+          type: string
         effort:
           type: string
         mode:

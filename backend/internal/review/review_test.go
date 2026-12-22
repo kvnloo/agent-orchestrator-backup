@@ -1,6 +1,7 @@
 package review
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/cdc"
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
@@ -401,6 +404,14 @@ func (f *fakeStore) RecordReviewChatControllerError(_ context.Context, id, messa
 	}
 	f.recoveryErrors[id] = message
 	return true, nil
+}
+
+func (f *fakeStore) SetReviewAccount(context.Context, string, string) (bool, error) {
+	return true, nil
+}
+
+func (f *fakeStore) ListReviewSessionsOnAccount(context.Context, string) ([]domain.SessionID, error) {
+	return nil, nil
 }
 
 type fakeSessions struct {
@@ -1638,6 +1649,78 @@ func TestSwitchReviewerRestartsLivePaneWhenOnlyConfigChanges(t *testing.T) {
 	}
 	if res.ReviewerHandleID != "codex-pane-2" || res.ReviewerHarness != domain.ReviewerCodex {
 		t.Fatalf("result = %+v", res)
+	}
+}
+
+type fakeAccounts struct{ session string }
+
+func (f *fakeAccounts) ReviewerAccountID(_ context.Context, _ domain.SessionID, _ domain.ReviewerHarness, chosen string) (string, error) {
+	return cmp.Or(chosen, f.session), nil
+}
+
+func (*fakeAccounts) ReviewerLaunchEnv(_ context.Context, _ domain.ReviewerHarness, id string) (map[string]string, error) {
+	return map[string]string{"CODEX_HOME": id}, nil
+}
+
+func (*fakeAccounts) ValidateReviewerAccount(_ context.Context, _ domain.ReviewerHarness, id string) error {
+	if id == "signed-out" {
+		return ports.ErrAgentAccountSignedOut
+	}
+	return nil
+}
+
+func TestReviewerFollowsItsAccountAndKeepsItsConversation(t *testing.T) {
+	ctx := context.Background()
+	st := newSQLiteReviewStore(t)
+	worker := liveWorker()
+	worker.ReviewerHarness = domain.ReviewerCodex
+	worker.CreatedAt, worker.UpdatedAt = time.Now().UTC(), time.Now().UTC()
+	seedReviewWorker(t, st, worker)
+	launcher := &fakeLauncher{alive: true, handle: "codex-pane", agentSessionID: "codex-native"}
+	accounts := &fakeAccounts{session: "work"}
+	eng := newEngineForTest(st, st, prAt("sha1"), fakeProjects{}, launcher)
+	eng.accounts, eng.newID = accounts, uuid.NewString
+	assertLaunch := func(step, account, conversation string) {
+		t.Helper()
+		if got := launcher.gotSpec; got.AccountEnv["CODEX_HOME"] != account || got.AgentSessionID != conversation {
+			t.Fatalf("%s: launched on %q in %q, want %q in %q", step, got.AccountEnv["CODEX_HOME"], got.AgentSessionID, account, conversation)
+		}
+	}
+	review := func(step string) {
+		t.Helper()
+		if _, err := eng.TriggerWithOptions(ctx, worker.ID, TriggerOptions{Rerun: true}); err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if err := eng.endReviewerRuns(ctx, worker.ID, nil, endAsFailed(domain.ReviewFailureTurnEndedWithoutSubmit)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	review("first review")
+	assertLaunch("first review", "work", "")
+	review("same account")
+	if launcher.spawnCount != 1 || !launcher.notified {
+		t.Fatalf("same account: %d launches, want the live reviewer reused", launcher.spawnCount)
+	}
+	accounts.session = "personal"
+	review("session moved")
+	assertLaunch("session moved", "personal", "codex-native")
+
+	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "signed-out"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("signed-out account: %v, want ErrInvalid", err)
+	}
+	launcher.alive = false
+	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "team"}); err != nil {
+		t.Fatal(err)
+	}
+	assertLaunch("picked account", "team", "codex-native")
+
+	launcher.destroyed = false
+	if err := eng.StopReviewersOnAccount(ctx, "personal"); err != nil || launcher.destroyed {
+		t.Fatalf("removing another account: %v, stopped %v", err, launcher.destroyed)
+	}
+	if err := eng.StopReviewersOnAccount(ctx, "team"); err != nil || !launcher.destroyed {
+		t.Fatalf("removing its account: %v, stopped %v", err, launcher.destroyed)
 	}
 }
 
