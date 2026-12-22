@@ -43,7 +43,6 @@ import {
 	User,
 	ArrowLeft,
 	MessagesSquare,
-	FolderPlus,
 	Globe,
 	MoreHorizontal,
 } from "@/components/app-icons";
@@ -1440,7 +1439,8 @@ export const SidebarV2 = memo(function SidebarV2({
 							orchestrators={!workspaceError && !isIconRail ? (
 							<OrchestratorsSection
 								activeSessionId={selection.activeSessionId}
-								avatars={projectAvatars}
+								activeProjectId={selection.activeProjectId}
+								projects={projectWorkspaces}
 								standaloneWorkspace={standaloneWorkspace}
 								onOpenSettings={(projectId, cloudOrgId, hostId) =>
 									hostId ? onConfigureRemoteProject(hostId, projectId) : selection.goSettings(projectId, cloudOrgId)}
@@ -2787,13 +2787,18 @@ function OrchestratorStarterRow({
  */
 function OrchestratorsSection({
 	listed,
+	projects,
 	remoteProjects,
 	standaloneWorkspace,
 	selection,
+	activeProjectId,
 	activeSessionId,
 	onOpenSettings,
 }: {
 	listed: readonly BotWorkspace[];
+	projects: readonly WorkspaceSummary[];
+	/** The project in the route, the one the shell is about to record as the last project. */
+	activeProjectId?: string;
 	/** Self-hosted machines' projects, which V2 lists beside this computer's. */
 	remoteProjects: readonly { workspace: WorkspaceSummary; hostLabel: string }[];
 	/** This computer's projectless sessions, kept out of `projects`: the global orchestrator lives here. */
@@ -2807,6 +2812,12 @@ function OrchestratorsSection({
 	const orchestratorActivityAt = useSidebarViewStore((state) => state.orchestratorActivityAt);
 	const openNewOrchestrator = useUiStore((state) => state.openNewOrchestrator);
 	const touchOrchestrator = useSidebarViewStore((state) => state.touchOrchestrator);
+	const density = useSidebarViewStore((state) => state.density);
+	const v2 = useOrchestratorMode() === "v2";
+	const allProjects = useMemo(
+		() => [...projects, ...remoteProjects.map((item) => item.workspace)],
+		[projects, remoteProjects],
+	);
 	const removeOrchestrator = useSidebarViewStore((state) => state.removeOrchestrator);
 	const setSort = useSidebarViewStore((state) => state.setOrchestratorSort);
 	const setOrchestratorOrder = useSidebarViewStore((state) => state.setOrchestratorOrder);
@@ -2872,8 +2883,7 @@ function OrchestratorsSection({
 		manual: t("shell.sortManual"),
 	};
 	// A shared project's orchestrator belongs to someone else.
-	const requestCreateProject = useUiStore((state) => state.requestCreateProject);
-	const addable = allProjects.filter((project) => !projectIds.includes(sessionUiKey(project.id, project.hostId)) && !project.shared);
+	const addable = allProjects.filter((project) => !listedIds.includes(sessionUiKey(project.id, project.hostId)) && !project.shared);
 	const localAddable = addable.filter((project) => !project.hostId);
 	// With no orchestrators listed, offer one for the project in front of the
 	// person: the open session's, else the one whose page is open (read from the
@@ -2990,8 +3000,7 @@ function OrchestratorsSection({
 								<OrchestratorStarterRow
 									detailed={density === "detailed"}
 									onCreate={() => {
-										addOrchestrator(starter.id, projectIds);
-										setOpenOnMount(starter.id);
+										touchOrchestrator(sessionUiKey(starter.id, starter.hostId), Date.now(), { ensureListed: true });
 									}}
 									project={starter}
 								/>
