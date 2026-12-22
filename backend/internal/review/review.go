@@ -950,7 +950,9 @@ func (e *Engine) TriggerWithOptions(ctx stdctx.Context, workerID domain.SessionI
 			if modeChanging || replaceWorkspaceSurface {
 				return TriggerResult{}, rollbackReplacement(errors.Errorf("destroy previous reviewer: %w", err))
 			}
-			if _, rollbackErr := e.upsertReview(ctx, worker, harness, previousHandleID, previousAgentSessionID, "", "", "", now); rollbackErr != nil {
+			_, rollbackErr := e.upsertReview(ctx, worker, harness, previousHandleID, previousAgentSessionID, "", "", "", now)
+			_, accountErr := e.store.SetReviewAccount(ctx, previousReview.ID, previousReview.AccountID)
+			if rollbackErr = errors.Join(rollbackErr, accountErr); rollbackErr != nil {
 				return TriggerResult{}, failRuns(domain.ReviewFailureLaunchFailed, errors.Errorf("destroy previous reviewer: %w; rollback review row: %w", err, rollbackErr))
 			}
 			if handleID != "" {
@@ -1142,7 +1144,7 @@ func (e *Engine) SwitchReviewer(
 	if err != nil {
 		return SessionReviews{}, err
 	}
-	if e.accounts != nil && config.AccountID != "" && config.AccountID != previousConfig.AccountID {
+	if e.accounts != nil && config.AccountID != "" && (config.AccountID != previousConfig.AccountID || selected != previousSelected) {
 		if err := e.accounts.ValidateReviewerAccount(ctx, selected, config.AccountID); err != nil {
 			return SessionReviews{}, errors.Errorf("%w: reviewer account: %w", ErrInvalid, err)
 		}
@@ -1495,7 +1497,14 @@ func (e *Engine) restorePersistedChatReviewerLocked(ctx stdctx.Context, worker d
 		return RestoreReviewerResult{}, err
 	}
 	defer releaseHarness()
-	accountID, err := e.reviewerAccountID(ctx, worker.ID, review.Harness, review.AccountID)
+	selected, config, err := e.reviewerSelection(ctx, worker)
+	if err != nil {
+		return RestoreReviewerResult{}, err
+	}
+	if selected != review.Harness {
+		config.AccountID = ""
+	}
+	accountID, err := e.reviewerAccountID(ctx, worker.ID, review.Harness, config.AccountID)
 	if err != nil {
 		return RestoreReviewerResult{}, err
 	}
@@ -2336,9 +2345,7 @@ func mergeReviewerAgentConfig(base, override domain.AgentConfig) domain.AgentCon
 	if override.Permissions != "" {
 		base.Permissions = override.Permissions
 	}
-	if override.AccountID != "" {
-		base.AccountID = override.AccountID
-	}
+	base.AccountID = override.AccountID
 	return base
 }
 
@@ -2355,9 +2362,12 @@ func (e *Engine) projectReviewerSelection(
 		}
 	}
 	if len(cfg.Reviewers) > 0 {
-		return cfg.Reviewers[0].Harness, cfg.Reviewers[0].AgentConfig, nil
+		config := cfg.Reviewers[0].AgentConfig
+		config.AccountID = ""
+		return cfg.Reviewers[0].Harness, config, nil
 	}
 	harness, config := cfg.DefaultWorkerReviewer()
+	config.AccountID = ""
 	if harness != "" {
 		return harness, config, nil
 	}
