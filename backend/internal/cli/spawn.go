@@ -194,8 +194,23 @@ func newSpawnCommand(ctx *commandContext) *cobra.Command {
 			explicitHarness := strings.TrimSpace(opts.harness)
 			explicitModel := strings.TrimSpace(opts.model) != ""
 			opts.harness = resolveSpawnHarness(opts.harness, role, project)
-			if role == "reviewer" && project.Config != nil && len(project.Config.Reviewers) > 0 {
-				reviewer = &project.Config.Reviewers[0]
+			if role == "reviewer" && project.Config != nil {
+				if len(project.Config.Reviewers) > 0 {
+					reviewer = &project.Config.Reviewers[0]
+				} else if worker := strings.TrimSpace(project.Config.Worker.Agent); worker != "" &&
+					string((domain.ProjectConfig{}).ResolveReviewerHarness(domain.AgentHarness(worker))) == worker {
+					cfg := agentConfig{
+						Model:  strings.TrimSpace(project.Config.AgentConfig.Model),
+						Effort: strings.TrimSpace(project.Config.AgentConfig.Effort),
+					}
+					if m := strings.TrimSpace(project.Config.Worker.AgentConfig.Model); m != "" {
+						cfg.Model = m
+					}
+					if e := strings.TrimSpace(project.Config.Worker.AgentConfig.Effort); e != "" {
+						cfg.Effort = e
+					}
+					reviewer = &reviewerConfig{Harness: worker, AgentConfig: &cfg}
+				}
 			}
 			if reviewer != nil {
 				if pinned := strings.TrimSpace(reviewer.Harness); pinned == "" {
