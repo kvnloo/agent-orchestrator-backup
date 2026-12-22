@@ -2939,13 +2939,14 @@ function LocalReviewsSection({
 		enabled: reviewerOverride !== "",
 		hostId,
 	});
-	useEffect(() => {
+	const showSavedReviewer = () => {
 		setReviewerOverride(session.reviewerHarness ?? "");
 		setReviewerModel(session.reviewerConfig?.model ?? "");
 		setReviewerMode(session.reviewerConfig?.mode ?? "");
 		setReviewerEffort(session.reviewerConfig?.effort ?? "");
 		setReviewerAccountId(session.reviewerConfig?.accountId ?? "");
-	}, [hostId, session.id, session.reviewerConfig?.accountId, session.reviewerConfig?.effort, session.reviewerConfig?.mode, session.reviewerConfig?.model, session.reviewerHarness]);
+	};
+	useEffect(showSavedReviewer, [hostId, session.id, session.reviewerConfig?.accountId, session.reviewerConfig?.effort, session.reviewerConfig?.mode, session.reviewerConfig?.model, session.reviewerHarness]);
 	const saveReviewer = useMutation({
 		mutationKey: [...reviewsKey, "switch-reviewer"],
 		mutationFn: async ({ harness, model, mode, effort, accountId }: { harness: ReviewerHarness | ""; model: string; mode: string; effort: string; accountId: string }) => {
@@ -2972,7 +2973,7 @@ function LocalReviewsSection({
 			void queryClient.invalidateQueries({ queryKey: workspaceKey });
 		},
 		onError: () => {
-			setReviewerAccountId(session.reviewerConfig?.accountId ?? "");
+			showSavedReviewer();
 			void queryClient.invalidateQueries({ queryKey: workspaceKey });
 		},
 	});
