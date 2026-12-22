@@ -3733,8 +3733,8 @@ func EffectiveSpawnAgentConfig(cfg ports.SpawnConfig, project domain.ProjectConf
 
 func applySpawnAgentConfig(base, override ports.AgentConfig) ports.AgentConfig {
 	if override.DefaultModel {
-		base.Model = ""
-		base.DefaultModel = true
+		base.Model = override.Model
+		base.DefaultModel = override.Model == ""
 		if override.Mode == "" {
 			base.Mode = ""
 		}
