@@ -1570,6 +1570,14 @@ func (e *Engine) restoreReviewerLocked(
 			return RestoreReviewerResult{}, err
 		}
 	}
+	accountID, err := e.reviewerAccountID(ctx, workerID, harness, config.AccountID)
+	if err != nil {
+		return RestoreReviewerResult{}, err
+	}
+	accountEnv, err := e.bindReviewerAccount(ctx, reviewRow.ID, harness, accountID)
+	if err != nil {
+		return RestoreReviewerResult{}, err
+	}
 	launchID := e.newID()
 	// A reviewer being relaunched is no longer "exited". Clear that before the
 	// launch so clients stop offering Restore for a reviewer that is back, while
@@ -1616,14 +1624,6 @@ func (e *Engine) restoreReviewerLocked(
 		return RestoreReviewerResult{}, err
 	}
 	defer releaseHarness()
-	accountID, err := e.reviewerAccountID(ctx, workerID, harness, config.AccountID)
-	if err != nil {
-		return RestoreReviewerResult{}, err
-	}
-	accountEnv, err := e.bindReviewerAccount(ctx, reviewRow.ID, harness, accountID)
-	if err != nil {
-		return RestoreReviewerResult{}, err
-	}
 	launch, err := e.launcher.RestoreTerminal(ctx, LaunchSpec{
 		AccountEnv:             accountEnv,
 		ReviewSessionID:        reviewRow.ID,
