@@ -85,6 +85,7 @@
       },
       "android": {
         "buildFromSource": [
+          "expo-notifications",
           "expo-sharing",
           "expo-ui"
         ]
