@@ -1709,11 +1709,15 @@ func TestReviewerFollowsItsAccountAndKeepsItsConversation(t *testing.T) {
 	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "signed-out"}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("signed-out account: %v, want ErrInvalid", err)
 	}
-	launcher.alive = false
+	launcher.destroyErr = errors.New("still running")
+	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "team"}); err == nil {
+		t.Fatal("switch succeeded while the old reviewer was still running")
+	}
+	launcher.destroyErr = nil
 	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "team"}); err != nil {
 		t.Fatal(err)
 	}
-	assertLaunch("picked account", "team", "codex-native")
+	assertLaunch("retried switch", "team", "codex-native")
 
 	launcher.destroyed = false
 	if err := eng.StopReviewersOnAccount(ctx, "personal"); err != nil || launcher.destroyed {

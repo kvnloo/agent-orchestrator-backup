@@ -1165,6 +1165,8 @@ func (e *Engine) SwitchReviewer(
 		if err := e.resetReviewerRuntimeLocked(ctx, workerID, selected, onlyAccountChanged); err != nil {
 			return SessionReviews{}, err
 		}
+	} else if err := e.stopReviewerOnOtherAccount(ctx, workerID, selected, selectedConfig.AccountID, reviewRows); err != nil {
+		return SessionReviews{}, err
 	}
 	for _, row := range reviewRows {
 		if row.Harness != selected || !row.IsArchived {
@@ -1296,6 +1298,20 @@ func (e *Engine) resetReviewerRuntimeLocked(ctx stdctx.Context, workerID domain.
 	}
 	if _, err := e.store.UpdateReviewAgentSessionID(ctx, review.ID, ""); err != nil {
 		return err
+	}
+	return nil
+}
+
+// stopReviewerOnOtherAccount finishes an account switch whose first stop failed after the choice was saved.
+func (e *Engine) stopReviewerOnOtherAccount(ctx stdctx.Context, workerID domain.SessionID, harness domain.ReviewerHarness, chosen string, reviews []domain.Review) error {
+	accountID, err := e.reviewerAccountID(ctx, workerID, harness, chosen)
+	if err != nil {
+		return err
+	}
+	for _, review := range reviews {
+		if review.Harness == harness && review.ReviewerHandleID != "" && review.AccountID != accountID {
+			return e.resetReviewerRuntimeLocked(ctx, workerID, harness, true)
+		}
 	}
 	return nil
 }
