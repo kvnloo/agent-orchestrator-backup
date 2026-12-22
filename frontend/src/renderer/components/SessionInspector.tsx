@@ -2971,6 +2971,10 @@ function LocalReviewsSection({
 			void queryClient.invalidateQueries({ queryKey: reviewsKey });
 			void queryClient.invalidateQueries({ queryKey: workspaceKey });
 		},
+		onError: () => {
+			setReviewerAccountId(session.reviewerConfig?.accountId ?? "");
+			void queryClient.invalidateQueries({ queryKey: workspaceKey });
+		},
 	});
 	const saveAutoReview = useMutation({
 		mutationFn: async (enabled: boolean) => {
