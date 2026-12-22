@@ -118,6 +118,11 @@ func (s *Service) RecoverChatReviewers(ctx context.Context) error {
 	return s.engine.RecoverChatReviewers(ctx)
 }
 
+// StopReviewersOnAccount stops the reviewers running on an account being removed.
+func (s *Service) StopReviewersOnAccount(ctx context.Context, accountID string) error {
+	return s.engine.StopReviewersOnAccount(ctx, accountID)
+}
+
 // ReviewerObserver returns the engine as the runtime reaper's reviewer
 // observer.
 func (s *Service) ReviewerObserver() ports.ReviewerObserver {

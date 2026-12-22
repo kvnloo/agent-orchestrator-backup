@@ -1006,7 +1006,7 @@ function AgentRail({ agents, selected, blockedReason, onPick, onSetup, onManage 
 }
 
 /** The account the next message runs on, as its chip in the menu's bottom row; the others open beside it. */
-function AccountSwitcher({ account, provider }: { account: AccountChoice; provider: string }) {
+export function AccountSwitcher({ account, provider }: { account: AccountChoice; provider: string }) {
 	const { t } = useTranslation();
 	const chosen = account.options.find((option) => option.id === account.value);
 	// The label already reads "Name · email" when the account has both, so the email is added only where it is missing.

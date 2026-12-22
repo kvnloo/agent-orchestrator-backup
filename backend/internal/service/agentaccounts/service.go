@@ -1947,6 +1947,68 @@ func (s *Service) SessionAccounts(ctx context.Context, id domain.SessionID) (map
 	return out, nil
 }
 
+// ReviewerAccountID is the account a session's reviewer runs on: the one chosen
+// for it while that is usable, or the session's own. It binds nothing.
+func (s *Service) ReviewerAccountID(ctx context.Context, id domain.SessionID, harness domain.ReviewerHarness, chosen string) (string, error) {
+	p, ok := s.reviewerProvider(harness)
+	if !ok {
+		return "", nil
+	}
+	if chosen != "" {
+		account, err := s.find(ctx, chosen)
+		if err == nil && account.Provider == p && !s.beingRemoved(chosen) {
+			return chosen, nil
+		}
+		if err != nil && !errors.Is(err, ports.ErrAgentAccountUnknown) {
+			return "", err
+		}
+	}
+	account, _, err := s.SessionAccount(ctx, id, p)
+	if err != nil {
+		return "", err
+	}
+	if s.beingRemoved(account.ID) {
+		return s.defaultID(ctx, p)
+	}
+	return account.ID, nil
+}
+
+// ReviewerLaunchEnv is the environment that runs a reviewer under accountID.
+func (s *Service) ReviewerLaunchEnv(ctx context.Context, harness domain.ReviewerHarness, accountID string) (map[string]string, error) {
+	p, ok := s.reviewerProvider(harness)
+	if !ok {
+		return nil, nil
+	}
+	account, err := s.find(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account.Provider != p || s.beingRemoved(accountID) {
+		return nil, ports.ErrAgentAccountChanged
+	}
+	if account.Device() {
+		return nil, nil
+	}
+	if err := s.prepare(s.providers[p], account.Home); err != nil {
+		return nil, err
+	}
+	return s.accountLaunchEnv(s.providers[p], account)
+}
+
+// ValidateReviewerAccount checks that accountID can run harness's reviewer now.
+func (s *Service) ValidateReviewerAccount(ctx context.Context, harness domain.ReviewerHarness, accountID string) error {
+	if _, ok := s.reviewerProvider(harness); !ok {
+		return ports.ErrAgentAccountProviderMismatch
+	}
+	return s.ValidateAccount(ctx, domain.AgentHarness(harness), accountID)
+}
+
+// An Antigravity reviewer signs in from its own home, so accounts do not reach it.
+func (s *Service) reviewerProvider(harness domain.ReviewerHarness) (domain.AgentAccountProvider, bool) {
+	p, ok := domain.AgentAccountProviderFor(domain.AgentHarness(harness))
+	return p, ok && p != domain.AgentAccountProviderAgy && s.providers[p] != nil
+}
+
 // SessionLaunchEnv is the environment that runs each provider's CLI under the
 // session's account. A session with no account for a provider yet is bound to
 // that provider's default here, so a later default change does not move it.
