@@ -934,6 +934,11 @@ func TestResolveReviewSpawnDefaultsAndInheritedEffort(t *testing.T) {
 		domain.HarnessCursor:     ports.PermissionModeDefault,
 		domain.HarnessCopilot:    ports.PermissionModeDefault,
 		domain.HarnessKilocode:   ports.PermissionModeDefault,
+		domain.HarnessKiro:       ports.PermissionModeDefault,
+		domain.HarnessAutohand:   ports.PermissionModeDefault,
+		domain.HarnessCline:      ports.PermissionModeDefault,
+		domain.HarnessAider:      ports.PermissionModeDefault,
+		domain.HarnessMastraCode: ports.PermissionModeDefault,
 		domain.HarnessOpenCodeV2: ports.PermissionModeAcceptEdits,
 	} {
 		if got := reviewPermissionMode(harness); got != want {

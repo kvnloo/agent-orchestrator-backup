@@ -1994,23 +1994,50 @@ func TestSpawnReviewRejectsPermissionFlag(t *testing.T) {
 }
 
 func TestSpawnReviewNoReviewersConfigured(t *testing.T) {
-	cfg := setConfigEnv(t)
-	var spawnReq spawnRequest
-	srv := newReviewSpawnServer(t, reviewSpawnServerOpts{
-		projectJSON:  `{"status":"ok","project":{"id":"demo","name":"Demo","path":"/repo/demo","repo":"https://github.com/aoagents/agent-orchestrator","defaultBranch":"main","config":{"worker":{"agent":"codex"}}}}`,
-		agentJSON:    authorizedAgentsJSON("codex"),
-		captureSpawn: &spawnReq,
-	})
-	writeRunFileFor(t, cfg, srv)
+	t.Run("worker without model uses defaultModel", func(t *testing.T) {
+		cfg := setConfigEnv(t)
+		var spawnReq spawnRequest
+		srv := newReviewSpawnServer(t, reviewSpawnServerOpts{
+			projectJSON:  `{"status":"ok","project":{"id":"demo","name":"Demo","path":"/repo/demo","repo":"https://github.com/aoagents/agent-orchestrator","defaultBranch":"main","config":{"worker":{"agent":"codex"}}}}`,
+			agentJSON:    authorizedAgentsJSON("codex"),
+			captureSpawn: &spawnReq,
+		})
+		writeRunFileFor(t, cfg, srv)
 
-	_, errOut, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }},
-		"spawn", "--project", "demo", "--name", "review-pr-42", "--claim-pr", "42", "--review")
-	if err != nil {
-		t.Fatalf("spawn --review without reviewers config failed: %v stderr=%s", err, errOut)
-	}
-	if spawnReq.Kind != "worker" || spawnReq.Harness != "codex" || !spawnReq.Review || spawnReq.ApprovalMode != "" || !spawnReq.DefaultModel {
-		t.Fatalf("spawnReq = %+v, want worker codex review=true approvalMode=\"\" defaultModel=true", spawnReq)
-	}
+		_, errOut, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }},
+			"spawn", "--project", "demo", "--name", "review-pr-42", "--claim-pr", "42", "--review")
+		if err != nil {
+			t.Fatalf("spawn --review without reviewers config failed: %v stderr=%s", err, errOut)
+		}
+		if spawnReq.Kind != "worker" || spawnReq.Harness != "codex" || !spawnReq.Review || spawnReq.ApprovalMode != "" || !spawnReq.DefaultModel {
+			t.Fatalf("spawnReq = %+v, want worker codex review=true approvalMode=\"\" defaultModel=true", spawnReq)
+		}
+	})
+
+	t.Run("worker with model and effort preserves them", func(t *testing.T) {
+		cfg := setConfigEnv(t)
+		var spawnReq spawnRequest
+		srv := newReviewSpawnServer(t, reviewSpawnServerOpts{
+			projectJSON:  `{"status":"ok","project":{"id":"demo","name":"Demo","path":"/repo/demo","repo":"https://github.com/aoagents/agent-orchestrator","defaultBranch":"main","config":{"worker":{"agent":"claude-code","agentConfig":{"model":"opus","effort":"high","mode":"ultra","permissions":"bypass-permissions"}}}}}`,
+			agentJSON:    authorizedAgentsJSON("claude-code"),
+			captureSpawn: &spawnReq,
+		})
+		writeRunFileFor(t, cfg, srv)
+
+		_, errOut, err := executeCLI(t, Deps{ProcessAlive: func(int) bool { return true }},
+			"spawn", "--project", "demo", "--name", "review-pr-42", "--claim-pr", "42", "--review")
+		if err != nil {
+			t.Fatalf("spawn --review without reviewers config failed: %v stderr=%s", err, errOut)
+		}
+		if spawnReq.Kind != "worker" || spawnReq.Harness != "claude-code" || !spawnReq.Review ||
+			spawnReq.Model != "opus" || spawnReq.DefaultModel || spawnReq.Effort != "high" ||
+			spawnReq.AgentMode != "" || spawnReq.ApprovalMode != "" {
+			t.Fatalf("spawnReq = %+v, want worker claude-code model=opus effort=high defaultModel=false agentMode=\"\" approvalMode=\"\"", spawnReq)
+		}
+		if spawnReq.EffortOverride == nil || *spawnReq.EffortOverride {
+			t.Fatalf("effortOverride = %v, want false (inherited)", spawnReq.EffortOverride)
+		}
+	})
 }
 
 func TestSpawnReviewModelEqualsReviewerModel(t *testing.T) {
