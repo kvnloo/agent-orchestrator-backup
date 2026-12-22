@@ -16,7 +16,6 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/domain"
-	"github.com/aoagents/agent-orchestrator/backend/internal/sessionenv"
 )
 
 // maxDisplayNameLen caps the sidebar label set by `--name`. Mirrored by the
@@ -147,12 +146,6 @@ func newSpawnCommand(ctx *commandContext) *cobra.Command {
 			if cmd.Flags().Changed("repo") {
 				return usageError{errRepoFlagRemoved}
 			}
-			botWorker := botWorkerSpawn(opts)
-			if botWorker {
-				if err := checkBotSpawn(&opts); err != nil {
-					return err
-				}
-			}
 			if opts.standalone {
 				if opts.kind != "" && opts.kind != "worker" {
 					return usageError{fmt.Errorf("standalone sessions must be workers")}
@@ -180,7 +173,7 @@ func newSpawnCommand(ctx *commandContext) *cobra.Command {
 
 			var project projectDetails
 			var err error
-			if !opts.standalone && !botWorker {
+			if !opts.standalone {
 				project, err = ctx.resolveSpawnProject(cmd.Context(), opts.project)
 				if err != nil {
 					return err
@@ -198,38 +191,36 @@ func newSpawnCommand(ctx *commandContext) *cobra.Command {
 			defaultModel := false
 			agentMode := ""
 			inheritedEffort := false
-			if !botWorker {
-				explicitHarness := strings.TrimSpace(opts.harness)
-				explicitModel := strings.TrimSpace(opts.model) != ""
-				opts.harness = resolveSpawnHarness(opts.harness, role, project)
-				if role == "reviewer" && project.Config != nil && len(project.Config.Reviewers) > 0 {
-					reviewer = &project.Config.Reviewers[0]
+			explicitHarness := strings.TrimSpace(opts.harness)
+			explicitModel := strings.TrimSpace(opts.model) != ""
+			opts.harness = resolveSpawnHarness(opts.harness, role, project)
+			if role == "reviewer" && project.Config != nil && len(project.Config.Reviewers) > 0 {
+				reviewer = &project.Config.Reviewers[0]
+			}
+			if reviewer != nil {
+				if pinned := strings.TrimSpace(reviewer.Harness); pinned == "" {
+					reviewerHarnessMatches = explicitHarness == "" || opts.harness == resolveSpawnHarness("", "reviewer", project)
+				} else {
+					reviewerHarnessMatches = pinned == opts.harness
 				}
-				if reviewer != nil {
-					if pinned := strings.TrimSpace(reviewer.Harness); pinned == "" {
-						reviewerHarnessMatches = explicitHarness == "" || opts.harness == resolveSpawnHarness("", "reviewer", project)
-					} else {
-						reviewerHarnessMatches = pinned == opts.harness
-					}
+			}
+			if role == "reviewer" {
+				if reviewerHarnessMatches && !explicitModel && reviewer != nil && reviewer.AgentConfig != nil {
+					opts.model = strings.TrimSpace(reviewer.AgentConfig.Model)
+					agentMode = strings.TrimSpace(reviewer.AgentConfig.Mode)
 				}
-				if role == "reviewer" {
-					if reviewerHarnessMatches && !explicitModel && reviewer != nil && reviewer.AgentConfig != nil {
-						opts.model = strings.TrimSpace(reviewer.AgentConfig.Model)
-						agentMode = strings.TrimSpace(reviewer.AgentConfig.Mode)
-					}
-					if strings.TrimSpace(opts.model) == "" {
-						defaultModel = true
-					}
-					reviewerModel := ""
-					if reviewer != nil && reviewer.AgentConfig != nil {
-						reviewerModel = strings.TrimSpace(reviewer.AgentConfig.Model)
-					}
-					modelMatchesReviewer := !explicitModel || strings.TrimSpace(opts.model) == reviewerModel
-					if reviewerHarnessMatches && strings.TrimSpace(opts.effort) == "" && modelMatchesReviewer &&
-						reviewer != nil && reviewer.AgentConfig != nil {
-						opts.effort = strings.TrimSpace(reviewer.AgentConfig.Effort)
-						inheritedEffort = opts.effort != ""
-					}
+				if strings.TrimSpace(opts.model) == "" {
+					defaultModel = true
+				}
+				reviewerModel := ""
+				if reviewer != nil && reviewer.AgentConfig != nil {
+					reviewerModel = strings.TrimSpace(reviewer.AgentConfig.Model)
+				}
+				modelMatchesReviewer := !explicitModel || strings.TrimSpace(opts.model) == reviewerModel
+				if reviewerHarnessMatches && strings.TrimSpace(opts.effort) == "" && modelMatchesReviewer &&
+					reviewer != nil && reviewer.AgentConfig != nil {
+					opts.effort = strings.TrimSpace(reviewer.AgentConfig.Effort)
+					inheritedEffort = opts.effort != ""
 				}
 			}
 
@@ -252,12 +243,7 @@ func newSpawnCommand(ctx *commandContext) *cobra.Command {
 			}
 			claimRef := ""
 			if opts.claimPR != "" {
-				if botWorker {
-					// The daemon resolves a number against the worker's repos.
-					claimRef, err = ctx.resolveSessionPRRef(cmd.Context(), opts.claimPR, "")
-				} else {
-					claimRef, err = ctx.resolvePRRef(cmd.Context(), opts.claimPR, project)
-				}
+				claimRef, err = ctx.resolvePRRef(cmd.Context(), opts.claimPR, project)
 				if err != nil {
 					return err
 				}
@@ -292,7 +278,7 @@ func newSpawnCommand(ctx *commandContext) *cobra.Command {
 				RequestedOutput:     opts.output,
 				DisplayName:         name,
 				DisplayNameExplicit: true,
-				Async:               !opts.standalone && !botWorker,
+				Async:               !opts.standalone,
 			}
 			var res spawnResult
 			if err := ctx.postSetupJSON(cmd.Context(), "sessions", req, &res); err != nil {
@@ -371,7 +357,7 @@ func newSpawnCommand(ctx *commandContext) *cobra.Command {
 	})
 	f.StringVarP(&opts.project, "project", "p", "", "Project id to spawn the session in; --orchestrator is an alias (default: AO_PROJECT_ID or the current registered repo)")
 	aliasOrchestratorFlag(f)
-	f.StringArrayVar(&opts.removedRepo, "repo", nil, "Removed: inside a bot's session a worker always gets every one of the bot's repos")
+	f.StringArrayVar(&opts.removedRepo, "repo", nil, "Removed: a worker gets every one of its project's repos")
 	_ = f.MarkHidden("repo")
 	f.BoolVar(&opts.standalone, "standalone", false, "Spawn a projectless worker in an Orchestrator-managed plain directory (requires --agent)")
 	f.StringVar(&opts.harness, "harness", "", "Agent harness / --agent: claude-code, codex, aider, opencode, opencode-v2, grok, droid, amp, agy, crush, cursor, qwen, gemini, copilot, goose, auggie, continue, devin, cline, kimi, muse, kiro, kilocode, vibe, pi, kimchi, prime-agent, autohand, omp, fx, unreal-agent, codewhale, mimo-code, deepseek-harness, openhands, command-code, mastra-code, docker-agent, minimax-code, memcode, hermes, stakpak, open-interpreter, tau (default: project worker.agent; orchestrator spawns default to project orchestrator.agent; reviewer spawns default to project reviewer; when the project has none, the daemon selects a default agent)")
@@ -652,29 +638,4 @@ type rollbackSessionResponse struct {
 }
 
 // errRepoFlagRemoved is the usage error for the removed --repo flag.
-var errRepoFlagRemoved = errors.New("--repo was removed: inside a bot's session a worker always gets a worktree, on its own branch, in every one of the bot's repos (a scratch folder when it has none); run `ao spawn --name <title> --prompt <task>` without --repo")
-
-// botWorkerSpawn reports `ao spawn` inside a bot's session: the worker gets
-// every one of the bot's repos, or a scratch folder when the bot has none.
-// The daemon derives the bot from the calling session. --project and
-// --standalone keep their usual meaning there.
-func botWorkerSpawn(opts spawnOptions) bool {
-	return strings.TrimSpace(os.Getenv(sessionenv.EnvBotID)) != "" &&
-		strings.TrimSpace(os.Getenv("AO_SESSION_ID")) != "" &&
-		!opts.standalone && strings.TrimSpace(opts.project) == ""
-}
-
-// checkBotSpawn refuses flags a bot's worker has no use for: the bot picks
-// its branch, and it starts from an issue only through its prompt.
-func checkBotSpawn(opts *spawnOptions) error {
-	if opts.kind != "" && opts.kind != "worker" {
-		return usageError{fmt.Errorf("a bot's session starts worker sessions only")}
-	}
-	// --claim-pr passes: the daemon claims the PR on the worker's repos, and
-	// refuses it for a scratch worker, which rolls the worker back.
-	if strings.TrimSpace(opts.branch) != "" || strings.TrimSpace(opts.issue) != "" {
-		return usageError{fmt.Errorf("a bot's worker does not support --branch or --issue")}
-	}
-	opts.kind = "worker"
-	return nil
-}
+var errRepoFlagRemoved = errors.New("--repo was removed: a worker gets a worktree, on its own branch, in every one of its project's repos; run `ao spawn --name <title> --prompt <task>` without --repo")
