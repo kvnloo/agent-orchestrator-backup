@@ -10744,6 +10744,7 @@ export interface components {
             languages?: string[];
             license?: string;
             name: string;
+            path?: string;
             unavailableReason?: string;
         };
         DictationRequest: {
@@ -10769,6 +10770,8 @@ export interface components {
             selected: string;
             stage: string;
             supported: boolean;
+            tinyasrRunnerInstalled: boolean;
+            tinyasrRunnerPath?: string;
         };
         DomainActivity: {
             /** Format: date-time */
