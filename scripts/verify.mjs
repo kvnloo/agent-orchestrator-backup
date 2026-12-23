@@ -22,7 +22,7 @@ function changedFiles(git, base) {
   return [...tracked, ...untracked.map(filename => ({ filename, status: 'added' }))];
 }
 
-function planSteps({ pick, files, golangci, configTests, lintScripts, tests }) {
+function planSteps({ pick, files, golangci, configTests, lintScripts, alwaysVitest, tests }) {
   const steps = [];
   const add = (cwd, command, ...args) => steps.push({ cwd, command, args });
   const has = lane => pick.lanes.includes(lane);
@@ -39,7 +39,7 @@ function planSteps({ pick, files, golangci, configTests, lintScripts, tests }) {
     if (everything || packages.length > 0) add('backend', 'go', 'run', golangci, 'run', '--path-mode=abs', ...(everything ? ['./...'] : packages));
     if (tests) {
       const selected = `${pick.goCore} ${pick.goStorage}`.split(' ').filter(Boolean);
-      if (selected.length > 0) add('backend', 'go', 'test', ...(pick.goCore === 'all' ? ['./...'] : selected));
+      if (selected.length > 0) add('backend', 'go', 'test', '-count=1', ...(pick.goCore === 'all' ? ['./...'] : selected));
     }
   }
   if (has('frontend')) {
@@ -47,7 +47,7 @@ function planSteps({ pick, files, golangci, configTests, lintScripts, tests }) {
     add('frontend', 'npm', 'run', 'typecheck:e2e');
     for (const script of lintScripts) add('frontend', 'npm', 'run', script, ...(LINT_FLAGS[script] ? ['--', ...LINT_FLAGS[script]] : []));
     if (tests) {
-      const related = pick.vitest === 'all' ? ['vitest', 'run'] : ['vitest', 'related', '--run', '--passWithNoTests', ...pick.vitest.split(' ')];
+      const related = pick.vitest === 'all' ? ['vitest', 'run'] : ['vitest', 'related', '--run', '--passWithNoTests', ...pick.vitest.split(' '), ...alwaysVitest];
       add('frontend', 'npx', ...related);
     }
   }
@@ -90,6 +90,7 @@ function main(argv) {
     files,
     golangci: readScripts('.').lint.match(/github\.com\S+golangci-lint@\S+/)[0],
     configTests: readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').match(/node --test (scripts\/ci-lanes\.test\.mjs.*)/)[1].trim().split(/\s+/),
+    alwaysVitest: readFileSync(join(root, 'frontend/scripts/ci-vitest-always-run.txt'), 'utf8').split('\n').filter(Boolean),
     lintScripts: Object.keys(readScripts('frontend')).filter(name => name.startsWith('lint:')),
     tests: argv.includes('--tests'),
   });
