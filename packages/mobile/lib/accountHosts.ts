@@ -59,7 +59,6 @@ export function syncAccountHosts(account: Account): Promise<void> {
 	return promise;
 }
 
-/** Sends a machine name chosen on this phone to the account, now or on a later sync. */
 export async function shareHostName(hostId: string): Promise<void> {
 	const account = await loadAccount();
 	if (!account) return;
@@ -75,8 +74,7 @@ function syncedName(existing: Host | undefined, listed: string, accountId: strin
 	if (existing.nameUnsentTo === accountId) {
 		return { name: existing.name, accountLabel: label, nameUnsentTo: fitHostLabel(existing.name) === label ? undefined : accountId };
 	}
-	// A pairing from before labels were tracked keeps the name it has now. An
-	// account machine takes the label once: its name may be a stale copy of it.
+	// Without a tracked label, only an account machine's name may be a stale copy.
 	const renamed = existing.accountLabel === undefined ? Boolean(existing.accountUserId) : existing.accountLabel !== label;
 	return { name: renamed ? label : existing.name, accountLabel: label };
 }
@@ -170,7 +168,7 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 		if (!item || unsent.nameUnsentTo !== account.id || !label || label === item.label.trim()) continue;
 		if (!await current()) return;
 		try {
-			// The listed address and token go back unchanged, so only the name changes.
+			// A changed token would make AO Cloud replace the machine's tunnel.
 			const saved = await syncFetch(`${CONTROL_PLANE}/api/cloud/v1/me/hosts/${encodeURIComponent(item.hostId)}`, {
 				method: "PUT", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
 				body: JSON.stringify({ label, url: item.url, token: item.token }),

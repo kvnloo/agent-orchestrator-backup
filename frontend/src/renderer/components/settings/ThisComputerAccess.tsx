@@ -72,7 +72,6 @@ export function ThisComputerAccess() {
 		// Only what this row shows: the cache never holds other hosts' tokens.
 		queryFn: async () => (await listAccountRemoteHosts(cloudBaseUrl)).map(({ hostId, label, cloudAccess }) => ({ hostId, label, cloudAccess })),
 		enabled: usable,
-		// Another device may have renamed this computer.
 		refetchOnMount: "always",
 		refetchInterval: 30_000,
 	});

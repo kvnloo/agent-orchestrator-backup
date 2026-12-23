@@ -1,3 +1,4 @@
+import { fitHostLabel } from "../../../packages/shared/hosts/host-label";
 import { AoError, sentryErrorCode } from "../../../packages/shared/telemetry/ao-error";
 import { execFile } from "node:child_process";
 import os from "node:os";
@@ -493,6 +494,25 @@ export function registerRemotesIpc(
 			}
 			await hostsChanged();
 		});
+	});
+	ipcMain.handle("remotes:rename", async (_event, url: string, name: string) => {
+		const account = await accountID();
+		const entry = (await owned()).find((saved) => saved.url === url);
+		if (!entry?.hostId) throw new ExpectedIpcError("Host does not belong to this account.");
+		const { hosts = [] } = await accountHosts<{ hosts?: AccountHost[] }>("GET", "", { timeoutMs: accountDirectoryTimeoutMs });
+		const listed = hosts.find((host) => host.hostId === entry.hostId);
+		if (!listed) return false;
+		if (await accountID() !== account) throw new ExpectedIpcError("Account changed during host sync.");
+		const label = fitHostLabel(name);
+		// A changed token would make AO Cloud replace the machine's tunnel.
+		await accountHosts("PUT", `/${encodeURIComponent(listed.hostId)}`, { body: { label, url: listed.url, token: listed.token }, timeoutMs: accountDirectoryTimeoutMs });
+		await ordered(async () => {
+			appliedSync = ++startedSyncs;
+			const saved = (await owned()).find((host) => host.hostId === entry.hostId);
+			if (saved) await updateRemote(file, saved.url, { label });
+			await hostsChanged();
+		});
+		return true;
 	});
 	ipcMain.handle("remotes:linkAccountHost", async (_event, url: string) => {
 		await accountID();
