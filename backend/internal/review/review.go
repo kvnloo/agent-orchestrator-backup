@@ -2345,7 +2345,9 @@ func mergeReviewerAgentConfig(base, override domain.AgentConfig) domain.AgentCon
 	if override.Permissions != "" {
 		base.Permissions = override.Permissions
 	}
-	base.AccountID = override.AccountID
+	if override.AccountID != "" {
+		base.AccountID = override.AccountID
+	}
 	return base
 }
 

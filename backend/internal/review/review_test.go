@@ -1688,7 +1688,7 @@ func TestReviewerFollowsItsAccountAndKeepsItsConversation(t *testing.T) {
 	}
 	review := func(step string) {
 		t.Helper()
-		if _, err := eng.TriggerWithOptions(ctx, worker.ID, TriggerOptions{Rerun: true}); err != nil {
+		if _, err := eng.TriggerWithOptions(ctx, worker.ID, TriggerOptions{Harness: domain.ReviewerCodex, Rerun: true}); err != nil {
 			t.Fatalf("%s: %v", step, err)
 		}
 		if err := eng.endReviewerRuns(ctx, worker.ID, nil, endAsFailed(domain.ReviewFailureTurnEndedWithoutSubmit)); err != nil {
@@ -1718,6 +1718,11 @@ func TestReviewerFollowsItsAccountAndKeepsItsConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertLaunch("retried switch", "team", "codex-native")
+	launches := launcher.spawnCount
+	review("review on the picked account")
+	if launcher.spawnCount != launches {
+		t.Fatal("review on the picked account: relaunched, want the live reviewer reused")
+	}
 
 	launcher.destroyed = false
 	if err := eng.StopReviewersOnAccount(ctx, "personal"); err != nil || launcher.destroyed {
