@@ -24596,6 +24596,10 @@ components:
           - unknown
           - configured
           type: string
+        builtIn:
+          description: The agent is compiled into Orchestrator, so there is no separate
+            CLI to install.
+          type: boolean
         id:
           type: string
         label:
