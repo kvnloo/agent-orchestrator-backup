@@ -61,6 +61,8 @@ export interface CloudHarnessVersions {
 	startUpdate: (agentId: AgentId) => Promise<CloudHarnessUpdateStart>;
 	/** Has new sessions run the AO-tested release of a harness again (org admins). */
 	resetVersion: (agentId: AgentId) => Promise<CloudHarnessUpdateStart>;
+	/** Turns a harness's auto-update on or off for the organization's sessions (org admins). */
+	setAutoUpdate: (agentId: AgentId, enabled: boolean) => Promise<CloudHarnessUpdateStart>;
 }
 
 /** No entry and no error: the click-time check found nothing left to update. */
@@ -106,7 +108,18 @@ export function useCloudHarnessVersions(enabled = true): CloudHarnessVersions {
 		}
 	}, [baseUrl, client, expected, orgId, queryClient, t, userId]);
 
-	return { expected, data: query.data, isPending: expected && query.isPending, isError: query.isError, startUpdate, resetVersion };
+	const setAutoUpdate = useCallback(async (agentId: AgentId, enabled: boolean): Promise<CloudHarnessUpdateStart> => {
+		if (!expected) return {};
+		try {
+			const updated = await client.setOrgHarnessAutoUpdate(orgId, agentId, enabled);
+			setCloudHarnessEntry(queryClient, cloudHarnessVersionsQueryKey(baseUrl, userId, orgId), updated);
+			return { entry: updated };
+		} catch (error) {
+			return { error: error instanceof Error ? error.message : t("settings.harness.cloud.autoUpdateFailed") };
+		}
+	}, [baseUrl, client, expected, orgId, queryClient, t, userId]);
+
+	return { expected, data: query.data, isPending: expected && query.isPending, isError: query.isError, startUpdate, resetVersion, setAutoUpdate };
 }
 
 function setCloudHarnessEntry(queryClient: QueryClient, key: readonly unknown[], entry: CloudCpHarnessVersion) {

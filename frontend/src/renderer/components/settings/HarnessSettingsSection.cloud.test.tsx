@@ -429,6 +429,29 @@ describe("Cloud harness tab", () => {
 		expect(within(opencode).queryByRole("heading", { name: "Installation" })).toBeNull();
 	});
 
+	it("lets an admin turn auto-update off, shows it read-only to a member, and hides it for an older control plane", async () => {
+		const { CloudHarnessContent } = await import("./harness/CloudHarnessContent");
+		const open = async (editable: boolean, autoUpdate: boolean | undefined) => {
+			cleanup();
+			const setAutoUpdate = vi.fn(async () => ({}));
+			cloud.value = cloudHarnessVersions({ editable, agents: [{ ...cloudHarnessEntry("codex", { current: "0.172.0", editable }), ...(autoUpdate === undefined ? {} : { autoUpdate }) }] }, { setAutoUpdate });
+			const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+			render(<QueryClientProvider client={client}><TooltipProvider><CloudHarnessContent search="" /></TooltipProvider></QueryClientProvider>);
+			return { page: await openHarness("codex"), setAutoUpdate };
+		};
+		const admin = await open(true, true);
+		const toggle = within(admin.page).getByRole("switch", { name: "Update automatically" });
+		expect(toggle).toBeChecked();
+		fireEvent.click(toggle);
+		await waitFor(() => expect(admin.setAutoUpdate).toHaveBeenCalledWith("codex", false));
+
+		const member = await open(false, true);
+		expect(within(member.page).getByRole("switch", { name: "Update automatically" })).toBeDisabled();
+
+		const older = await open(true, undefined);
+		expect(within(older.page).queryByRole("switch", { name: "Update automatically" })).toBeNull();
+	});
+
 	it("says Cloud's version is being checked, not unavailable, while the versions load", async () => {
 		cloud.value = cloudHarnessVersions(undefined);
 		const { CloudHarnessContent } = await import("./harness/CloudHarnessContent");

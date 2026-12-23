@@ -977,6 +977,20 @@ function modelUnavailableActivity(event: CloudCpClientEvent, sessionAgent: strin
 	};
 }
 
+/** The session's agent CLI updated itself in its sandbox, or could not, as a system row. */
+function harnessUpdateActivity(event: CloudCpClientEvent): ConversationActivity | undefined {
+	const { harness, from, version, status } = eventPayload(event) as Record<string, unknown>;
+	if (typeof harness !== "string" || typeof from !== "string" || typeof version !== "string") return undefined;
+	if (status !== "installed" && status !== "failed") return undefined;
+	return {
+		kind: "activity", id: `cloud-harness-update-${event.sequence}`, sequence: event.sequence, revision: 1,
+		activityKind: "system", status: "completed",
+		summary: appI18n.t(status === "installed" ? "chat.cloudHarnessUpdated" : "chat.cloudHarnessUpdateFailed", { agent: agentLabel(harness), from, version }),
+		detail: { event: "session.harness_update" },
+		createdAt: event.createdAt,
+	};
+}
+
 /**
  * While an agent switch runs, the transcript ends with its "Switching" line, as
  * a local switch draws one, until the control plane's "Switched" line for it
@@ -1889,6 +1903,11 @@ export function toSnapshot(session: WorkspaceSession, events: CloudCpClientEvent
 		}
 		if (event.type === "session.model_unavailable") {
 			const activity = modelUnavailableActivity(event, session.provider);
+			if (activity) items.push(activity);
+			continue;
+		}
+		if (event.type === "session.harness_update") {
+			const activity = harnessUpdateActivity(event);
 			if (activity) items.push(activity);
 			continue;
 		}

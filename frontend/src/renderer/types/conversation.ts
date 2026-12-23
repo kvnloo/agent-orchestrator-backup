@@ -707,6 +707,8 @@ export interface SystemEventDetail {
 		| "approval_mode.substituted"
 		/** A Cloud session started on its agent's default because the account cannot run the project's model; the summary says which. */
 		| "session.model_unavailable"
+		/** A Cloud session's agent CLI updated itself, or could not; the summary says which. */
+		| "session.harness_update"
 		/** Orchestrator V2: the orchestrator's tell, or a "While you were away" digest, for the user. */
 		| "orchestrator_message";
 	/** orchestrator_message: what the user sees; never the wake prompt behind it. */

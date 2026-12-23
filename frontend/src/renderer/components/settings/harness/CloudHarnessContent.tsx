@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, KeyRound } from "@/components/app-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCloudCp } from "../../../hooks/useCloudCp";
-import { CLOUD_VERSIONED_HARNESSES, describeCloudHarness, useCloudHarnessVersions } from "../../../hooks/useCloudHarnessVersions";
+import { CLOUD_VERSIONED_HARNESSES, describeCloudHarness, useCloudHarnessVersions, type CloudHarnessVersions } from "../../../hooks/useCloudHarnessVersions";
 import { versionLabel } from "../../../hooks/useHarnessUpdates";
 import { useCloudOffering } from "../../../hooks/useCloudOffering";
 import { CLOUD_ENDPOINT_PROTOCOLS, CUSTOM_MODEL_ENDPOINTS_FEATURE, CUSTOM_MODEL_SESSIONS_FEATURE, endpointReadyHarnesses, useCloudCustomModels } from "../../../hooks/useCloudCustomModels";
@@ -16,6 +16,7 @@ import { cn } from "../../../lib/utils";
 import { AgentAvatar } from "../../AgentAvatar";
 import { Button } from "../../ui/button";
 import { Pressable } from "../../ui/pressable";
+import { Switch } from "../../ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui/tabs";
 import { CloudHarnessLoginPanel, type CloudHarness } from "../CloudHarnessLoginPanel";
 import { SettingsRow } from "../SettingsRow";
@@ -148,6 +149,7 @@ function CloudHarnessPages({ connections, focusAgentId, onDetailChange, orgId, s
 			<HarnessDetailRow label={t("settings.harness.installedVersion")}>
 				<span className="break-all font-mono text-xs text-settings-label">{selectedVersion ? versionLabel(selectedVersion) : versions.isPending ? t("settings.harness.cloud.loading") : t("settings.harness.versionUnavailable")}</span>
 			</HarnessDetailRow>
+			<CloudAutoUpdateRow key={agentId} agentId={agentId} versions={versions} />
 		</HarnessDetailGroup> : null}
 		{/* With accounts the list logs in: it opens on adding one while there is none. */}
 		{agentAccounts ? <CloudAgentAccountsPanel key={agentId} agent={agentId} addFirst endpoint={takesEndpoint(agentId)}
@@ -240,6 +242,31 @@ function CloudHarnessPages({ connections, focusAgentId, onDetailChange, orgId, s
 			) : null}
 		</div>
 	);
+}
+
+/** Whether the organization's sessions update this harness themselves; hidden for a control plane without auto-update. */
+function CloudAutoUpdateRow({ agentId, versions }: { agentId: CloudHarness; versions: CloudHarnessVersions }) {
+	const { t } = useTranslation();
+	const save = useMutation({
+		mutationFn: async (enabled: boolean) => {
+			const { error } = await versions.setAutoUpdate(agentId, enabled);
+			if (error) throw new Error(error);
+		},
+	});
+	const details = describeCloudHarness(versions.data, agentId);
+	if (details?.entry.autoUpdate === undefined) return null;
+	const description = save.isError ? save.error.message
+		: !details.editable ? t("settings.harness.cloud.readOnly")
+		: details.onDefault ? t("settings.harness.cloud.autoUpdateHint")
+		: t("settings.harness.cloud.autoUpdateChosen", { version: versionLabel(details.currentVersion) });
+	return <HarnessDetailRow label={t("settings.harness.cloud.autoUpdate")} description={description}>
+		<Switch
+			aria-label={t("settings.harness.cloud.autoUpdate")}
+			checked={save.isPending ? save.variables : details.entry.autoUpdate}
+			disabled={!details.editable || save.isPending}
+			onCheckedChange={(enabled) => save.mutate(enabled)}
+		/>
+	</HarnessDetailRow>;
 }
 
 /** A GitHub token saved for Cloud before it reached GitHub through the GitHub App, whatever its last check said. */

@@ -41,6 +41,7 @@ export function cloudHarnessVersions(data: CloudCpHarnessVersionsResponse | null
 		isError: false,
 		startUpdate: vi.fn(async () => ({})),
 		resetVersion: vi.fn(async () => ({})),
+		setAutoUpdate: vi.fn(async () => ({})),
 		...overrides,
 	};
 }
