@@ -1507,6 +1507,7 @@ func (m *Manager) Spawn(ctx context.Context, cfg ports.SpawnConfig) (result doma
 		return domain.SessionRecord{}, 0, 0, errors.Errorf("spawn: %w", err)
 	}
 	cfg = m.withSavedModelDefault(ctx, cfg, project.Config)
+	cfg = m.withCatalogDefaultModel(ctx, cfg, project.Config)
 	if err := m.repairOwnedRoot(ctx, project); err != nil {
 		return domain.SessionRecord{}, 0, 0, errors.Errorf("spawn: recreate project root: %w", err)
 	}
@@ -3730,8 +3731,9 @@ func EffectiveSpawnAgentConfig(cfg ports.SpawnConfig, project domain.ProjectConf
 }
 
 func applySpawnAgentConfig(base, override ports.AgentConfig) ports.AgentConfig {
-	if override.Model != "" {
+	if override.Model != "" || override.DefaultModel {
 		base.Model = override.Model
+		base.DefaultModel = override.DefaultModel
 	}
 	if override.Effort != "" {
 		base.Effort = override.Effort
