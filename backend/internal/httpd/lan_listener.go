@@ -76,7 +76,8 @@ var lanHookPath = regexp.MustCompile(`^/hooks/[A-Za-z0-9_-]+$`)
 // prefixes that must never be reachable through the LAN listener: /shutdown,
 // the telemetry routes under /internal/, and the Connect Mobile control
 // surface under /api/v1/mobile, developer maintenance routes under /api/v1/dev,
-// host-mutating installer routes under /api/v1/system/install, desktop control
+// host-mutating installer routes under /api/v1/system/install (except the
+// GitHub CLI's, which a paired desktop needs to set this computer up), desktop control
 // through Cua Driver under /api/v1/computer-use and the switch that hands it to
 // new chat sessions at /api/v1/settings/computer-use (the user's other
 // computers drive it only through /api/v1/remote-computer-use, which refuses
@@ -112,6 +113,8 @@ var lanControlBlockedPrefixes = []string{
 	"/mcp/side",
 	"/api/v1/connectors/import",
 }
+
+const lanGitHubCLIInstallPath = "/api/v1/system/install/gh"
 
 // lanControlBlock returns 404 for any request whose path is, or is nested
 // under, a loopback-only control-route prefix, before it ever reaches auth or
@@ -151,6 +154,9 @@ func isLANControlBlockedPath(path string) bool {
 	}
 	if strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(trimmedPath, "/move") {
 		return true
+	}
+	if trimmedPath == lanGitHubCLIInstallPath {
+		return false
 	}
 	for _, prefix := range lanControlBlockedPrefixes {
 		trimmed := prefix

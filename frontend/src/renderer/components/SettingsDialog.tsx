@@ -697,9 +697,11 @@ let nextSettingsBrowserRequestId = 0;
 export function SettingsPane() {
 	const page = useSettingsPageValue();
 	const scrollerRef = useRef<HTMLDivElement>(null);
-	const [browserRequest, setBrowserRequest] = useState<{ id: number; url: string } | null>(null);
-	const openSettingsBrowser = useCallback((url: string) => {
-		setBrowserRequest({ id: ++nextSettingsBrowserRequestId, url });
+	const [browserRequest, setBrowserRequest] = useState<{ id: number; url: string; hostId?: string } | null>(null);
+	const openSettingsBrowser = useCallback((url: string, hostId?: string) => {
+		const id = ++nextSettingsBrowserRequestId;
+		setBrowserRequest({ id, url, hostId });
+		return () => setBrowserRequest((current) => (current?.id === id ? null : current));
 	}, []);
 	useEffect(() => {
 		if (!page) setBrowserRequest(null);
