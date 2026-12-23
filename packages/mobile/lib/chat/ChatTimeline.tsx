@@ -139,8 +139,10 @@ import {
 	activityNodesRunning,
 	compactionLine,
 	canRollbackTurn,
+	carriedTurns,
 	conversationTimelineRenderPlan,
 	editableHumanTurns,
+	groupIndexOfTurn,
 	newestLiveGroupIndex,
 	nextPageSeams,
 	sameEditableTurns,
@@ -210,9 +212,9 @@ function useStableGroups(groups: ConversationGroup[]): ConversationGroup[] {
 }
 
 /** The item ids older pages joined above (see nextPageSeams), for this list's life. */
-function usePageSeams(items: readonly ConversationItem[]): ReadonlySet<string> {
+function usePageSeams(items: readonly ConversationItem[], snapshot: ConversationSnapshot): ReadonlySet<string> {
 	const seams = useRef<PageSeams>({ seams: new Set() });
-	seams.current = nextPageSeams(seams.current, items);
+	seams.current = nextPageSeams(seams.current, items, carriedTurns(snapshot));
 	return seams.current.seams;
 }
 
@@ -630,7 +632,7 @@ function Timeline({
 	// Keyed on the signature, not the set: a new set with the same keys keeps the old one.
 	const latestUpdates = useMemo(() => latestKeys, [latestSignature]);
 	// Where older pages joined, so their rows go in above the ones being read.
-	const seams = usePageSeams(items);
+	const seams = usePageSeams(items, snapshot);
 	const plan = useMemo(() => conversationTimelineRenderPlan(snapshot, items, seams), [items, seams, snapshot.turns]);
 	// An empty conversation draws no list: native code lets go of the one it
 	// had, and a list drawn again is handed over on its first layout.
@@ -934,7 +936,7 @@ function Timeline({
 	const editingTurnId = editDraft?.turnId;
 	const revealEdit = useCallback(() => {
 		if (!editingTurnId) return;
-		const index = groups.findIndex((group) => group.turnId === editingTurnId);
+		const index = groupIndexOfTurn(groups, editingTurnId);
 		if (index < 0) return;
 		// A row is the whole turn, so pin its top (the prompt) to the top of the
 		// viewport.
