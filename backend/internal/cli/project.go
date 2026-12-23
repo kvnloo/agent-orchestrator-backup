@@ -85,7 +85,6 @@ type agentConfig struct {
 	Effort             string `json:"effort,omitempty"`
 	Mode               string `json:"mode,omitempty"`
 	Permissions        string `json:"permissions,omitempty"`
-	AccountID          string `json:"accountId,omitempty"`
 	TerminateOnPRMerge *bool  `json:"terminateOnPrMerge,omitempty"`
 }
 

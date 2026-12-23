@@ -1021,7 +1021,7 @@ function AgentRail({ agents, selected, blockedReason, onPick, onSetup, onManage 
 }
 
 /** The account the next message runs on, as its chip in the menu's bottom row; the others open beside it. */
-export function AccountSwitcher({ account, provider }: { account: AccountChoice; provider: string }) {
+function AccountSwitcher({ account, provider }: { account: AccountChoice; provider: string }) {
 	const { t } = useTranslation();
 	const chosen = account.options.find((option) => option.id === account.value);
 	// The label already reads "Name · email" when the account has both, so the email is added only where it is missing.
@@ -1033,7 +1033,7 @@ export function AccountSwitcher({ account, provider }: { account: AccountChoice;
 				disabled={account.disabled}
 				aria-label={chosen ? `${t("settings.agentAccounts.sessionAccount")}: ${chosen.label}` : t("settings.agentAccounts.sessionAccount")}
 				title={chosenEmail ? `${chosen?.label} · ${chosenEmail}` : chosen?.label}
-				className={cn("h-7 w-auto shrink-0 justify-start gap-0.5 py-0 pr-1 pl-1.25", account.disabled && "opacity-50")}
+				className={cn("h-7 w-auto shrink-0 justify-start gap-0.5 py-0 pr-1 pl-0.5", account.disabled && "opacity-50")}
 			>
 				{/* Letters only: the row also holds fast mode and auto-compact. The name is in the tooltip and the side menu. */}
 				{chosen ? <AccountChip compact provider={provider} name={chosen.name} email={chosen.email} color={chosen.color} letters={chosen.letters} label={chosen.label} /> : null}

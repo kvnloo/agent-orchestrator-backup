@@ -144,7 +144,6 @@ export function toWorkspaceSession(
 					mode: session.reviewerConfig.mode ?? undefined,
 					effort: session.reviewerConfig.effort ?? undefined,
 					permissions: session.reviewerConfig.permissions ?? undefined,
-					accountId: session.reviewerConfig.accountId ?? undefined,
 				}
 			: undefined,
 		autoReviewEnabled: session.autoReviewEnabled ?? false,
@@ -280,7 +279,6 @@ export function toLocalWorkspaceSession(
 					mode: session.reviewerConfig.mode ?? undefined,
 					effort: session.reviewerConfig.effort ?? undefined,
 					permissions: session.reviewerConfig.permissions ?? undefined,
-					accountId: session.reviewerConfig.accountId ?? undefined,
 				}
 			: undefined,
 		autoReviewEnabled: session.autoReviewEnabled ?? false,

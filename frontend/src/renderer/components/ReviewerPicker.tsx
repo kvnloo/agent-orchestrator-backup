@@ -1,21 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { agentModelsQueryOptions, type AgentModelCatalog } from "../hooks/useAgentModelsQuery";
 import { useCloudAgentCatalogOptions } from "../hooks/useCloudModelCatalog";
 import { useAgentManagementMenu } from "../hooks/useAgentManagementMenu";
-import { agentAccountChoiceOption, agentAccountProviderFor, oneRowPerLogin, useAgentAccounts, useSessionAgentAccounts } from "../hooks/useAgentAccounts";
 import { useOfferedModels } from "../hooks/useOfferedModels";
-import { accountLetters } from "../lib/account-identity";
 import { agentModelDisplayLabel, isConcreteModelID, modelChoiceLabel } from "../lib/agent-model-choices";
 import { agentLabel } from "../lib/agent-options";
 import { buildRankedAgentOptions, isLaunchableAgent, isReadyAgent, unknownAgentReadiness, type AgentInfo } from "../lib/agent-select-options";
 import { KNOWN_REVIEWER_HARNESS_IDS } from "../lib/reviewer-harnesses";
 import { collapseModelVariants, findModelVariant, pickModelVariant } from "../lib/model-variants";
 import { cn } from "../lib/utils";
-import { ProviderMarkWithAccount } from "./AccountBadge";
-import { AccountSwitcher, CHAT_PICKER_DIVIDER, CHAT_PICKER_SUB_CLASS, CHAT_PICKER_TRIGGER_CLASS } from "./chat/AgentSwitchPicker";
+import { CHAT_PICKER_DIVIDER, CHAT_PICKER_SUB_CLASS, CHAT_PICKER_TRIGGER_CLASS } from "./chat/AgentSwitchPicker";
 import { ModelMenuChoices } from "./chat/ModelMenuChoices";
 import { ProviderMark } from "./chat/ProviderMark";
 import { REVIEWER_AGENT_PRIORITY_RANK } from "./ReviewerSelect";
@@ -30,7 +27,7 @@ import {
 	OptionMenuTrigger,
 } from "./ui/option-menu";
 
-export type ReviewerModelConfig = { model?: string; mode?: string; effort?: string; accountId?: string };
+export type ReviewerModelConfig = { model?: string; mode?: string; effort?: string };
 
 /**
  * The session's reviewer, picked the way the chat box picks a session's agent:
@@ -46,8 +43,6 @@ export function ReviewerPicker({
 	model,
 	mode,
 	effort,
-	accountId = "",
-	accountSessionId,
 	inherited = {},
 	projectId,
 	hostId,
@@ -68,10 +63,6 @@ export function ReviewerPicker({
 	model: string;
 	mode: string;
 	effort: string;
-	/** The reviewer's own account; empty follows the session's. */
-	accountId?: string;
-	/** The session whose account the reviewer follows; without it no account is offered. */
-	accountSessionId?: string;
 	/** What an empty session field inherits from the project's reviewer for this agent. */
 	inherited?: ReviewerModelConfig;
 	projectId: string;
@@ -90,7 +81,7 @@ export function ReviewerPicker({
 	agentOnly?: boolean;
 	/** Saves a new reviewer agent, with its model and effort reset. */
 	onAgentChange: (harness: string) => void;
-	/** Saves the session's model, mode, effort, and account for the current agent. */
+	/** Saves the session's model, mode, and effort for the current agent. */
 	onConfigChange: (config: ReviewerModelConfig) => void;
 }) {
 	const { t } = useTranslation();
@@ -166,16 +157,11 @@ export function ReviewerPicker({
 		|| (choices.some((choice) => choice.value === effort) && !choices.some((choice) => choice.value.toLowerCase() === reportedDefault)));
 	const effortLabel = effortDisplayLabel({ value: shownEffort, choices, followLabel: t("agentSwitch.defaultModel"), t, defaultEffort: effortModel?.defaultEffort });
 
-	const account = useReviewerAccountChoice(harness, accountId, accountSessionId, hostId);
-	const save = (next: { model: string; mode: string; effort: string; accountId?: string }) => onConfigChange({
+	const save = (next: { model: string; mode: string; effort: string }) => onConfigChange({
 		...(next.model ? { model: next.model } : {}),
 		...(next.mode ? { mode: next.mode } : {}),
 		...(next.effort ? { effort: next.effort } : {}),
-		...((next.accountId ?? accountId) ? { accountId: next.accountId ?? accountId } : {}),
 	});
-	const pickAccount = (id: string) => {
-		if (!disabled) save({ model, mode, effort, accountId: id === account?.sessionAccountId ? "" : id });
-	};
 	// A picked model or mode is saved by name, even the catalog default, so it holds
 	// over a project-level choice; "Use agent model" is the way back.
 	const pickModel = (id: string) => {
@@ -247,7 +233,6 @@ export function ReviewerPicker({
 		`${ariaLabel}: ${agentLabel(harness)}`,
 		runsWithLabel,
 		shownEffort ? effortLabel : "",
-		account?.current?.label ?? "",
 		needsSetup ? t("agentSelector.needsSetup") : "",
 	].filter(Boolean).join(", ");
 	return (
@@ -261,9 +246,7 @@ export function ReviewerPicker({
 				className={cn(CHAT_PICKER_TRIGGER_CLASS, "ml-auto min-w-0 max-w-full")}
 				showCaret={false}
 			>
-				{account?.current
-					? <ProviderMarkWithAccount provider={harness} name={account.current.name} email={account.current.email} color={account.current.color} letters={account.current.letters} />
-					: <ProviderMark provider={harness} className="size-icon-sm" />}
+				<ProviderMark provider={harness} className="size-icon-sm" />
 				{/* The agent's name is read out and searchable; the mark shows it. */}
 				<span className="sr-only">{agentLabel(harness)}</span>
 				<span className="min-w-0 max-w-[28ch] truncate">{runsWithLabel || agentLabel(harness)}</span>
@@ -271,17 +254,7 @@ export function ReviewerPicker({
 				{needsSetup ? <span className="shrink-0 text-muted-foreground">{t("agentSelector.needsSetup")}</span> : null}
 			</OptionMenuTrigger>
 			<OptionMenuContent align="end" steady className="w-64 text-label!" onCloseAutoFocus={management.onCloseAutoFocus}>
-				<ModelMenuChoices
-					models={rows}
-					selectedId={selectedID}
-					searchable
-					searchPlaceholder={t("settings.models.searchPlaceholder")}
-					footer={account ? (
-						<div className="-mx-(--space-1) flex border-t border-border px-(--space-1) pt-1">
-							<AccountSwitcher provider={harness} account={{ options: account.options, value: account.current?.id, onPick: pickAccount }} />
-						</div>
-					) : undefined}
-				>
+				<ModelMenuChoices models={rows} selectedId={selectedID} searchable searchPlaceholder={t("settings.models.searchPlaceholder")}>
 					{(matches, searchActiveID, optionID, query) => query ? matches.map((row) => modelRow(row, optionID?.(row.id), row.id === searchActiveID)) : (
 						<>
 							<OptionMenuSub closeOnSelect>
@@ -367,26 +340,6 @@ export function ReviewerPicker({
 			</OptionMenuContent>
 		</OptionMenu>
 	);
-}
-
-/** The accounts a reviewer can run on, once there are two or more. Antigravity reviewers sign in on their own. */
-function useReviewerAccountChoice(harness: string, accountId: string, sessionId: string | undefined, hostId: string | undefined) {
-	const { t } = useTranslation();
-	const provider = agentAccountProviderFor(harness);
-	const offered = Boolean(sessionId && provider && provider !== "agy");
-	const accounts = useAgentAccounts(offered, hostId);
-	const sessionAccounts = useSessionAgentAccounts(offered ? sessionId : undefined, hostId);
-	return useMemo(() => {
-		if (!offered || !provider) return undefined;
-		const all = (accounts.data ?? []).filter((account) => account.provider === provider);
-		const sessionAccountId = sessionAccounts.data?.[provider];
-		const currentId = all.some((account) => account.id === accountId) ? accountId : sessionAccountId;
-		const letters = accountLetters(all);
-		const rows = oneRowPerLogin(all, currentId);
-		if (rows.length < 2) return undefined;
-		const options = rows.map((account) => agentAccountChoiceOption(account, rows, t, letters));
-		return { options, sessionAccountId, current: options.find((option) => option.id === currentId) };
-	}, [accountId, accounts.data, offered, provider, sessionAccounts.data, t]);
 }
 
 function defaultModelID(catalog: AgentModelCatalog | undefined): string {

@@ -197,6 +197,15 @@ FROM review_run WHERE status IN ('queued', 'launching', 'running', 'cancelling')
 SELECT id, review_id, session_id, harness, pr_url, target_sha, status, verdict, body, created_at, github_review_id, delivered_at, batch_id, auto_inject_review, trigger_source, reviewer_model, worker_notice, worker_notice_attempts, worker_notice_error, worker_notice_attempted_at, failure_reason, cancelled_by, launch_id, launching_at, started_at, first_activity_at, cancel_requested_at, ended_at, requester_session_id
 FROM review_run WHERE session_id = ? AND batch_id = ? ORDER BY created_at ASC, id ASC;
 
+-- name: ListReviewRunsForChatTurn :many
+-- The passes a reviewer Chat turn was asked to run, matched by its batch message.
+SELECT run.* FROM review_run AS run
+JOIN conversation_messages AS message ON message.client_message_id = 'review-batch:' || run.batch_id
+JOIN conversation_turns AS turn ON turn.id = message.turn_id AND turn.handled_by_review_id = run.review_id
+WHERE turn.id = sqlc.arg(turn_id) AND run.batch_id != ''
+  AND message.role = 'user' AND message.origin = 'daemon'
+ORDER BY run.created_at ASC, run.id ASC;
+
 -- name: ListPendingReviewRunNoticesBySession :many
 -- Final passes that still owe the worker a "review done" message, oldest
 -- first so notices arrive in the order the passes were requested. A notice

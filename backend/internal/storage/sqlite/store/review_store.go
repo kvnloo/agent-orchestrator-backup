@@ -523,6 +523,19 @@ func (s *Store) ListActiveReviewRuns(ctx context.Context) ([]domain.ReviewRun, e
 	return out, nil
 }
 
+// ListReviewRunsForChatTurn returns the passes a reviewer Chat turn was asked to run, oldest first.
+func (s *Store) ListReviewRunsForChatTurn(ctx context.Context, turnID string) ([]domain.ReviewRun, error) {
+	rows, err := s.qr.ListReviewRunsForChatTurn(ctx, turnID)
+	if err != nil {
+		return nil, errors.Errorf("list review runs for chat turn %s: %w", turnID, err)
+	}
+	out := make([]domain.ReviewRun, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, reviewRunFromRow(row))
+	}
+	return out, nil
+}
+
 // ListReviewRunsByBatch returns all passes in one trigger-created batch, oldest first.
 func (s *Store) ListReviewRunsByBatch(ctx context.Context, id domain.SessionID, batchID string) ([]domain.ReviewRun, error) {
 	rows, err := s.qr.ListReviewRunsByBatch(ctx, gen.ListReviewRunsByBatchParams{SessionID: id, BatchID: batchID})

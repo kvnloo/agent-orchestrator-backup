@@ -1853,10 +1853,40 @@ func (s *Service) HandoffTarget(ctx context.Context, id domain.SessionID, harnes
 	if err != nil {
 		return "", err
 	}
-	if current.PerToken() {
-		s.log.Info("account handoff: session is on an API key account", "session", id)
+	target, err := s.handoffTargetFrom(ctx, current, model)
+	if err != nil {
+		return "", err
+	}
+	if after, err := s.boundAccount(ctx, id, p); err != nil {
+		return "", err
+	} else if after.ID != current.ID {
+		return "", ports.ErrAgentAccountChanged
+	}
+	s.log.Info("account handoff: target", "session", id, "model", model, "target", target)
+	return target, nil
+}
+
+// ReviewerHandoffTarget is HandoffTarget for a reviewer running on accountID.
+func (s *Service) ReviewerHandoffTarget(ctx context.Context, harness domain.ReviewerHarness, accountID, model string) (string, error) {
+	p, ok := s.reviewerProvider(harness)
+	if !ok {
 		return "", nil
 	}
+	current, err := s.find(ctx, accountID)
+	if errors.Is(err, ports.ErrAgentAccountUnknown) || (err == nil && current.Provider != p) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return s.handoffTargetFrom(ctx, current, model)
+}
+
+func (s *Service) handoffTargetFrom(ctx context.Context, current domain.AgentAccount, model string) (string, error) {
+	if current.PerToken() {
+		return "", nil
+	}
+	p := current.Provider
 	accounts, err := s.accounts(ctx)
 	if err != nil {
 		return "", err
@@ -1877,11 +1907,6 @@ func (s *Service) HandoffTarget(ctx context.Context, id domain.SessionID, harnes
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if after, err := s.boundAccount(ctx, id, p); err != nil {
-		return "", err
-	} else if after.ID != current.ID {
-		return "", ports.ErrAgentAccountChanged
-	}
 	best := -1
 	for i, room := range headroom {
 		if room > 0 && (best < 0 || room > headroom[best]) {
@@ -1889,10 +1914,8 @@ func (s *Service) HandoffTarget(ctx context.Context, id domain.SessionID, harnes
 		}
 	}
 	if best < 0 {
-		s.log.Info("account handoff: no target", "session", id, "model", model)
 		return "", nil
 	}
-	s.log.Info("account handoff: target", "session", id, "model", model, "target", accounts[best].ID)
 	return accounts[best].ID, nil
 }
 
@@ -1947,21 +1970,12 @@ func (s *Service) SessionAccounts(ctx context.Context, id domain.SessionID) (map
 	return out, nil
 }
 
-// ReviewerAccountID is the account a session's reviewer runs on: the one chosen
-// for it while that is usable, or the session's own. It binds nothing.
-func (s *Service) ReviewerAccountID(ctx context.Context, id domain.SessionID, harness domain.ReviewerHarness, chosen string) (string, error) {
+// ReviewerAccountID is the account a session's reviewer runs on: the
+// session's own, or the default while that one is being removed. It binds nothing.
+func (s *Service) ReviewerAccountID(ctx context.Context, id domain.SessionID, harness domain.ReviewerHarness) (string, error) {
 	p, ok := s.reviewerProvider(harness)
 	if !ok {
 		return "", nil
-	}
-	if chosen != "" {
-		account, err := s.find(ctx, chosen)
-		if err == nil && account.Provider == p && !s.beingRemoved(chosen) {
-			return chosen, nil
-		}
-		if err != nil && !errors.Is(err, ports.ErrAgentAccountUnknown) {
-			return "", err
-		}
 	}
 	account, _, err := s.SessionAccount(ctx, id, p)
 	if err != nil {
@@ -1993,14 +2007,6 @@ func (s *Service) ReviewerLaunchEnv(ctx context.Context, harness domain.Reviewer
 		return nil, err
 	}
 	return s.accountLaunchEnv(s.providers[p], account)
-}
-
-// ValidateReviewerAccount checks that accountID can run harness's reviewer now.
-func (s *Service) ValidateReviewerAccount(ctx context.Context, harness domain.ReviewerHarness, accountID string) error {
-	if _, ok := s.reviewerProvider(harness); !ok {
-		return ports.ErrAgentAccountProviderMismatch
-	}
-	return s.ValidateAccount(ctx, domain.AgentHarness(harness), accountID)
 }
 
 // An Antigravity reviewer signs in from its own home, so accounts do not reach it.

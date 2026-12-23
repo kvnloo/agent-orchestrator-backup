@@ -519,7 +519,7 @@ func TestRemovingAnAccountKeepsNewLaunchesOffIt(t *testing.T) {
 
 	reviewer := func(want string) {
 		t.Helper()
-		if got, err := svc.ReviewerAccountID(ctx, "running", domain.ReviewerClaudeCode, accountID); err != nil || got != want {
+		if got, err := svc.ReviewerAccountID(ctx, "running", domain.ReviewerClaudeCode); err != nil || got != want {
 			t.Errorf("reviewer account = %q, %v, want %q", got, err, want)
 		}
 	}

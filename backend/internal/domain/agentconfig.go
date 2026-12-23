@@ -47,8 +47,6 @@ type AgentConfig struct {
 	// project/role preference; new sessions fall back to Auto when none is saved.
 	// Other adapter callers retain their existing baseline for an empty value.
 	Permissions PermissionMode `json:"permissions,omitempty"`
-	// AccountID is a reviewer's own agent account. Empty follows the session's; other roles ignore it.
-	AccountID string `json:"accountId,omitempty"`
 	// TerminateOnPRMerge controls whether sessions auto-terminate when their PR
 	// is merged. Nil falls back to surrounding project/global configuration.
 	TerminateOnPRMerge *bool `json:"terminateOnPrMerge,omitempty"`

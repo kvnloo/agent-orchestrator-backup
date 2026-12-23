@@ -2926,7 +2926,6 @@ function LocalReviewsSection({
 	const [reviewerModel, setReviewerModel] = useState(session.reviewerConfig?.model ?? "");
 	const [reviewerMode, setReviewerMode] = useState(session.reviewerConfig?.mode ?? "");
 	const [reviewerEffort, setReviewerEffort] = useState(session.reviewerConfig?.effort ?? "");
-	const [reviewerAccountId, setReviewerAccountId] = useState(session.reviewerConfig?.accountId ?? "");
 	const reviewerOwnerKey = sessionUiKey(session.id, hostId);
 	const openReviewStates = openReviewStatesFor(session, reviewsQuery.data?.reviews ?? []);
 	const reviewHeads = openReviewStates.map((review) => `${review.prUrl}@${review.targetSha}`).sort().join("\n");
@@ -2939,25 +2938,23 @@ function LocalReviewsSection({
 		enabled: reviewerOverride !== "",
 		hostId,
 	});
-	const showSavedReviewer = () => {
+	useEffect(() => {
 		setReviewerOverride(session.reviewerHarness ?? "");
 		setReviewerModel(session.reviewerConfig?.model ?? "");
 		setReviewerMode(session.reviewerConfig?.mode ?? "");
 		setReviewerEffort(session.reviewerConfig?.effort ?? "");
-		setReviewerAccountId(session.reviewerConfig?.accountId ?? "");
-	};
-	useEffect(showSavedReviewer, [hostId, session.id, session.reviewerConfig?.accountId, session.reviewerConfig?.effort, session.reviewerConfig?.mode, session.reviewerConfig?.model, session.reviewerHarness]);
+	}, [hostId, session.id, session.reviewerConfig?.effort, session.reviewerConfig?.mode, session.reviewerConfig?.model, session.reviewerHarness]);
 	const saveReviewer = useMutation({
 		mutationKey: [...reviewsKey, "switch-reviewer"],
-		mutationFn: async ({ harness, model, mode, effort, accountId }: { harness: ReviewerHarness | ""; model: string; mode: string; effort: string; accountId: string }) => {
-			const clearingToProjectDefault = harness === "" && model === "" && mode === "" && effort === "" && accountId === "";
+		mutationFn: async ({ harness, model, mode, effort }: { harness: ReviewerHarness | ""; model: string; mode: string; effort: string }) => {
+			const clearingToProjectDefault = harness === "" && model === "" && mode === "" && effort === "";
 			const currentEffectiveReviewerHarness = (session.reviewerHarness ?? "") || currentDefaultReviewerHarness;
 			const nextEffectiveReviewerHarness = harness || currentDefaultReviewerHarness;
 			const existingReviewerConfig =
 				!clearingToProjectDefault && currentEffectiveReviewerHarness === nextEffectiveReviewerHarness
 					? session.reviewerConfig
 					: undefined;
-			const nextReviewerConfig = buildReviewerAgentConfig(existingReviewerConfig, model, mode, effort, accountId);
+			const nextReviewerConfig = buildReviewerAgentConfig(existingReviewerConfig, model, mode, effort);
 			const { data, error } = await clientForSessionHost(hostId).POST("/api/v1/sessions/{sessionId}/reviews/switch", {
 				params: { path: { sessionId: session.id } },
 				body: {
@@ -2970,10 +2967,6 @@ function LocalReviewsSection({
 		},
 		onSuccess: () => {
 			void queryClient.invalidateQueries({ queryKey: reviewsKey });
-			void queryClient.invalidateQueries({ queryKey: workspaceKey });
-		},
-		onError: () => {
-			showSavedReviewer();
 			void queryClient.invalidateQueries({ queryKey: workspaceKey });
 		},
 	});
@@ -3242,14 +3235,12 @@ function LocalReviewsSection({
 				reviewerModel={reviewerModel}
 				reviewerMode={reviewerMode}
 				reviewerEffort={reviewerEffort}
-				reviewerAccountId={reviewerAccountId}
 				onReviewerOverrideChange={(next, config) => {
 					setReviewerOverride(next);
 					setReviewerModel(config.model ?? "");
 					setReviewerMode(config.mode ?? "");
 					setReviewerEffort(config.effort ?? "");
-					setReviewerAccountId(config.accountId ?? "");
-					saveReviewer.mutate({ harness: next, model: config.model ?? "", mode: config.mode ?? "", effort: config.effort ?? "", accountId: config.accountId ?? "" });
+					saveReviewer.mutate({ harness: next, model: config.model ?? "", mode: config.mode ?? "", effort: config.effort ?? "" });
 				}}
 				session={session}
 			/>
@@ -3757,8 +3748,7 @@ function buildReviewerAgentConfig(
 	model: string,
 	mode: string,
 	effort: string,
-	accountId: string,
-): { model?: string; mode?: string; effort?: string; permissions?: string; accountId?: string } | undefined {
+): { model?: string; mode?: string; effort?: string; permissions?: string } | undefined {
 	const next = { ...existing };
 	if (model) next.model = model;
 	else delete next.model;
@@ -3766,8 +3756,6 @@ function buildReviewerAgentConfig(
 	else delete next.mode;
 	if (effort) next.effort = effort;
 	else delete next.effort;
-	if (accountId) next.accountId = accountId;
-	else delete next.accountId;
 	return Object.keys(next).length > 0 ? next : undefined;
 }
 
@@ -3849,7 +3837,6 @@ function ReviewPanel({
 	reviewerModel,
 	reviewerMode,
 	reviewerEffort,
-	reviewerAccountId = "",
 	onReviewerOverrideChange,
 	onTrigger,
 	onCancel,
@@ -3880,8 +3867,7 @@ function ReviewPanel({
 	reviewerModel: string;
 	reviewerMode: string;
 	reviewerEffort: string;
-	reviewerAccountId?: string;
-	onReviewerOverrideChange: (next: ReviewerHarness | "", config: ReviewerModelConfig) => void;
+	onReviewerOverrideChange: (next: ReviewerHarness | "", config: { model?: string; mode?: string; effort?: string }) => void;
 	onTrigger: () => void;
 	onCancel: () => void;
 	onAutoReviewChange: (enabled: boolean) => void;
@@ -4024,8 +4010,6 @@ function ReviewPanel({
 									model={reviewerModel}
 									mode={reviewerMode}
 									effort={reviewerEffort}
-									accountId={reviewerAccountId}
-									accountSessionId={session.id}
 									inherited={inheritedReviewerConfig(config, reviewerOverride || resolvedDefaultHarness)}
 									projectId={session.workspaceId}
 									hostId={hostId}

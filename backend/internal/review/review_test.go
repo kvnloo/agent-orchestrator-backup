@@ -1,7 +1,6 @@
 package review
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -408,6 +407,10 @@ func (f *fakeStore) RecordReviewChatControllerError(_ context.Context, id, messa
 
 func (f *fakeStore) SetReviewAccount(context.Context, string, string) (bool, error) {
 	return true, nil
+}
+
+func (f *fakeStore) ListReviewRunsForChatTurn(context.Context, string) ([]domain.ReviewRun, error) {
+	return nil, nil
 }
 
 func (f *fakeStore) ListReviewSessionsOnAccount(context.Context, string) ([]domain.SessionID, error) {
@@ -1652,21 +1655,18 @@ func TestSwitchReviewerRestartsLivePaneWhenOnlyConfigChanges(t *testing.T) {
 	}
 }
 
-type fakeAccounts struct{ session string }
+type fakeAccounts struct{ session, room string }
 
-func (f *fakeAccounts) ReviewerAccountID(_ context.Context, _ domain.SessionID, _ domain.ReviewerHarness, chosen string) (string, error) {
-	return cmp.Or(chosen, f.session), nil
+func (f *fakeAccounts) ReviewerAccountID(context.Context, domain.SessionID, domain.ReviewerHarness) (string, error) {
+	return f.session, nil
+}
+
+func (f *fakeAccounts) ReviewerHandoffTarget(context.Context, domain.ReviewerHarness, string, string) (string, error) {
+	return f.room, nil
 }
 
 func (*fakeAccounts) ReviewerLaunchEnv(_ context.Context, _ domain.ReviewerHarness, id string) (map[string]string, error) {
 	return map[string]string{"CODEX_HOME": id}, nil
-}
-
-func (*fakeAccounts) ValidateReviewerAccount(_ context.Context, _ domain.ReviewerHarness, id string) error {
-	if id == "signed-out" {
-		return ports.ErrAgentAccountSignedOut
-	}
-	return nil
 }
 
 func TestReviewerFollowsItsAccountAndKeepsItsConversation(t *testing.T) {
@@ -1706,31 +1706,98 @@ func TestReviewerFollowsItsAccountAndKeepsItsConversation(t *testing.T) {
 	review("session moved")
 	assertLaunch("session moved", "personal", "codex-native")
 
-	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "signed-out"}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("signed-out account: %v, want ErrInvalid", err)
-	}
-	launcher.destroyErr = errors.New("still running")
-	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "team"}); err == nil {
-		t.Fatal("switch succeeded while the old reviewer was still running")
-	}
-	launcher.destroyErr = nil
-	if _, err := eng.SwitchReviewer(ctx, worker.ID, domain.ReviewerCodex, domain.AgentConfig{AccountID: "team"}); err != nil {
-		t.Fatal(err)
-	}
-	assertLaunch("retried switch", "team", "codex-native")
-	launches := launcher.spawnCount
-	review("review on the picked account")
-	if launcher.spawnCount != launches {
-		t.Fatal("review on the picked account: relaunched, want the live reviewer reused")
-	}
-
 	launcher.destroyed = false
-	if err := eng.StopReviewersOnAccount(ctx, "personal"); err != nil || launcher.destroyed {
+	if err := eng.StopReviewersOnAccount(ctx, "work"); err != nil || launcher.destroyed {
 		t.Fatalf("removing another account: %v, stopped %v", err, launcher.destroyed)
 	}
-	if err := eng.StopReviewersOnAccount(ctx, "team"); err != nil || !launcher.destroyed {
+	if err := eng.StopReviewersOnAccount(ctx, "personal"); err != nil || !launcher.destroyed {
 		t.Fatalf("removing its account: %v, stopped %v", err, launcher.destroyed)
 	}
+}
+
+func TestUsageLimitedReviewMovesAccountAndRetriesOnce(t *testing.T) {
+	ctx := context.Background()
+	st := newSQLiteReviewStore(t)
+	since := time.Now().UTC().Add(-time.Minute)
+	worker := liveWorker()
+	worker.ReviewerHarness = domain.ReviewerCodex
+	worker.CreatedAt, worker.UpdatedAt = since, since
+	seedReviewWorker(t, st, worker)
+	launcher := &fakeLauncher{interfaceMode: domain.ReviewerInterfaceChat, alive: true, handle: "chat", agentSessionID: "codex-native"}
+	accounts := &fakeAccounts{session: "work"}
+	eng := newEngineForTest(st, st, prAt("sha1"), fakeProjects{}, launcher)
+	eng.accounts, eng.newID, eng.clock = accounts, uuid.NewString, time.Now
+	const limit = "You've hit your usage limit. Please try again later."
+	conversationID := ""
+	hitLimit := func() {
+		t.Helper()
+		row, _, err := st.GetReviewBySessionAndHarness(ctx, worker.ID, domain.ReviewerCodex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, turn := time.Now().UTC(), uuid.NewString()
+		if conversationID == "" {
+			conversation, err := st.CreateReviewConversation(ctx, "reviewer", row.ID, worker.ProjectID, worker.ID, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conversationID = conversation.ID
+		}
+		if ok, err := st.ClaimReviewChatController(ctx, row.ID, "codex-native", turn, now); err != nil || !ok {
+			t.Fatalf("claim: %v %v", ok, err)
+		}
+		message := domain.ConversationMessage{ID: uuid.NewString(), ClientMessageID: BatchMessageID(launcher.gotSpec.BatchID), Text: "Review", Origin: domain.MessageOriginDaemon}
+		if ok, err := st.AppendReviewUserMessage(ctx, conversationID, worker.ID, row.ID, turn, message, turn, now); err != nil || !ok {
+			t.Fatalf("append: %v %v", ok, err)
+		}
+		if err := errors.Join(st.BindTurnToProvider(ctx, turn, turn, now), st.SettleTurn(ctx, conversationID, turn, domain.TurnStateFailed, limit, now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handoff := func(step string, wantRuns int) {
+		t.Helper()
+		turns, err := st.AccountHandoffCandidateTurns(ctx, since)
+		if err != nil || len(turns) == 0 {
+			t.Fatalf("%s: candidate turns = %d, %v", step, len(turns), err)
+		}
+		for _, turn := range turns {
+			if err := eng.RetryLimitedReview(ctx, turn.ID); err != nil {
+				t.Fatalf("%s: %v", step, err)
+			}
+		}
+		if runs, err := st.ListReviewRunsBySession(ctx, worker.ID); err != nil || len(runs) != wantRuns {
+			t.Fatalf("%s: %d review runs, %v, want %d", step, len(runs), err, wantRuns)
+		}
+	}
+	latest := func() domain.ReviewRun {
+		t.Helper()
+		runs, err := st.ListReviewRunsBySession(ctx, worker.ID)
+		if err != nil || len(runs) == 0 {
+			t.Fatalf("runs = %d, %v", len(runs), err)
+		}
+		return runs[0]
+	}
+
+	if _, err := eng.TriggerWithOptions(ctx, worker.ID, TriggerOptions{Source: domain.ReviewTriggerAuto}); err != nil {
+		t.Fatal(err)
+	}
+	hitLimit()
+	handoff("no account has room", 1)
+	if run := latest(); run.Status != domain.ReviewRunFailed || run.Body != limit {
+		t.Fatalf("review without an account to move to = %s %q", run.Status, run.Body)
+	}
+
+	accounts.room = "personal"
+	handoff("another account has room", 2)
+	if got := launcher.gotSpec; got.AccountEnv["CODEX_HOME"] != "personal" || got.ProviderConversationID != "codex-native" {
+		t.Fatalf("retried on %q in %q", got.AccountEnv["CODEX_HOME"], got.ProviderConversationID)
+	}
+	if run := latest(); !run.Status.IsActive() || run.TriggerSource != domain.ReviewTriggerAuto {
+		t.Fatalf("retried review = %s from %s", run.Status, run.TriggerSource)
+	}
+	handoff("retry still running", 2)
+	hitLimit()
+	handoff("retry hit the limit too", 2)
 }
 
 func TestSwitchReviewerKeepsDefaultReviewerInheritanceWhenSavingConfig(t *testing.T) {

@@ -915,6 +915,11 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 	if mover, ok := wiredSessMgr.(chatsvc.AccountHandoffMover); ok {
 		chatSvc.SetAccountHandoff(settingsSvc.AccountHandoffEnabled, agentAccountSvc, mover)
 	}
+	if reviewers, ok := reviewSvc.(interface {
+		RetryLimitedReview(context.Context, string) error
+	}); ok {
+		chatSvc.SetReviewHandoff(reviewers.RetryLimitedReview)
+	}
 	if wired, ok := sessMgr.(interface {
 		SetAgentAccounts(ports.AgentAccountLaunchEnv)
 	}); ok {

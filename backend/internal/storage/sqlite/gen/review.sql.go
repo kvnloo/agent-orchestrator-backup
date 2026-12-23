@@ -1119,6 +1119,69 @@ func (q *Queries) ListReviewRunsBySession(ctx context.Context, sessionID domain.
 	return items, nil
 }
 
+const listReviewRunsForChatTurn = `-- name: ListReviewRunsForChatTurn :many
+SELECT run.id, run.review_id, run.session_id, run.harness, run.pr_url, run.target_sha, run.status, run.verdict, run.body, run.created_at, run.github_review_id, run.delivered_at, run.batch_id, run.auto_inject_review, run.trigger_source, run.reviewer_model, run.worker_notice, run.worker_notice_attempts, run.worker_notice_error, run.worker_notice_attempted_at, run.failure_reason, run.cancelled_by, run.launch_id, run.launching_at, run.started_at, run.first_activity_at, run.cancel_requested_at, run.ended_at, run.requester_session_id FROM review_run AS run
+JOIN conversation_messages AS message ON message.client_message_id = 'review-batch:' || run.batch_id
+JOIN conversation_turns AS turn ON turn.id = message.turn_id AND turn.handled_by_review_id = run.review_id
+WHERE turn.id = ?1 AND run.batch_id != ''
+  AND message.role = 'user' AND message.origin = 'daemon'
+ORDER BY run.created_at ASC, run.id ASC
+`
+
+// The passes a reviewer Chat turn was asked to run, matched by its batch message.
+func (q *Queries) ListReviewRunsForChatTurn(ctx context.Context, turnID string) ([]ReviewRun, error) {
+	rows, err := q.db.QueryContext(ctx, listReviewRunsForChatTurn, turnID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReviewRun{}
+	for rows.Next() {
+		var i ReviewRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReviewID,
+			&i.SessionID,
+			&i.Harness,
+			&i.PRURL,
+			&i.TargetSha,
+			&i.Status,
+			&i.Verdict,
+			&i.Body,
+			&i.CreatedAt,
+			&i.GithubReviewID,
+			&i.DeliveredAt,
+			&i.BatchID,
+			&i.AutoInjectReview,
+			&i.TriggerSource,
+			&i.ReviewerModel,
+			&i.WorkerNotice,
+			&i.WorkerNoticeAttempts,
+			&i.WorkerNoticeError,
+			&i.WorkerNoticeAttemptedAt,
+			&i.FailureReason,
+			&i.CancelledBy,
+			&i.LaunchID,
+			&i.LaunchingAt,
+			&i.StartedAt,
+			&i.FirstActivityAt,
+			&i.CancelRequestedAt,
+			&i.EndedAt,
+			&i.RequesterSessionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReviewSessionsOnAccount = `-- name: ListReviewSessionsOnAccount :many
 SELECT DISTINCT session_id FROM review WHERE account_id = ?
 `
