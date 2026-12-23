@@ -992,8 +992,7 @@ type SessionArtifact struct {
 }
 
 type SessionArtifactVersion struct {
-	SessionID    domain.SessionID
-	Path         string
+	ArtifactID   string
 	Version      int64
 	Sha256       string
 	Size         int64
