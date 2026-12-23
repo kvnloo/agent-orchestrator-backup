@@ -948,6 +948,19 @@ func discoverACPOptionCatalog(
 			}
 		}
 	}
+	// OpenCode's ACP session inspects effort capabilities for the selected
+	// model only. Record that observation even when it advertised no explicit
+	// choices, so a refresh can clear stale levels for the selected model
+	// without dropping saved levels for models it did not inspect.
+	if openCode {
+		base.EffortProvenance = map[string]ports.ModelEffortProvenance{}
+		for _, model := range models {
+			if model.ID == selected {
+				base.EffortProvenance[model.ID] = ports.ModelEffortProvenance{Observed: true}
+				break
+			}
+		}
+	}
 	models = normalizeModels(models, !openCode)
 	if len(models) == 0 {
 		return base, errors.Errorf("%s ACP model discovery returned no models", request.AgentID)

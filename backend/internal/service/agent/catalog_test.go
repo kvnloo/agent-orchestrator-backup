@@ -3829,3 +3829,279 @@ func TestProbePersistenceCannotRestoreRefreshingCatalog(t *testing.T) {
 		t.Fatalf("stored model efforts = (%#v, %q), want probed levels", got.Efforts, got.DefaultEffort)
 	}
 }
+
+type blockingEffortDiscoverer struct {
+	*blockingSubsequentModelDiscoverer
+	efforts ports.AgentModelEfforts
+}
+
+func (d *blockingEffortDiscoverer) ProbeModelEfforts(context.Context, ports.AgentModelDiscoveryRequest) (ports.AgentModelEfforts, error) {
+	return d.efforts, nil
+}
+
+func storedModelCatalog(t *testing.T, cache *fakeModelCache, agentID string, modelID string) (ports.AgentModelCatalog, ports.AgentModelInfo) {
+	t.Helper()
+	record, ok, err := cache.GetAgentModelCatalog(context.Background(), agentID, "")
+	if err != nil || !ok {
+		t.Fatalf("cached catalog = (%#v, %v, %v)", record, ok, err)
+	}
+	var stored ports.AgentModelCatalog
+	if err := json.Unmarshal([]byte(record.CatalogJSON), &stored); err != nil {
+		t.Fatal(err)
+	}
+	return stored, findTestModel(t, stored, modelID)
+}
+
+// A probe that completes while a refresh is discovering must not be discarded
+// because the refresh carried saved levels for an uninspected model: carried
+// levels are not an observation of that model and yield to the newer probe.
+func TestProbeDuringDiscoverySupersedesCarriedLevels(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go", Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &blockingEffortDiscoverer{
+		blockingSubsequentModelDiscoverer: &blockingSubsequentModelDiscoverer{
+			fakeModelDiscoverer: base,
+			started:             make(chan struct{}),
+			release:             make(chan struct{}),
+		},
+		efforts: ports.AgentModelEfforts{Efforts: []string{"minimal", "low", "medium", "high", "xhigh", "max"}, DefaultEffort: "medium"},
+	}
+	cache := &fakeModelCache{}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+
+	// The refresh selects another model, so discovery omits modelID's levels
+	// and the saved [low, high] levels for it are carried forward.
+	base.mu.Lock()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	base.mu.Unlock()
+
+	refreshDone := make(chan error, 1)
+	go func() {
+		_, err := svc.Models(ctx, "opencode-v2", "", true)
+		refreshDone <- err
+	}()
+	select {
+	case <-discoverer.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresh did not reach discovery")
+	}
+	if _, err := svc.ProbeModelEfforts(ctx, "opencode-v2", modelID); err != nil {
+		t.Fatal(err)
+	}
+	close(discoverer.release)
+	if err := <-refreshDone; err != nil {
+		t.Fatal(err)
+	}
+
+	refreshed, err := svc.Models(ctx, "opencode-v2", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, refreshed, modelID); !reflect.DeepEqual(got.Efforts, discoverer.efforts.Efforts) || got.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("refreshed model efforts = (%#v, %q), want probed levels (%#v, %q)", got.Efforts, got.DefaultEffort, discoverer.efforts.Efforts, discoverer.efforts.DefaultEffort)
+	}
+	_, stored := storedModelCatalog(t, cache, "opencode-v2", modelID)
+	if !reflect.DeepEqual(stored.Efforts, discoverer.efforts.Efforts) || stored.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("stored model efforts = (%#v, %q), want probed levels (%#v, %q)", stored.Efforts, stored.DefaultEffort, discoverer.efforts.Efforts, discoverer.efforts.DefaultEffort)
+	}
+}
+
+// A probe run before a rediscovery under changed inputs records the inputs it
+// was measured under. The saved catalog keeps the old discovered fingerprint,
+// yet after a restart rediscovery under the new inputs still carries the
+// probed levels, while saved levels from the old inputs are dropped.
+func TestProbedLevelsSurviveRediscoveryUnderChangedInputs(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	const oldModelID = "opencode-go/old-model"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true},
+			{ID: oldModelID, Label: "Old Model", Provider: "opencode-go", Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &answeringEffortDiscoverer{
+		fakeModelDiscoverer: base,
+		efforts:             ports.AgentModelEfforts{Efforts: []string{"minimal", "low", "medium", "high"}, DefaultEffort: "medium"},
+	}
+	cache := &fakeModelCache{}
+	agents := []agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}
+	svc := newService(agents, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Discovery inputs change to v2, but no rediscovery under v2 has run yet.
+	base.mu.Lock()
+	base.version = "v2"
+	base.mu.Unlock()
+	if _, err := svc.ProbeModelEfforts(ctx, "opencode-v2", modelID); err != nil {
+		t.Fatal(err)
+	}
+	record, ok, err := cache.GetAgentModelCatalog(ctx, "opencode-v2", "")
+	if err != nil || !ok || record.BinaryVersion != "v1" {
+		t.Fatalf("stored record before rediscovery = (%#v, %v, %v), want the old v1 discovered fingerprint", record, ok, err)
+	}
+
+	// Restart (empty in-memory probe map) and rediscover under v2.
+	base.mu.Lock()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: oldModelID, Label: "Old Model", Provider: "opencode-go"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	base.mu.Unlock()
+	restarted := newService(agents, cache, discoverer)
+	refreshed, err := restarted.Models(ctx, "opencode-v2", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, refreshed, modelID); !reflect.DeepEqual(got.Efforts, discoverer.efforts.Efforts) || got.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("rediscovered probed model efforts = (%#v, %q), want probed levels (%#v, %q)", got.Efforts, got.DefaultEffort, discoverer.efforts.Efforts, discoverer.efforts.DefaultEffort)
+	}
+	if got := findTestModel(t, refreshed, oldModelID); len(got.Efforts) != 0 || got.DefaultEffort != "" {
+		t.Fatalf("rediscovered old-input model efforts = (%#v, %q), want none (levels were measured under v1)", got.Efforts, got.DefaultEffort)
+	}
+	_, storedProbed := storedModelCatalog(t, cache, "opencode-v2", modelID)
+	if !reflect.DeepEqual(storedProbed.Efforts, discoverer.efforts.Efforts) || storedProbed.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("stored probed model efforts = (%#v, %q), want probed levels", storedProbed.Efforts, storedProbed.DefaultEffort)
+	}
+	_, storedOld := storedModelCatalog(t, cache, "opencode-v2", oldModelID)
+	if len(storedOld.Efforts) != 0 || storedOld.DefaultEffort != "" {
+		t.Fatalf("stored old-input model efforts = (%#v, %q), want none", storedOld.Efforts, storedOld.DefaultEffort)
+	}
+}
+
+// Discovery owns its model's effort capabilities when it inspects them: a
+// same-input refresh that reports an authoritative empty list must clear saved
+// levels instead of carrying them forward.
+func TestCarryForwardPreservesAuthoritativeEmptyEfforts(t *testing.T) {
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models:        []ports.AgentModelInfo{{ID: "gpt-5", Label: "GPT-5", Efforts: []string{"low", "high"}, DefaultEffort: "high"}},
+		AllowCustom:   true,
+		Source:        "cli",
+	}
+	cache := &fakeModelCache{}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("codex", "Codex", nil)}, cache, base)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "codex", "", true); err != nil {
+		t.Fatal(err)
+	}
+	base.mu.Lock()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models:        []ports.AgentModelInfo{{ID: "gpt-5", Label: "GPT-5"}},
+		AllowCustom:   true,
+		Source:        "cli",
+	}
+	base.mu.Unlock()
+	refreshed, err := svc.Models(ctx, "codex", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, refreshed, "gpt-5"); len(got.Efforts) != 0 || got.DefaultEffort != "" {
+		t.Fatalf("refreshed codex efforts = (%#v, %q), want authoritative empty list", got.Efforts, got.DefaultEffort)
+	}
+	_, stored := storedModelCatalog(t, cache, "codex", "gpt-5")
+	if len(stored.Efforts) != 0 || stored.DefaultEffort != "" {
+		t.Fatalf("stored codex efforts = (%#v, %q), want authoritative empty list", stored.Efforts, stored.DefaultEffort)
+	}
+}
+
+// A fresh OpenCode discovery that selects a model and advertises no explicit
+// effort choices has observed that model: it clears saved levels and is not
+// filled by an older same-input probe. Uninspected models keep their
+// carry-forward and probe behavior (covered above).
+func TestRefreshObservingNoExplicitChoicesClearsStaleEfforts(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	const selectedID = "opencode-go/big-pickle"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: selectedID, Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &answeringEffortDiscoverer{
+		fakeModelDiscoverer: base,
+		efforts:             ports.AgentModelEfforts{Efforts: []string{"minimal", "low", "medium", "high"}, DefaultEffort: "medium"},
+	}
+	cache := &fakeModelCache{}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ProbeModelEfforts(ctx, "opencode-v2", selectedID); err != nil {
+		t.Fatal(err)
+	}
+
+	// The same-input refresh selects the previously probed model and ACP
+	// advertises no explicit effort choices for it.
+	base.mu.Lock()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: selectedID, Label: "Big Pickle", Provider: "opencode-go", IsDefault: true},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom:      false,
+		Source:           "acp",
+		EffortProvenance: map[string]ports.ModelEffortProvenance{selectedID: {Observed: true}},
+	}
+	base.mu.Unlock()
+	refreshed, err := svc.Models(ctx, "opencode-v2", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, refreshed, selectedID); len(got.Efforts) != 0 || got.DefaultEffort != "" {
+		t.Fatalf("refreshed selected model efforts = (%#v, %q), want none after observed no-explicit-choices", got.Efforts, got.DefaultEffort)
+	}
+	read, err := svc.Models(ctx, "opencode-v2", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, read, selectedID); len(got.Efforts) != 0 || got.DefaultEffort != "" {
+		t.Fatalf("read selected model efforts = (%#v, %q), want none after observed no-explicit-choices", got.Efforts, got.DefaultEffort)
+	}
+	_, stored := storedModelCatalog(t, cache, "opencode-v2", selectedID)
+	if len(stored.Efforts) != 0 || stored.DefaultEffort != "" {
+		t.Fatalf("stored selected model efforts = (%#v, %q), want none after observed no-explicit-choices", stored.Efforts, stored.DefaultEffort)
+	}
+}

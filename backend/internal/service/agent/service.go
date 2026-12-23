@@ -526,17 +526,80 @@ func (s *Service) forgetStaleProbedEfforts(agentID, fingerprint string, discover
 }
 
 // withProbedEfforts returns a catalog carrying effort levels learned by probes.
-// It copies the model slice before changing it so callers never mutate a
-// cached or shared catalog.
+// It copies the model slice and provenance map before changing them so callers
+// never mutate a cached or shared catalog.
 func (s *Service) withProbedEfforts(agentID string, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
 	return s.applyProbedEfforts(agentID, catalog, catalogDiscoveryFingerprint(catalog), catalogObservedAt(catalog))
 }
 
+// openCodeEffortDiscovery reports whether discovery inspects effort
+// capabilities for only the selected model (OpenCode's ACP surface).
+func openCodeEffortDiscovery(agentID string) bool {
+	return agentID == string(domain.HarnessOpenCode) || agentID == string(domain.HarnessOpenCodeV2)
+}
+
+// discoveryEffortProvenance builds full per-model provenance for a freshly
+// discovered catalog. A catalog without explicit provenance (older adapters
+// and focused fakes) falls back to the adapter's discovery semantics: OpenCode
+// advertises levels for the selected model only, and every other harness
+// reports complete per-model capabilities.
+func discoveryEffortProvenance(agentID, fingerprint string, observedAt time.Time, catalog ports.AgentModelCatalog) map[string]ports.ModelEffortProvenance {
+	provenance := make(map[string]ports.ModelEffortProvenance, len(catalog.Models))
+	explicit := catalog.EffortProvenance != nil
+	for _, model := range catalog.Models {
+		observed := false
+		if explicit {
+			observed = catalog.EffortProvenance[model.ID].Observed
+		} else {
+			observed = !openCodeEffortDiscovery(agentID) || len(model.Efforts) > 0
+		}
+		entry := ports.ModelEffortProvenance{Observed: observed}
+		if observed {
+			entry.Fingerprint = fingerprint
+			entry.MeasuredAt = observedAt
+		}
+		provenance[model.ID] = entry
+	}
+	return provenance
+}
+
+// modelEffortObserved reports whether the catalog's discovery inspected this
+// model's effort capabilities. Catalogs saved before provenance was recorded
+// fall back to per-harness discovery semantics.
+func modelEffortObserved(agentID string, catalog ports.AgentModelCatalog, model ports.AgentModelInfo) bool {
+	if catalog.EffortProvenance != nil {
+		return catalog.EffortProvenance[model.ID].Observed
+	}
+	return !openCodeEffortDiscovery(agentID) || len(model.Efforts) > 0
+}
+
+// modelEffortMeasuredAt returns when the model's current levels were measured.
+// Levels observed by discovery are measured when that discovery completed;
+// carried and probed levels keep their own measurement time so an older probe
+// cannot override them and a newer one can.
+func modelEffortMeasuredAt(catalog ports.AgentModelCatalog, model ports.AgentModelInfo, observedAt time.Time) time.Time {
+	if prov, ok := catalog.EffortProvenance[model.ID]; ok {
+		if !prov.MeasuredAt.IsZero() {
+			return prov.MeasuredAt
+		}
+		if prov.Observed {
+			return observedAt
+		}
+		return time.Time{}
+	}
+	if catalog.EffortProvenance == nil && len(model.Efforts) > 0 {
+		return observedAt
+	}
+	return time.Time{}
+}
+
 // applyProbedEfforts fills in probed levels for the catalog's discovery inputs.
 // A result applies to a model when it was measured against the same discovery
-// inputs, or when the catalog predates the probe. A model whose discovery
-// reported its own levels keeps them unless a probe ran after that discovery,
-// so fresh authoritative capabilities supersede an older probe result.
+// inputs, or when the catalog predates the probe. Levels discovery observed
+// stay authoritative (including an authoritative empty list) unless a probe
+// ran after that discovery; carried levels are not authoritative and yield to
+// a probe measured later than they were. Fresh probe results update the
+// model's provenance with the inputs they were measured under.
 func (s *Service) applyProbedEfforts(agentID string, catalog ports.AgentModelCatalog, fingerprint string, observedAt time.Time) ports.AgentModelCatalog {
 	if len(catalog.Models) == 0 {
 		return catalog
@@ -547,7 +610,9 @@ func (s *Service) applyProbedEfforts(agentID string, catalog ports.AgentModelCat
 		return catalog
 	}
 	models := catalog.Models
-	copied := false
+	provenance := catalog.EffortProvenance
+	modelsCopied := false
+	provCopied := false
 	for i := range models {
 		entry, ok := s.probedEfforts[agentID+"\x00"+models[i].ID]
 		if !ok {
@@ -558,20 +623,38 @@ func (s *Service) applyProbedEfforts(agentID string, catalog ports.AgentModelCat
 		if !sameInputs && !probeIsNewer {
 			continue
 		}
-		if len(models[i].Efforts) > 0 && !probeIsNewer {
+		if modelEffortObserved(agentID, catalog, models[i]) && !probeIsNewer {
 			continue
 		}
-		if !copied {
+		if sameInputs {
+			if measuredAt := modelEffortMeasuredAt(catalog, models[i], observedAt); !measuredAt.IsZero() && !entry.recordedAt.After(measuredAt) {
+				continue
+			}
+		}
+		if !modelsCopied {
 			models = append([]ports.AgentModelInfo(nil), catalog.Models...)
-			copied = true
+			modelsCopied = true
+		}
+		if !provCopied {
+			provenance = maps.Clone(catalog.EffortProvenance)
+			if provenance == nil {
+				provenance = discoveryEffortProvenance(agentID, fingerprint, observedAt, catalog)
+			}
+			provCopied = true
 		}
 		models[i].Efforts = append([]string{}, entry.efforts.Efforts...)
 		models[i].DefaultEffort = entry.efforts.DefaultEffort
+		provenance[models[i].ID] = ports.ModelEffortProvenance{
+			Observed:    false,
+			Fingerprint: entry.fingerprint,
+			MeasuredAt:  entry.recordedAt,
+		}
 	}
-	if !copied {
+	if !modelsCopied {
 		return catalog
 	}
 	catalog.Models = models
+	catalog.EffortProvenance = provenance
 	return catalog
 }
 
@@ -610,15 +693,23 @@ func catalogObservedAt(catalog ports.AgentModelCatalog) time.Time {
 }
 
 // carrySavedModelEfforts copies effort levels from a saved catalog into a
-// rediscovered one for models discovery no longer reports levels for. Only
-// unchanged discovery inputs pass their saved levels forward; a model with
-// freshly discovered levels keeps them.
-func carrySavedModelEfforts(models, saved []ports.AgentModelInfo) []ports.AgentModelInfo {
-	if len(models) == 0 || len(saved) == 0 {
-		return models
+// rediscovered one for models the new discovery did not inspect, provided the
+// saved levels were measured under the same discovery inputs. Fresh discovery
+// observations own their model's capabilities: an authoritative empty list
+// stays empty rather than being filled from saved levels, and carried levels
+// are marked unobserved so a newer probe can still supersede them.
+func carrySavedModelEfforts(
+	agentID, version string,
+	models []ports.AgentModelInfo,
+	provenance map[string]ports.ModelEffortProvenance,
+	saved ports.AgentModelCatalog,
+	savedFingerprint string,
+) ([]ports.AgentModelInfo, map[string]ports.ModelEffortProvenance) {
+	if len(models) == 0 || len(saved.Models) == 0 {
+		return models, provenance
 	}
-	savedEfforts := make(map[string]ports.AgentModelInfo, len(saved))
-	for _, model := range saved {
+	savedEfforts := make(map[string]ports.AgentModelInfo, len(saved.Models))
+	for _, model := range saved.Models {
 		if len(model.Efforts) == 0 {
 			continue
 		}
@@ -627,25 +718,79 @@ func carrySavedModelEfforts(models, saved []ports.AgentModelInfo) []ports.AgentM
 		}
 	}
 	if len(savedEfforts) == 0 {
-		return models
+		return models, provenance
 	}
-	copied := false
+	savedProvenance := saved.EffortProvenance
+	if savedProvenance == nil {
+		savedProvenance = discoveryEffortProvenance(agentID, savedFingerprint, catalogObservedAt(saved), saved)
+	}
+	savedObservedAt := catalogObservedAt(saved)
+	modelsCopied := false
+	provCopied := false
 	for i := range models {
-		if len(models[i].Efforts) > 0 {
+		if len(models[i].Efforts) > 0 || provenance[models[i].ID].Observed {
 			continue
 		}
 		previous, ok := savedEfforts[models[i].ID]
 		if !ok {
 			continue
 		}
-		if !copied {
+		savedProv, hasSavedProv := savedProvenance[models[i].ID]
+		fingerprint := ""
+		if hasSavedProv {
+			fingerprint = savedProv.Fingerprint
+		}
+		if fingerprint == "" {
+			fingerprint = savedFingerprint
+		}
+		if fingerprint != version {
+			continue
+		}
+		measuredAt := savedProv.MeasuredAt
+		if measuredAt.IsZero() && (!hasSavedProv || savedProv.Observed) {
+			measuredAt = savedObservedAt
+		}
+		if !modelsCopied {
 			models = append([]ports.AgentModelInfo(nil), models...)
-			copied = true
+			modelsCopied = true
+		}
+		if !provCopied {
+			provenance = maps.Clone(provenance)
+			if provenance == nil {
+				provenance = map[string]ports.ModelEffortProvenance{}
+			}
+			provCopied = true
 		}
 		models[i].Efforts = append([]string{}, previous.Efforts...)
 		models[i].DefaultEffort = previous.DefaultEffort
+		provenance[models[i].ID] = ports.ModelEffortProvenance{
+			Observed:    false,
+			Fingerprint: fingerprint,
+			MeasuredAt:  measuredAt,
+		}
 	}
-	return models
+	return models, provenance
+}
+
+// effortProvenanceEqual compares two provenance maps by value; time.Time is
+// compared by instant so JSON round-trips do not look changed.
+func effortProvenanceEqual(a, b map[string]ports.ModelEffortProvenance) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, left := range a {
+		right, ok := b[id]
+		if !ok || left.Observed != right.Observed || left.Fingerprint != right.Fingerprint || !left.MeasuredAt.Equal(right.MeasuredAt) {
+			return false
+		}
+	}
+	return true
+}
+
+// catalogEffortsDiffer reports whether two catalogs carry different effort
+// levels, defaults, or effort provenance.
+func catalogEffortsDiffer(a, b ports.AgentModelCatalog) bool {
+	return modelEffortsDiffer(a.Models, b.Models) || !effortProvenanceEqual(a.EffortProvenance, b.EffortProvenance)
 }
 
 // persistProbedEfforts merges probed levels into the saved device catalog. It
@@ -669,7 +814,7 @@ func (s *Service) persistProbedEfforts(ctx context.Context, agentID string) {
 			return
 		}
 		updated := s.withProbedEffortsForCached(agentID, cached)
-		if !modelEffortsDiffer(cached.Catalog.Models, updated.Models) {
+		if !catalogEffortsDiffer(cached.Catalog, updated) {
 			return
 		}
 		if err := s.saveCatalogLocked(ctx, "", updated, cached.Generation, cached.RetryCount); err != nil {
@@ -679,7 +824,7 @@ func (s *Service) persistProbedEfforts(ctx context.Context, agentID string) {
 			return
 		}
 		stored, ok, err := s.cachedCatalog(ctx, agentID, "")
-		if err == nil && ok && !modelEffortsDiffer(updated.Models, stored.Catalog.Models) {
+		if err == nil && ok && !catalogEffortsDiffer(updated, stored.Catalog) {
 			return
 		}
 	}
@@ -1189,9 +1334,14 @@ func (s *Service) InvalidateModelCatalogs(agentID string) {
 			if s.ctx.Err() != nil {
 				return
 			}
-			var catalog ports.AgentModelCatalog
-			if json.Unmarshal([]byte(record.CatalogJSON), &catalog) == nil {
-				s.requeueCatalog(record.ProjectID, catalog)
+			cached, ok, err := s.cachedCatalog(s.ctx, agentID, record.ProjectID)
+			if err == nil && ok {
+				s.requeueCatalog(record.ProjectID, cached.Catalog)
+			} else {
+				var catalog ports.AgentModelCatalog
+				if json.Unmarshal([]byte(record.CatalogJSON), &catalog) == nil {
+					s.requeueCatalog(record.ProjectID, catalog)
+				}
 			}
 			_, _ = s.revalidateModels(s.ctx, agentID, record.ProjectID)
 		}
@@ -1453,12 +1603,20 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 	discovered, discoverErr := s.discoverer.Discover(ctx, request)
 	discovered = applyCustomModelEntryPolicy(discovered, policy)
 	discovered.BinaryVersion = version
-	// Rediscovery for unchanged discovery inputs keeps saved probe levels that
-	// discovery no longer reports (OpenCode advertises levels for its selected
-	// model only); fresh discovered capabilities always win. Probe results are
-	// device-local, so a credential-scoped catalog carries none.
-	if projectID == "" && hasCached && !inputsChanged {
-		discovered.Models = carrySavedModelEfforts(discovered.Models, cached.Catalog.Models)
+	discoveredAt := s.nowUTC()
+	// Record what this discovery actually inspected: an OpenCode refresh
+	// inspects its selected model's effort capabilities and leaves every other
+	// model unknown, while full-effort harnesses report every model. Probe
+	// levels are device-local, so a credential-scoped catalog carries none.
+	if projectID == "" {
+		discovered.EffortProvenance = discoveryEffortProvenance(agentID, version, discoveredAt, discovered)
+		savedCatalog := cached.Catalog
+		if hasCached {
+			discovered.Models, discovered.EffortProvenance = carrySavedModelEfforts(
+				agentID, version, discovered.Models, discovered.EffortProvenance,
+				savedCatalog, cached.BinaryVersion,
+			)
+		}
 	}
 	if errors.Is(discoverErr, ports.ErrAgentModelDiscoverySignInRequired) {
 		return s.keepCatalogUntilSignIn(persistCtx, item.Manifest.Name, cached, hasCached, policy, version, generation), nil
@@ -1520,7 +1678,7 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 				previous.Catalog.Metadata[catalogConfigFingerprintKey] = configVersion
 			}
 			if projectID == "" {
-				discovered = s.applyProbedEfforts(agentID, discovered, version, s.nowUTC())
+				discovered = s.applyProbedEfforts(agentID, discovered, version, discoveredAt)
 			}
 			if err := s.saveFailedCatalog(persistCtx, previous, discovered, generation, settledFailure); err != nil {
 				discovered.Warning = appendCacheWarning(discovered.Warning)
@@ -1562,7 +1720,7 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 			}
 		}
 	}
-	now := s.now().UTC()
+	now := discoveredAt
 	discovered.ValidatedAt = now
 	discovered.LastSuccessAt = &now
 	discovered.InputFingerprint = version
@@ -1698,6 +1856,7 @@ func (s *Service) cachedCatalog(ctx context.Context, agentID, projectID string) 
 	if catalog.Models == nil {
 		catalog.Models = []ports.AgentModelInfo{}
 	}
+	catalog.EffortProvenance = effortProvenanceFromMetadata(record.MetadataJSON)
 	if catalog.LastSuccessAt == nil || catalog.LastSuccessAt.IsZero() {
 		lastSuccess := record.LastSuccessAt
 		if lastSuccess.IsZero() {
@@ -1748,7 +1907,7 @@ func (s *Service) saveCatalogLocked(ctx context.Context, projectID string, catal
 	if err != nil {
 		return errors.Errorf("encode model catalog for %s: %w", catalog.AgentID, err)
 	}
-	metadata, _ := json.Marshal(catalog.Metadata)
+	metadata := catalogRecordMetadata(catalog)
 	record := ports.CachedAgentModelCatalog{
 		AgentID:          catalog.AgentID,
 		ProjectID:        projectID,
@@ -1756,7 +1915,7 @@ func (s *Service) saveCatalogLocked(ctx context.Context, projectID string, catal
 		CatalogJSON:      string(data),
 		Source:           catalog.Source,
 		FetchedAt:        catalog.FetchedAt,
-		MetadataJSON:     string(metadata),
+		MetadataJSON:     metadata,
 		InputFingerprint: catalog.InputFingerprint,
 		LastSuccessAt:    catalogLastSuccess(catalog),
 		RefreshState:     catalog.RefreshState,
@@ -1833,6 +1992,43 @@ func catalogMetadata(request ports.AgentModelDiscoveryRequest) map[string]string
 		metadata["binary"] = request.Binary
 	}
 	return metadata
+}
+
+// catalogEffortProvenanceKey is the cache-record metadata key holding the
+// daemon-internal per-model effort provenance; it is never part of the public
+// catalog metadata clients receive.
+const catalogEffortProvenanceKey = "effortProvenance"
+
+// catalogRecordMetadata serializes the public catalog metadata together with
+// the internal effort provenance for the cache record's metadata column.
+func catalogRecordMetadata(catalog ports.AgentModelCatalog) string {
+	metadata := make(map[string]any, len(catalog.Metadata)+1)
+	for key, value := range catalog.Metadata {
+		metadata[key] = value
+	}
+	if len(catalog.EffortProvenance) > 0 {
+		metadata[catalogEffortProvenanceKey] = catalog.EffortProvenance
+	}
+	encoded, err := json.Marshal(metadata)
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
+}
+
+// effortProvenanceFromMetadata restores effort provenance saved in a cache
+// record's metadata column.
+func effortProvenanceFromMetadata(raw string) map[string]ports.ModelEffortProvenance {
+	if raw == "" {
+		return nil
+	}
+	var metadata struct {
+		EffortProvenance map[string]ports.ModelEffortProvenance `json:"effortProvenance"`
+	}
+	if json.Unmarshal([]byte(raw), &metadata) != nil {
+		return nil
+	}
+	return metadata.EffortProvenance
 }
 
 func (s *Service) persistCatalogState(ctx context.Context, cached decodedCatalog, hasCached bool, state, message string, retryAt time.Time, generation int64) error {

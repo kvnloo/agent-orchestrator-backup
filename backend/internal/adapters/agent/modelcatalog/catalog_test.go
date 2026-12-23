@@ -1300,6 +1300,47 @@ func TestACPOptionCatalogAdvertisesEffortsOnlyWhereTheyApply(t *testing.T) {
 	}
 }
 
+// OpenCode's ACP catalog inspects effort capabilities for its selected model
+// only. A selected model that advertises no explicit effort choices is still
+// observed (so a refresh can clear stale levels for it); every other model
+// stays uninspected (so carried or probed levels still apply). Harnesses whose
+// discovery does not advertise efforts keep the full-coverage marker (nil),
+// where every listed model's empty list is authoritative.
+func TestACPOptionCatalogMarksTheSelectedModelEffortsObserved(t *testing.T) {
+	list := func(context.Context, ports.AgentModelDiscoveryRequest) ([]ports.ChatConfigOption, error) {
+		return []ports.ChatConfigOption{
+			{
+				ID: "model", Name: "Model", Category: "model", Type: ports.ChatConfigOptionSelect,
+				Current: ports.ChatConfigOptionValue{Select: "anthropic/claude-sonnet-4-6"},
+				Choices: []ports.ChatConfigOptionChoice{
+					{Value: "anthropic/claude-sonnet-4-6", Name: "Claude Sonnet 4.6"},
+					{Value: "openai/gpt-5.4", Name: "GPT-5.4"},
+				},
+			},
+		}, nil
+	}
+	got, err := discoverACPOptionCatalog(context.Background(), ports.AgentModelDiscoveryRequest{AgentID: "opencode-v2"}, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.EffortProvenance == nil {
+		t.Fatal("opencode ACP catalog has no effort provenance marker")
+	}
+	if prov := got.EffortProvenance["anthropic/claude-sonnet-4-6"]; !prov.Observed {
+		t.Fatalf("selected model provenance = %#v, want observed even with no explicit choices", prov)
+	}
+	if prov, found := got.EffortProvenance["openai/gpt-5.4"]; found && prov.Observed {
+		t.Fatalf("unselected model provenance = %#v, want uninspected", prov)
+	}
+	other, err := discoverACPOptionCatalog(context.Background(), ports.AgentModelDiscoveryRequest{AgentID: "docker-agent"}, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.EffortProvenance != nil {
+		t.Fatalf("docker-agent provenance marker = %#v, want nil so every model is observed", other.EffortProvenance)
+	}
+}
+
 // A fresh OpenCode session reports its effort as "default", the provider's own
 // choice rather than a level. The levels stay offered and DefaultEffort stays
 // empty, so AO's fallback policy picks the level the picker shows.

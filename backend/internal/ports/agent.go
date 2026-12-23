@@ -513,6 +513,20 @@ type AgentModelInfo struct {
 	UnavailableReason string `json:"unavailableReason,omitempty"`
 }
 
+// ModelEffortProvenance records how a model's effort levels were measured.
+// Observed means model discovery inspected the model's effort capabilities, so
+// Efforts (even an empty list) is authoritative. Otherwise the levels may have
+// been carried from an earlier catalog for an uninspected model or measured by
+// a probe. Fingerprint is the discovery-input fingerprint the levels were
+// measured under; MeasuredAt is when they were measured (empty for levels
+// observed by discovery, whose measurement time is the catalog's observation).
+// It is daemon-internal: never serialized to API clients.
+type ModelEffortProvenance struct {
+	Observed    bool      `json:"observed,omitempty"`
+	Fingerprint string    `json:"fingerprint,omitempty"`
+	MeasuredAt  time.Time `json:"measuredAt,omitempty"`
+}
+
 // AgentModelCatalog is AO's normalized model-picker response.
 type AgentModelCatalog struct {
 	// Providers includes reported provider IDs even when they currently have no models.
@@ -535,6 +549,15 @@ type AgentModelCatalog struct {
 	// Metadata describes the non-sensitive installed adapter inputs used for
 	// discovery (for example the resolved binary and adapter source kind).
 	Metadata map[string]string `json:"metadata,omitempty"`
+	// EffortProvenance records which models' effort capabilities discovery
+	// inspected and how persisted effort levels were measured. Adapters whose
+	// discovery inspects only some listed models (OpenCode's ACP catalog
+	// inspects its selected model) set a non-nil map marking those models
+	// Observed; a nil map means discovery reported complete effort capabilities
+	// for every listed model. The service fills in the full provenance after
+	// discovery and persists it in the cache record's metadata, never on the
+	// catalog clients receive.
+	EffortProvenance map[string]ModelEffortProvenance `json:"-"`
 	// InputFingerprint changes whenever an upgrade, auth/config input, or
 	// project scope could produce a different catalog.
 	InputFingerprint string `json:"inputFingerprint,omitempty"`
