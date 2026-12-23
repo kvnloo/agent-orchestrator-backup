@@ -1,10 +1,11 @@
+import { fitHostLabel } from "../../shared/hosts/host-label";
 import { clearPreviousAccount, getAccountAccessToken, loadAccount, loadPreviousAccount, type Account } from "./account";
 import { ignoredAccountHosts, moveIgnoredAccountHosts, mutateAccountHosts } from "./accountHostPreferences";
 import { endpointKindForHost } from "./connectionFields";
 import { forgetPairedHost } from "./disconnect";
 import { noteRequestAnswered } from "./answeredRequests";
 import { endpointBaseUrl, type Endpoint } from "./endpoints";
-import { loadHosts, saveHost, type Host } from "./hosts";
+import { loadHosts, queueHostName, saveHost, type Host } from "./hosts";
 import { isQuickTunnelHost } from "./staleTunnel";
 import { isAbortError, request } from "./request";
 
@@ -58,6 +59,28 @@ export function syncAccountHosts(account: Account): Promise<void> {
 	return promise;
 }
 
+/** Sends a machine name chosen on this phone to the account, now or on a later sync. */
+export async function shareHostName(hostId: string): Promise<void> {
+	const account = await loadAccount();
+	if (!account) return;
+	if (hostId) await queueHostName(hostId, account.id);
+	await syncAccountHosts(account);
+}
+
+/** The latest rename wins: one waiting on this phone, else one made on the account since the last sync. */
+function syncedName(existing: Host | undefined, listed: string, accountId: string): Pick<Host, "name" | "accountLabel" | "nameUnsentTo"> {
+	const label = listed.trim();
+	if (!existing) return { name: label || listed, accountLabel: label || undefined };
+	if (!label) return { name: existing.name, accountLabel: existing.accountLabel, nameUnsentTo: existing.nameUnsentTo };
+	if (existing.nameUnsentTo === accountId) {
+		return { name: existing.name, accountLabel: label, nameUnsentTo: fitHostLabel(existing.name) === label ? undefined : accountId };
+	}
+	// A pairing from before labels were tracked keeps the name it has now. An
+	// account machine takes the label once: its name may be a stale copy of it.
+	const renamed = existing.accountLabel === undefined ? Boolean(existing.accountUserId) : existing.accountLabel !== label;
+	return { name: renamed ? label : existing.name, accountLabel: label };
+}
+
 async function syncFetch(url: string, init: RequestInit, timeoutMs: number, signal: AbortSignal): Promise<{ ok: boolean; status: number; body: unknown }> {
 	const startedAt = Date.now();
 	// Cancellation and the timeout cover reading the body too.
@@ -83,7 +106,7 @@ async function adoptPreviousAccount(account: Account, listed: Set<string>, curre
 			if (!await current()) return false;
 			await moveIgnoredAccountHosts(previous.id, account.id);
 			for (const host of await loadHosts()) {
-				if (host.accountUserId === previous.id && listed.has(host.id)) await saveHost({ ...host, accountUserId: account.id });
+				if (host.accountUserId === previous.id && listed.has(host.id)) await saveHost({ ...host, accountUserId: account.id, nameUnsentTo: host.nameUnsentTo && account.id });
 			}
 			return true;
 		});
@@ -121,7 +144,7 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 				if (!claim.ok) continue;
 				const issued = claim.body as { hostId?: string; token?: string; hostKey?: string };
 				if (issued.hostId !== manual.id || !/^[0-9a-f]{64}$/.test(issued.token ?? "")) continue;
-				const item = { hostId: manual.id, label: manual.name, url: base, token: issued.token! };
+				const item = { hostId: manual.id, label: fitHostLabel(manual.name), url: base, token: issued.token! };
 				if (!await current() || (await ignoredAccountHosts(account.id)).has(manual.id)) break;
 				const saved = await syncFetch(`${CONTROL_PLANE}/api/cloud/v1/me/hosts/${encodeURIComponent(manual.id)}`, {
 					method: "PUT", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
@@ -141,6 +164,20 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 		if (!await current()) return;
 		if (old.accountUserId && (old.accountUserId !== account.id || !ids.has(old.id))) await forgetPairedHost(old, { ignoreAccount: false });
 	}
+	for (const unsent of await loadHosts()) {
+		const item = visible.find((candidate) => candidate.hostId === unsent.id);
+		const label = fitHostLabel(unsent.name);
+		if (!item || unsent.nameUnsentTo !== account.id || !label || label === item.label.trim()) continue;
+		if (!await current()) return;
+		try {
+			// The listed address and token go back unchanged, so only the name changes.
+			const saved = await syncFetch(`${CONTROL_PLANE}/api/cloud/v1/me/hosts/${encodeURIComponent(item.hostId)}`, {
+				method: "PUT", headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+				body: JSON.stringify({ label, url: item.url, token: item.token }),
+			}, 10_000, signal);
+			if (saved.ok) item.label = label;
+		} catch { /* The name stays queued for the next sync. */ }
+	}
 	for (const item of visible) {
 		await mutateAccountHosts(async () => {
 			if (!await current() || (await ignoredAccountHosts(account.id)).has(item.hostId)) return;
@@ -148,6 +185,8 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 			if (!address || !/^h_[0-9a-f-]{36}$/.test(item.hostId) || !/^[0-9a-f]{64}$/.test(item.token)) return;
 			const existing = (await loadHosts()).find((host) => host.id === item.hostId);
 			if (!await current()) return;
+			const naming = syncedName(existing, item.label, account.id);
+			const nameCurrent = !!existing && existing.name === naming.name && existing.accountLabel === naming.accountLabel && existing.nameUnsentTo === naming.nameUnsentTo;
 			if (existing && !existing.accountUserId) {
 				// Keep the original pairing password and private-network endpoints,
 				// but accept the host's newly published quick-tunnel address. A
@@ -156,7 +195,7 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 				// a link to another account, keeps a fixed address nothing serves.
 				const endpoints = [address, ...existing.endpoints.filter((candidate) =>
 					address.kind === "tunnel" && isQuickTunnelHost(address.host) ? candidate.kind !== "tunnel" : JSON.stringify(candidate) !== JSON.stringify(address))];
-				if (JSON.stringify(endpoints) !== JSON.stringify(existing.endpoints)) await saveHost({ ...existing, endpoints });
+				if (!nameCurrent || JSON.stringify(endpoints) !== JSON.stringify(existing.endpoints)) await saveHost({ ...existing, ...naming, endpoints });
 				return;
 			}
 			// Connecting saves the machine's advertised routes beside the listed
@@ -164,17 +203,10 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 			// to the listed address alone restarted the connection on every sync.
 			const routesCurrent = !!existing && existing.accountUserId === account.id && existing.token === item.token &&
 				existing.endpoints.some((candidate) => JSON.stringify(candidate) === JSON.stringify(address));
-			// The name follows the account's label until the phone renames the
-			// machine. A machine saved before labels were tracked takes the
-			// label once: its name can't be told apart from a stale one.
-			const label = item.label.trim();
-			const followsAccount = !existing || existing.accountLabel === undefined || existing.name === existing.accountLabel;
-			const name = label && followsAccount ? label : existing?.name ?? item.label;
-			const accountLabel = label || existing?.accountLabel;
-			if (routesCurrent && existing.name === name && existing.accountLabel === accountLabel) return;
+			if (routesCurrent && nameCurrent) return;
 			await saveHost({
 				// The icon is a phone preference and survives rotated credentials and routes.
-				id: item.hostId, name, accountLabel, platform: existing?.platform ?? "unknown",
+				id: item.hostId, ...naming, platform: existing?.platform ?? "unknown",
 				appearance: existing?.appearance,
 				endpoints: routesCurrent ? existing.endpoints : [address], token: item.token,
 				lastConnected: existing?.lastConnected ?? 0,

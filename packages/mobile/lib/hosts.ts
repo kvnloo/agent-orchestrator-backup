@@ -31,10 +31,11 @@ export type Host = {
 	lastConnected: number;
 	/** Present only for a machine discovered through AO Cloud. */
 	accountUserId?: string;
-	/** The account's label for the machine at the last sync. While `name` still
-	 * equals it, the name follows renames made on the account; a rename on the
-	 * phone makes them differ and keeps the phone's name. */
+	/** The account's label for the machine at the last sync. A different label
+	 * is a rename made elsewhere, and replaces `name`. */
 	accountLabel?: string;
+	/** The account that `name`, chosen on this phone, still has to be sent to. */
+	nameUnsentTo?: string;
 	/** Phone-local, for a machine saved without an id. It stays when the machine
 	 * adopts one (adoptHostIdentity), so a page or action that read the machine
 	 * before can tell it from another machine saved without an id since. */
@@ -180,6 +181,11 @@ export async function renameHost(id: string, name: string): Promise<void> {
 	const trimmed = name.trim();
 	if (!trimmed) throw new AoError("HOST_NAME_EMPTY", "Machine name cannot be empty");
 	await mutateStored((stored) => stored.map((host) => host.id === id ? { ...host, name: trimmed } : host));
+}
+
+/** Marks a name chosen on this phone to be sent to the account on its next sync. */
+export async function queueHostName(id: string, accountId: string): Promise<void> {
+	await mutateStored((stored) => stored.map((host) => host.id === id ? { ...host, nameUnsentTo: accountId } : host));
 }
 
 /** Change only the phone-local visual identity for a paired machine. */

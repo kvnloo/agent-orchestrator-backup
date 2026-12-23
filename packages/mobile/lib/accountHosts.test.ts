@@ -19,10 +19,11 @@ vi.mock("./disconnect", () => ({ forgetPairedHost: async (host: Host) => {
 vi.mock("./hosts", () => ({
 	loadHosts: async () => { await saved.beforeHostRead?.(); return [...saved.hosts]; },
 	saveHost: async (host: Host) => { saved.hosts = [host, ...saved.hosts.filter((old) => old.id !== host.id)]; },
+	queueHostName: async (id: string, accountId: string) => { saved.hosts = saved.hosts.map((host) => host.id === id ? { ...host, nameUnsentTo: accountId } : host); },
 	removeHost: async (id: string) => { saved.hosts = saved.hosts.filter((host) => host.id !== id); },
 }));
 
-import { cancelAccountHostSync, clearAccountHosts, ignoreAccountHost, syncAccountHosts, unignoreAccountHost } from "./accountHosts";
+import { cancelAccountHostSync, clearAccountHosts, ignoreAccountHost, shareHostName, syncAccountHosts, unignoreAccountHost } from "./accountHosts";
 import type { Endpoint } from "./endpoints";
 import { mergeEndpoints } from "./mergeEndpoints";
 
@@ -195,9 +196,9 @@ it("replaces an account machine's routes when its listed address moves", async (
 	expect(saved.hosts[0]?.endpoints).toEqual([{ kind: "tunnel", host: "h-00000000000000000012.useao.dev", port: 443, secure: true }]);
 });
 
-it("does not replace a phone's chosen machine name with the account directory label", async () => {
+it("keeps a phone's older name while the account's label is unchanged", async () => {
 	const item = { ...host("h_00000000-0000-0000-0000-000000000010"), label: "Studio Mac" };
-	saved.hosts = [{ id: item.hostId, name: "My production Mac", platform: "darwin", token, lastConnected: 0, accountUserId: account.id, accountLabel: "studio", endpoints: [] }];
+	saved.hosts = [{ id: item.hostId, name: "My production Mac", platform: "darwin", token, lastConnected: 0, accountUserId: account.id, accountLabel: "Studio Mac", endpoints: [] }];
 	vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ hosts: [item] }) }));
 	await syncAccountHosts(account);
 	expect(saved.hosts[0]?.name).toBe("My production Mac");
@@ -218,19 +219,76 @@ it("picks up a machine renamed on the account without a new sign-in, keeping its
 	expect(saved.hosts[0]).toMatchObject({ name: "Prateek's Mac mini", accountLabel: "Prateek's Mac mini", endpoints: [lan, tunnel], appearance: { symbol: "mac-mini" }, lastConnected: 42 });
 });
 
-it("keeps a name chosen on the phone when the account renames the machine later", async () => {
-	let item = { ...host("h_00000000-0000-0000-0000-000000000014"), label: "MacBook" };
-	vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ hosts: [item] }) }));
+/** A directory that takes saves as AO Cloud does, and can refuse them. */
+function directoryOf(...listed: ReturnType<typeof host>[]) {
+	const state = { listed, refuse: false, puts: [] as { hostId: string; label: string; url: string; token: string }[] };
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		if (init.method !== "PUT") return { ok: true, json: async () => ({ hosts: structuredClone(state.listed) }) };
+		if (state.refuse) throw new TypeError("Network request failed");
+		const put = { hostId: decodeURIComponent(url.split("/").pop()!), ...JSON.parse(String(init.body)) };
+		state.puts.push(put);
+		state.listed = state.listed.map((item) => item.hostId === put.hostId ? put : item);
+		return { ok: true };
+	});
+	return state;
+}
+
+it("sends a rename made on the phone to the account once, then follows later account renames", async () => {
+	const item = { ...host("h_00000000-0000-0000-0000-000000000014"), label: "MacBook" };
+	const directory = directoryOf(item);
 	await syncAccountHosts(account);
 	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop" }];
-	item = { ...item, label: "Prateek's MacBook Air" };
+	await shareHostName(item.hostId);
 	await syncAccountHosts(account);
-	expect(saved.hosts[0]).toMatchObject({ name: "Travel laptop", accountLabel: "Prateek's MacBook Air" });
-	// The phone clearing its rename back to the account's name follows the account again.
-	saved.hosts = [{ ...saved.hosts[0]!, name: "Prateek's MacBook Air" }];
-	item = { ...item, label: "Work MacBook" };
+	expect(directory.puts).toEqual([{ ...item, label: "Travel laptop" }]);
+	expect(saved.hosts[0]).toMatchObject({ name: "Travel laptop", accountLabel: "Travel laptop" });
+	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
+	directory.listed = [{ ...item, label: "Work MacBook" }];
 	await syncAccountHosts(account);
 	expect(saved.hosts[0]?.name).toBe("Work MacBook");
+	expect(directory.puts).toHaveLength(1);
+});
+
+it("keeps a rename the account did not take and sends it on a later sync", async () => {
+	const item = { ...host("h_00000000-0000-0000-0000-000000000017"), label: "MacBook" };
+	const directory = directoryOf(item);
+	await syncAccountHosts(account);
+	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop" }];
+	directory.refuse = true;
+	await shareHostName(item.hostId);
+	expect(saved.hosts[0]).toMatchObject({ name: "Travel laptop", nameUnsentTo: account.id });
+	directory.refuse = false;
+	await syncAccountHosts(account);
+	expect(directory.listed[0]?.label).toBe("Travel laptop");
+	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
+});
+
+it("leaves a scanned machine's older name alone until the account renames it, and never sends its password", async () => {
+	const item = { ...host("h_00000000-0000-0000-0000-000000000018"), label: "MacBook" };
+	saved.hosts = [{ id: item.hostId, name: "Old nickname", platform: "darwin", token: "original-password", lastConnected: 0, endpoints: [] }];
+	const directory = directoryOf(item);
+	await syncAccountHosts(account);
+	await syncAccountHosts(account);
+	expect(saved.hosts[0]?.name).toBe("Old nickname");
+	expect(directory.puts).toEqual([]);
+	directory.listed = [{ ...item, label: "Studio" }];
+	await syncAccountHosts(account);
+	expect(saved.hosts[0]).toMatchObject({ name: "Studio", token: "original-password" });
+	saved.hosts = [{ ...saved.hosts[0]!, name: "Desk Mac" }];
+	await shareHostName(item.hostId);
+	expect(directory.puts).toEqual([{ ...item, label: "Desk Mac" }]);
+});
+
+it("keeps a long name whole on the phone and sends the part AO Cloud can store", async () => {
+	const item = { ...host("h_00000000-0000-0000-0000-000000000019"), label: "MacBook" };
+	const directory = directoryOf(item);
+	await syncAccountHosts(account);
+	const long = "日".repeat(30);
+	saved.hosts = [{ ...saved.hosts[0]!, name: long }];
+	await shareHostName(item.hostId);
+	await syncAccountHosts(account);
+	expect(directory.puts.map((put) => put.label)).toEqual(["日".repeat(21)]);
+	expect(saved.hosts[0]?.name).toBe(long);
 });
 
 it("adopts the account's label once for a machine saved before labels were tracked", async () => {
@@ -326,7 +384,7 @@ it("keeps the phone's machines when the same person signs in under a new WorkOS 
 	const listed = { kind: "lan" as const, host: `${kept}.example.com`, port: 443, secure: true };
 	saved.previous = { id: "legacy-user", email: "Person@Example.com" };
 	saved.hosts = [
-		{ id: kept, name: "Studio Mac", appearance: { symbol: "desktop" }, platform: "darwin", endpoints: [listed], token, lastConnected: 42, accountUserId: "legacy-user", accountLabel: "studio" },
+		{ id: kept, name: "Studio Mac", appearance: { symbol: "desktop" }, platform: "darwin", endpoints: [listed], token, lastConnected: 42, accountUserId: "legacy-user", accountLabel: kept },
 		{ id: dropped, name: "Old box", platform: "linux", endpoints: [lan], token, lastConnected: 0, accountUserId: "legacy-user" },
 	];
 	saved.ignored.set("ao.accountHosts.ignored.legacy-user", JSON.stringify([hidden]));

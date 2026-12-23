@@ -46,6 +46,18 @@ describe("pairFromCode", () => {
 		expect(d.saveHost).toHaveBeenCalledWith(expect.objectContaining({ name: "Studio Mac", appearance: { symbol: "laptop" } }));
 	});
 
+	it("marks a typed name as a rename, and lets one kept as offered follow the account", async () => {
+		const typed = await pairFromCode(`aomobile://pair#${code}`, deps({ chooseName: vi.fn(async () => ({ name: "Studio Mac", appearance: { symbol: "laptop" as const } })) }));
+		expect(typed).toMatchObject({ ok: true, renamed: true });
+		expect((typed as PairSuccess).host.accountLabel).toBeUndefined();
+
+		const offered = await pairFromCode(`aomobile://pair#${code}`, deps());
+		expect(offered).toMatchObject({ ok: true, renamed: false, host: { name: "prasad-mbp", accountLabel: "prasad-mbp" } });
+
+		const again = await pairFromCode(`aomobile://pair#${code}`, deps({ findHost: vi.fn(async () => ({ id: "h_paired", name: "Desk", accountLabel: "Studio", nameUnsentTo: "user-a" })) }));
+		expect(again).toMatchObject({ renamed: false, host: { name: "Desk", accountLabel: "Studio", nameUnsentTo: "user-a" } });
+	});
+
 	it("stores nothing when machine naming is cancelled", async () => {
 		const d = deps({ chooseName: vi.fn(async () => null) });
 
@@ -286,6 +298,7 @@ describe("pairFromCode reasons", () => {
 describe("pairedNotice", () => {
 	const success = (over: Partial<PairSuccess>): PairSuccess => ({
 		ok: true,
+		renamed: false,
 		config: { host: "192.168.1.42", httpPort: "3011", muxPort: "3011", password: "pw" },
 		host: { id: "h_paired", name: "Studio", platform: "darwin", endpoints: [lan], token: "pw", lastConnected: 0 },
 		kind: "added",

@@ -224,6 +224,7 @@ afterEach(() => {
 	cloudBridge().request = originalCloudRequest;
 	Object.assign(fake.daemon, { enabled: false, password: "", noPublicTunnel: false, useTailscale: false, connector: true, tunnelHost: "", tunnelError: "", readsUntilTunnel: 0, passwordsIssued: 0, linked: false, owner: "", downloadReads: 0 });
 	fake.cloud.hosts.clear();
+	window.localStorage.clear();
 	fake.cloud.failPut = false;
 	fake.cloud.failCloudSessions = false;
 	fake.cloud.failDelete = false;
@@ -403,6 +404,39 @@ it("turns off by cutting access and removing this computer from the account", as
 	await waitFor(() => expect(fake.cloud.hosts.size).toBe(0));
 	expect(fake.daemon.enabled).toBe(false);
 	await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+});
+
+it("renames this computer on the account, leaving its address, and keeps the name when it is turned off and on", async () => {
+	Object.assign(fake.daemon, { enabled: true, password: "pw-1", linked: true, owner: "user_01JAO", tunnelHost: fake.FIXED });
+	fake.cloud.fixedAddresses = false;
+	const url = `https://${fake.TAILNET}`;
+	fake.cloud.hosts.set(fake.HOST_ID, { label: "Dhruv’s Mac mini", url, token: fake.TOKEN });
+	renderAccess();
+	const toggle = await readySwitch();
+	const typeName = async (name: string) => {
+		fireEvent.click(await screen.findByRole("button", { name: "Edit Name" }));
+		const input = screen.getByRole("textbox", { name: "Name" });
+		fireEvent.change(input, { target: { value: name } });
+		fireEvent.keyDown(input, { key: "Enter" });
+	};
+	await typeName("  ");
+	expect(fake.log).toEqual([]);
+
+	await typeName(" Studio ");
+	expect(await screen.findByText("Reachable from anywhere as Studio.")).toBeVisible();
+	expect(fake.cloud.hosts.get(fake.HOST_ID)).toEqual({ label: "Studio", url, token: fake.TOKEN });
+
+	fake.cloud.failPut = true;
+	await typeName("Attic");
+	expect(await screen.findByRole("alert")).toHaveTextContent("Could not rename this computer.");
+	expect(screen.getByRole("button", { name: "Edit Name" })).toHaveTextContent("Studio");
+	fake.cloud.failPut = false;
+
+	fireEvent.click(toggle);
+	await waitFor(() => expect(fake.cloud.hosts.size).toBe(0));
+	await waitFor(() => expect(toggle).toBeEnabled());
+	fireEvent.click(toggle);
+	await waitFor(() => expect(fake.cloud.hosts.get(fake.HOST_ID)?.label).toBe("Studio"));
 });
 
 it("still cuts access when AO Cloud cannot remove this computer", async () => {

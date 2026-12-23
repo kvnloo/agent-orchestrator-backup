@@ -7,7 +7,7 @@ import { machineAppearance, type MachineAppearance } from "./machineAppearance";
 import { isLegacyPairingCode, parsePairingCode } from "./pairingCode";
 import type { RaceOutcome } from "./race";
 
-type SavedHost = Pick<Host, "id" | "name" | "appearance">;
+type SavedHost = Pick<Host, "id" | "name" | "appearance" | "accountLabel" | "nameUnsentTo">;
 
 export type PairSuccess = {
 	ok: true;
@@ -15,6 +15,8 @@ export type PairSuccess = {
 	host: Host;
 	/** How the code related to what the phone already had saved. */
 	kind: "added" | "reconnected" | "existing";
+	/** The user typed a name of their own rather than keeping the one offered. */
+	renamed: boolean;
 	/** The machine the user set out to reconnect, when the code named another. */
 	instead?: Pick<Host, "id" | "name">;
 };
@@ -119,6 +121,8 @@ export async function pairFromCode(raw: string, deps: PairDeps, options: PairOpt
 	const saved = repairing ? repair : hostId ? await deps.findHost(hostId) : null;
 	let name = saved?.name.trim() ?? "";
 	let appearance = saved?.appearance;
+	let accountLabel = saved?.accountLabel;
+	let renamed = false;
 	if (!name) {
 		const suggested = offer.name || outcome.endpoint.host;
 		const chosen = await deps.chooseName(suggested, appearance ?? machineAppearance({ id: hostId, name: suggested }), hostId);
@@ -127,6 +131,9 @@ export async function pairFromCode(raw: string, deps: PairDeps, options: PairOpt
 		if (chosen === null) return { ok: false, reason: "cancelled" };
 		if (!name) return { ok: false, reason: "name-required" };
 		appearance = chosen.appearance;
+		renamed = name !== suggested.trim().slice(0, 48).trim();
+		// Kept as offered, the name gives way to one the account already has.
+		accountLabel = renamed ? undefined : name;
 	}
 
 	const host: Host = {
@@ -136,6 +143,8 @@ export async function pairFromCode(raw: string, deps: PairDeps, options: PairOpt
 		id: hostId,
 		name,
 		...(appearance ? { appearance } : {}),
+		...(accountLabel ? { accountLabel } : {}),
+		...(saved?.nameUnsentTo ? { nameUnsentTo: saved.nameUnsentTo } : {}),
 		platform: offer.platform,
 		endpoints: offer.endpoints,
 		token,
@@ -150,6 +159,7 @@ export async function pairFromCode(raw: string, deps: PairDeps, options: PairOpt
 		config,
 		host,
 		kind: repairing ? "reconnected" : saved ? "existing" : "added",
+		renamed,
 		...(repair && !repairing ? { instead: { id: repair.id, name: repair.name } } : {}),
 	};
 }
