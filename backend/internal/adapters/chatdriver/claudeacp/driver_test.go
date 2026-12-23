@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -676,6 +677,31 @@ func TestCapabilityProbeDoesNotUseDaemonGlobalClaudeAuth(t *testing.T) {
 	_, err = New(&rejectedClaudePlugin{binary: executable}, nil, nil).Probe(context.Background())
 	if err != nil {
 		t.Fatalf("Probe error = %v, want capability probe independent of global auth", err)
+	}
+}
+
+func TestProbeRefusesClaudeCodeTooOldForTheAdapter(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake Claude Code is a shell script")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AO_CLAUDE_ACP_COMMAND", executable)
+	for output, refused := range map[string]bool{
+		"2.1.326 (Claude Code)": true,
+		"2.1.327 (Claude Code)": false,
+		"unreadable":            false,
+	} {
+		binary := filepath.Join(t.TempDir(), "claude")
+		if err := os.WriteFile(binary, []byte("#!/bin/sh\necho '"+output+"'\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_, err := New(&rejectedClaudePlugin{binary: binary}, nil, nil).Probe(context.Background())
+		if errors.Is(err, ports.ErrChatDriverIncompatible) != refused || (!refused && err != nil) {
+			t.Errorf("Probe with %q = %v, want refused %v", output, err, refused)
+		}
 	}
 }
 
