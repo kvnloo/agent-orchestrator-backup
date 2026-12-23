@@ -141,6 +141,9 @@ func New(plugin claudePlugin, log *slog.Logger, onAuthRejected func()) ports.Cha
 			if err := validateClaudeACPExecutable(claudeBinary, runtime.GOOS); err != nil {
 				return errors.Errorf("%w: %w", ports.ErrChatDriverUnavailable, err)
 			}
+			if reason := claudecode.ChatUnsupportedReason(ctx, claudeBinary); reason != "" {
+				return errors.Errorf("%w: %s", ports.ErrChatDriverIncompatible, reason)
+			}
 			return nil
 		},
 		Launch: func(ctx context.Context, cfg acpdriver.LaunchConfig) (acpdriver.Launch, error) {

@@ -244,6 +244,27 @@ func UnsupportedModelReason(ctx context.Context, binary, model string) string {
 	return VersionTooOldMessage(installed, required)
 }
 
+// minimumChatVersion is what the claude-agent-acp in frontend/acp-runtime needs
+// to pass a session's MCP servers and settings. Revisit it on adapter upgrades.
+const minimumChatVersion = "2.1.327"
+
+// ChatUnsupportedReason explains why the Claude Code at binary cannot run Chat,
+// or returns "" when it can or AO cannot tell.
+func ChatUnsupportedReason(ctx context.Context, binary string) string {
+	installed, ok := InstalledVersion(ctx, binary)
+	if !ok {
+		return ""
+	}
+	current, ok := parseCLIVersion(installed)
+	if !ok {
+		return ""
+	}
+	if minimum, _ := parseCLIVersion(minimumChatVersion); !current.less(minimum) {
+		return ""
+	}
+	return VersionTooOldMessage(installed, minimumChatVersion)
+}
+
 // VersionTooOldMessage is the user-facing explanation and remedy.
 func VersionTooOldMessage(installed, required string) string {
 	if strings.TrimSpace(installed) == "" {
