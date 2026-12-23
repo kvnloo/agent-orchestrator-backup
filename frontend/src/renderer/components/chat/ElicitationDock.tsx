@@ -455,16 +455,23 @@ function FormRequest({
 	}, [activity.id, values, activeQuestion]);
 	const [collapsed, setCollapsed] = useState(false);
 	const [draftError, setDraftError] = useState<string>();
+	const isPending = activity.status === "pending";
+	const isPendingRef = useRef(isPending);
+	isPendingRef.current = isPending;
 	const hasEditedRef = useRef(false);
 	const pendingDraftRef = useRef<{ values: Record<string, InputValue>; activeQuestion: number } | null>(null);
 
 	useEffect(() => {
+		if (!isPending) {
+			pendingDraftRef.current = null;
+			return;
+		}
 		if (!draftScope || !requestId || !hasEditedRef.current || resolvedRef.current) return;
 		const nextDraft = { values, activeQuestion };
 		pendingDraftRef.current = nextDraft;
 		const timer = setTimeout(() => {
 			pendingDraftRef.current = null;
-			if (resolvedRef.current) return;
+			if (resolvedRef.current || !isPendingRef.current) return;
 			const result = writeChatElicitationDraft(draftScope, {
 				requestId,
 				values: nextDraft.values,
@@ -477,11 +484,11 @@ function FormRequest({
 			);
 		}, DRAFT_SAVE_DEBOUNCE_MS);
 		return () => clearTimeout(timer);
-	}, [activeQuestion, draftScope, requestId, resolvedRef, values]);
+	}, [activeQuestion, draftScope, isPending, requestId, resolvedRef, values]);
 
 	useEffect(() => {
 		return () => {
-			if (!draftScope || !requestId || resolvedRef.current || !pendingDraftRef.current) return;
+			if (!draftScope || !requestId || resolvedRef.current || !isPendingRef.current || !pendingDraftRef.current) return;
 			const pending = pendingDraftRef.current;
 			pendingDraftRef.current = null;
 			writeChatElicitationDraft(draftScope, {
