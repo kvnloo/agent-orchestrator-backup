@@ -507,6 +507,7 @@ export function registerRemotesIpc(
 		// A changed token would make AO Cloud replace the machine's tunnel.
 		await accountHosts("PUT", `/${encodeURIComponent(listed.hostId)}`, { body: { label, url: listed.url, token: listed.token }, timeoutMs: accountDirectoryTimeoutMs });
 		await ordered(async () => {
+			if (await accountID() !== account) return;
 			appliedSync = ++startedSyncs;
 			const saved = (await owned()).find((host) => host.hostId === entry.hostId);
 			if (saved) await updateRemote(file, saved.url, { label });

@@ -4,15 +4,15 @@ import { readAccountHostDirectory, saveAccountRemoteHost } from "./account-remot
 import { apiClient } from "./api-client";
 import { aoBridge } from "./bridge";
 
-const lastLabelKey = (hostId: string) => `ao.computerLabel.${hostId}`;
+const lastLabelKey = (cloudBaseUrl: string, accountId: string, hostId: string) => `ao.computerLabel.${cloudBaseUrl}.${accountId}.${hostId}`;
 
-/** Keeps the name of a computer about to leave the account, for when it is listed again. */
-export function rememberComputerLabel(hostId: string, label: string): void {
-	try { window.localStorage.setItem(lastLabelKey(hostId), label); } catch { /* The computer's own name is used instead. */ }
+/** Keeps the name of a computer about to leave the account, for when that account lists it again. */
+export function rememberComputerLabel(cloudBaseUrl: string, accountId: string, hostId: string, label: string): void {
+	try { window.localStorage.setItem(lastLabelKey(cloudBaseUrl, accountId, hostId), label); } catch { /* The computer's own name is used instead. */ }
 }
 
-function rememberedComputerLabel(hostId: string): string {
-	try { return window.localStorage.getItem(lastLabelKey(hostId)) ?? ""; } catch { return ""; }
+function rememberedComputerLabel(cloudBaseUrl: string, accountId: string, hostId: string): string {
+	try { return window.localStorage.getItem(lastLabelKey(cloudBaseUrl, accountId, hostId)) ?? ""; } catch { return ""; }
 }
 
 /**
@@ -60,7 +60,7 @@ export async function linkThisComputer(
 		}
 		throw err;
 	}
-	const label = fitHostLabel(options.label ?? listedHost?.label ?? "") || fitHostLabel(rememberedComputerLabel(hostId)) || fitHostLabel(await aoBridge.remotes.computerName());
+	const label = fitHostLabel(options.label ?? listedHost?.label ?? "") || fitHostLabel(rememberedComputerLabel(cloudBaseUrl, accountId, hostId)) || fitHostLabel(await aoBridge.remotes.computerName());
 	options.signal?.throwIfAborted();
 	await saveAccountRemoteHost(cloudBaseUrl, {
 		hostId: issued.data.hostId,

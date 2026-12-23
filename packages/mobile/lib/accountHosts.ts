@@ -5,7 +5,7 @@ import { endpointKindForHost } from "./connectionFields";
 import { forgetPairedHost } from "./disconnect";
 import { noteRequestAnswered } from "./answeredRequests";
 import { endpointBaseUrl, type Endpoint } from "./endpoints";
-import { loadHosts, queueHostName, saveHost, type Host } from "./hosts";
+import { loadHosts, queueHostName, saveHost, type Host, type HostMetadata, type HostNaming } from "./hosts";
 import { isQuickTunnelHost } from "./staleTunnel";
 import { isAbortError, request } from "./request";
 
@@ -67,7 +67,7 @@ export async function shareHostName(hostId: string): Promise<void> {
 }
 
 /** The latest rename wins: one waiting on this phone, else one made on the account since the last sync. */
-function syncedName(existing: Host | undefined, listed: string, accountId: string): Pick<Host, "name" | "accountLabel" | "nameUnsentTo"> {
+function syncedName(existing: HostMetadata | undefined, listed: string, accountId: string): HostNaming {
 	const label = listed.trim();
 	if (!existing) return { name: label || listed, accountLabel: label || undefined };
 	if (!label) return { name: existing.name, accountLabel: existing.accountLabel, nameUnsentTo: existing.nameUnsentTo };
@@ -183,7 +183,8 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 			if (!address || !/^h_[0-9a-f-]{36}$/.test(item.hostId) || !/^[0-9a-f]{64}$/.test(item.token)) return;
 			const existing = (await loadHosts()).find((host) => host.id === item.hostId);
 			if (!await current()) return;
-			const naming = syncedName(existing, item.label, account.id);
+			const namingOf = (saved: HostMetadata | undefined) => syncedName(saved, item.label, account.id);
+			const naming = namingOf(existing);
 			const nameCurrent = !!existing && existing.name === naming.name && existing.accountLabel === naming.accountLabel && existing.nameUnsentTo === naming.nameUnsentTo;
 			if (existing && !existing.accountUserId) {
 				// Keep the original pairing password and private-network endpoints,
@@ -193,7 +194,7 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 				// a link to another account, keeps a fixed address nothing serves.
 				const endpoints = [address, ...existing.endpoints.filter((candidate) =>
 					address.kind === "tunnel" && isQuickTunnelHost(address.host) ? candidate.kind !== "tunnel" : JSON.stringify(candidate) !== JSON.stringify(address))];
-				if (!nameCurrent || JSON.stringify(endpoints) !== JSON.stringify(existing.endpoints)) await saveHost({ ...existing, ...naming, endpoints });
+				if (!nameCurrent || JSON.stringify(endpoints) !== JSON.stringify(existing.endpoints)) await saveHost({ ...existing, endpoints }, namingOf);
 				return;
 			}
 			// Connecting saves the machine's advertised routes beside the listed
@@ -209,7 +210,7 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 				endpoints: routesCurrent ? existing.endpoints : [address], token: item.token,
 				lastConnected: existing?.lastConnected ?? 0,
 				accountUserId: account.id,
-			} satisfies Host);
+			} satisfies Host, namingOf);
 		});
 	}
 }

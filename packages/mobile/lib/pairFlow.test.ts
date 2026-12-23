@@ -77,6 +77,13 @@ describe("pairFromCode", () => {
 		expect(d.saveHost).toHaveBeenCalledWith(expect.objectContaining({ id: "h_paired", name: "Prod", token: "pw" }));
 	});
 
+	it("reconnects with the name saved now, not the one read when the screen opened", async () => {
+		const d = deps({ findHost: vi.fn(async (id: string) => ({ id, name: "Studio", accountLabel: "Studio" })) });
+		const got = await pairFromCode(`aomobile://pair#${code}`, d, { repairHost: { id: "h_paired", name: "Desk", nameUnsentTo: "user-a" } });
+		expect(got).toMatchObject({ kind: "reconnected", host: { name: "Studio", accountLabel: "Studio" } });
+		expect((got as PairSuccess).host.nameUnsentTo).toBeUndefined();
+	});
+
 	it("preserves the local appearance when repairing the expected machine", async () => {
 		const d = deps();
 		const appearance = { symbol: "laptop" as const };
@@ -128,7 +135,6 @@ describe("pairFromCode", () => {
 
 		const got = await pairFromCode(`aomobile://pair#${code}`, d, { repairHost: { id: "h_paired", name: "Prod" } });
 
-		expect(d.findHost).not.toHaveBeenCalled();
 		expect(got).toMatchObject({ ok: true, kind: "reconnected" });
 		expect(got).not.toHaveProperty("instead");
 	});

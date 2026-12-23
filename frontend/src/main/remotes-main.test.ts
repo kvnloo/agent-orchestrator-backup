@@ -622,13 +622,16 @@ describe("registerRemotesIpc", () => {
 		await writeFile(file, JSON.stringify({ remotes: [{ hostId: "h_workbox", label: "workbox", url, password: "pairing-password", accountUserId: TEST_ACCOUNT }] }));
 		let listed = [{ hostId: "h_workbox", label: "workbox", url: "https://moved.example", token: "b".repeat(64) }];
 		const puts: unknown[] = [];
+		let account = TEST_ACCOUNT;
+		let switchTo = "";
 		const offline = vi.fn(async () => { throw new Error("offline"); });
 		const ipc = fakeIpc();
 		registerRemotes(ipc.ipcMain, {
-			file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn, identity: offline, probe: offline,
+			file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn, getAccountId: async () => account, identity: offline, probe: offline,
 			cloudRequest: async (method, path, options) => {
 				if (method === "GET") return { status: 200, body: JSON.stringify({ hosts: listed }) };
 				puts.push([path, options?.body]);
+				account = switchTo || account;
 				return { status: 204, body: "" };
 			},
 		});
@@ -640,6 +643,14 @@ describe("registerRemotesIpc", () => {
 		listed = [];
 		await expect(ipc.invoke("remotes:rename", url, "Office")).resolves.toBe(false);
 		expect(puts).toHaveLength(1);
+
+		const unowned = { hostId: "h_workbox", label: "workbox", url, password: "pairing-password" };
+		await writeFile(file, JSON.stringify({ remotes: [unowned] }));
+		listed = [{ hostId: "h_workbox", label: "workbox", url, token: "b".repeat(64) }];
+		switchTo = "other-account";
+		await ipc.invoke("remotes:rename", url, "Office");
+		expect(puts).toHaveLength(2);
+		expect(JSON.parse(await readFile(file, "utf8")).remotes).toEqual([unowned]);
 	});
 
 	it("lists saved hosts while AO Cloud is slow to list the account's machines", async () => {

@@ -63,6 +63,7 @@ async function writeSecret(key: string, value: string | undefined): Promise<void
 /** What is written to AsyncStorage: everything except the tokens. */
 export type HostMetadata = Omit<Host, "token" | "fallbackToken">;
 type StoredHost = HostMetadata;
+export type HostNaming = Pick<Host, "name" | "accountLabel" | "nameUnsentTo">;
 
 function isStoredHost(v: unknown): v is StoredHost {
 	if (typeof v !== "object" || v === null) return false;
@@ -150,13 +151,14 @@ export async function findHost(id: string): Promise<Host | null> {
 }
 
 /** Adds or replaces a machine. Re-pairing the same machine updates it in place
- * rather than adding a second entry for it. */
-export async function saveHost(host: Host): Promise<void> {
+ * rather than adding a second entry for it. `naming` decides the name fields
+ * from the record as saved now, so a rename made since `host` was read is kept. */
+export async function saveHost(host: Host, naming?: (saved: HostMetadata | undefined) => HostNaming): Promise<void> {
 	const { token, fallbackToken, ...saved } = host;
 	const rest = saved.id === "" && !saved.unidentifiedKey ? { ...saved, unidentifiedKey: newUnidentifiedKey() } : saved;
 	// Its endpoints are replaced too: a refresh that read the list before must not save over them.
 	await mutateStored(
-		(stored) => [rest, ...stored.filter((h) => h.id !== host.id)],
+		(stored) => [{ ...rest, ...naming?.(stored.find((h) => h.id === host.id)) }, ...stored.filter((h) => h.id !== host.id)],
 		() => { endpointRevisions.set(host.id, hostEndpointRevision(host.id) + 1); },
 	);
 	await writeSecret(tokenKey(host.id), token);
@@ -444,7 +446,7 @@ export async function saveHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, e
 		];
 		await writeSecret(tokenKey(found), token);
 		await writeSecret(fallbackTokenKey(found), fallbackToken);
-		return stored.map((host) => host.id === found ? { ...fields, id: host.id, unidentifiedKey: host.unidentifiedKey } : host);
+		return stored.map((host) => host.id === found ? { ...fields, id: host.id, unidentifiedKey: host.unidentifiedKey, accountLabel: host.accountLabel, nameUnsentTo: host.nameUnsentTo } : host);
 	}, undefined, async () => {
 		if (id === null || !previous) return;
 		await writeSecret(tokenKey(id), previous[0]);

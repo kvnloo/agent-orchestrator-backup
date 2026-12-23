@@ -6,7 +6,7 @@ import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
 import { useSettings } from "../../hooks/useSettings";
 import { deleteAccountRemoteHost, listAccountRemoteHosts, setAccountHostCloudAccess, type CloudAccessLevel } from "../../lib/account-remote-hosts";
 import { apiClient } from "../../lib/api-client";
-import { useCloudSession } from "../../lib/cloud-session";
+import { useCloudSession, watchSignedInAccount } from "../../lib/cloud-session";
 import { linkThisComputer, rememberComputerLabel } from "../../lib/link-this-computer";
 import { Badge } from "../ui/badge";
 import { RadioGroup, RadioGroupItem } from "../ui/radio-group";
@@ -137,7 +137,9 @@ export function ThisComputerAccess() {
 	const turnOff = async (hostId: string) => {
 		// Cut access first: the account record only tells devices where to look.
 		await disableRemoteAccess();
-		if (record) rememberComputerLabel(hostId, record.label);
+		const listed = await listAccountRemoteHosts(cloudBaseUrl).catch(() => []);
+		const label = listed.find((host) => host.hostId === hostId)?.label ?? record?.label;
+		if (label) rememberComputerLabel(cloudBaseUrl, accountId, hostId, label);
 		await deleteAccountRemoteHost(cloudBaseUrl, hostId);
 	};
 
@@ -166,11 +168,13 @@ export function ThisComputerAccess() {
 			return;
 		}
 		setError("");
-		void linkThisComputer(cloudBaseUrl, accountId, record.hostId, current.password ?? "", { label, ifListed: true })
-			.catch(() => setError(t("remote.renameThisComputerFailed")))
+		const account = watchSignedInAccount(accountId);
+		void linkThisComputer(cloudBaseUrl, accountId, record.hostId, current.password ?? "", { label, ifListed: true, signal: account.signal })
+			.catch(() => { if (!account.signal.aborted) setError(t("remote.renameThisComputerFailed")); })
 			.finally(async () => {
+				account.stop();
 				await queryClient.invalidateQueries({ queryKey: accountHostsKey });
-				setDraftName(null);
+				setDraftName((draft) => draft === typed ? null : draft);
 			});
 	};
 

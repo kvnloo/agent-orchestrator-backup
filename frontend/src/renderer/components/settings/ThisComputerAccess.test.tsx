@@ -169,7 +169,7 @@ const fake = vi.hoisted(() => {
 		}
 		return reply(405);
 	};
-	return { HOST_ID, TOKEN, TUNNEL, FIXED, TAILNET, daemon, cloud, log, tokenRequests, readStatus, post, cloudRequest, computerName: "Dhruv’s Mac mini" };
+	return { HOST_ID, TOKEN, TUNNEL, FIXED, TAILNET, daemon, cloud, log, tokenRequests, readStatus, post, cloudRequest, computerName: "Dhruv’s Mac mini", account: new AbortController() };
 });
 
 vi.mock("../../lib/api-client", () => ({
@@ -186,6 +186,7 @@ vi.mock("../../lib/api-client", () => ({
 vi.mock("../../lib/bridge", () => ({ aoBridge: { remotes: { computerName: async () => fake.computerName } } }));
 vi.mock("../../lib/cloud-session", () => ({
 	useCloudSession: () => ({ status: "authenticated", session: { user: { id: "user_01JAO" } }, signIn: vi.fn() }),
+	watchSignedInAccount: () => ({ signal: fake.account.signal, stop: vi.fn() }),
 }));
 vi.mock("../../hooks/useSettings", () => ({ useSettings: () => ({ settings: { cloudControlPlaneUrl: "https://cp.example.test" } }) }));
 
@@ -233,6 +234,7 @@ afterEach(() => {
 	fake.log.length = 0;
 	fake.tokenRequests.length = 0;
 	fake.computerName = "Dhruv’s Mac mini";
+	fake.account = new AbortController();
 });
 
 it("is off while another account holds this computer, and turning it on moves it back to this account", async () => {
@@ -434,11 +436,44 @@ it("renames this computer on the account, leaving its address, and keeps the nam
 	expect(screen.getByRole("button", { name: "Edit Name" })).toHaveTextContent("Studio");
 	fake.cloud.failPut = false;
 
+	fake.cloud.hosts.get(fake.HOST_ID)!.label = "Renamed on a phone";
 	fireEvent.click(toggle);
 	await waitFor(() => expect(fake.cloud.hosts.size).toBe(0));
 	await waitFor(() => expect(toggle).toBeEnabled());
 	fireEvent.click(toggle);
-	await waitFor(() => expect(fake.cloud.hosts.get(fake.HOST_ID)?.label).toBe("Studio"));
+	await waitFor(() => expect(fake.cloud.hosts.get(fake.HOST_ID)?.label).toBe("Renamed on a phone"));
+});
+
+it("keeps a name being typed while an earlier one saves, and drops a rename once another account signs in", async () => {
+	fake.post("/api/v1/mobile/enable");
+	Object.assign(fake.daemon, { linked: true, owner: "user_01JAO", tunnelHost: fake.FIXED });
+	fake.cloud.hosts.set(fake.HOST_ID, { label: "Dhruv’s Mac mini", url: `https://${fake.FIXED}:443`, token: fake.TOKEN });
+	let finishSave = () => {};
+	cloudBridge().request = async (input) => {
+		if (input.method === "PUT") await new Promise<void>((resolve) => { finishSave = resolve; });
+		return fake.cloudRequest(input);
+	};
+	renderAccess();
+	await readySwitch();
+	const typeName = async (name: string) => {
+		fireEvent.click(await screen.findByRole("button", { name: "Edit Name" }));
+		const input = screen.getByRole("textbox", { name: "Name" });
+		fireEvent.change(input, { target: { value: name } });
+		return input;
+	};
+	fireEvent.keyDown(await typeName("Studio"), { key: "Enter" });
+	await waitFor(() => expect(fake.tokenRequests).toHaveLength(1));
+	const input = await typeName("Attic");
+	finishSave();
+	expect(await screen.findByText("Reachable from anywhere as Studio.")).toBeVisible();
+	expect(input).toHaveValue("Attic");
+
+	fake.account.abort();
+	fireEvent.keyDown(input, { key: "Enter" });
+	expect(await screen.findByRole("button", { name: "Edit Name" })).toBeVisible();
+	await waitFor(() => expect(screen.getByRole("button", { name: "Edit Name" })).toHaveTextContent("Studio"));
+	expect(fake.tokenRequests).toHaveLength(1);
+	expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("still cuts access when AO Cloud cannot remove this computer", async () => {

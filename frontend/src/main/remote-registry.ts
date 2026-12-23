@@ -37,7 +37,7 @@ export class RemoteRegistry {
 		return this.enqueue(async () => {
 			if (!entry.hostId) throw new Error("remote host must be paired again to record its identity");
 			const existing = this.connected(entry);
-			if (existing) return existing;
+			if (existing) return Object.assign(existing, { label: entry.label });
 			for (const [url, connected] of this.live) {
 				if (url !== entry.url && connected.view.hostId !== entry.hostId) continue;
 				this.live.delete(url);

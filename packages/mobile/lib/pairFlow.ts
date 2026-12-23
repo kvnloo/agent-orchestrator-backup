@@ -118,7 +118,8 @@ export async function pairFromCode(raw: string, deps: PairDeps, options: PairOpt
 	// the machine is saved under the id it reported (#7346).
 	const repair = options.repairHost;
 	const repairing = repair !== undefined && repair.id === hostId;
-	const saved = repairing ? repair : hostId ? await deps.findHost(hostId) : null;
+	// Read again: a sync may have renamed the machine since the reconnect screen opened.
+	const saved = (hostId ? await deps.findHost(hostId) : null) ?? (repairing ? repair : null);
 	let name = saved?.name.trim() ?? "";
 	let appearance = saved?.appearance;
 	let accountLabel = saved?.accountLabel;
