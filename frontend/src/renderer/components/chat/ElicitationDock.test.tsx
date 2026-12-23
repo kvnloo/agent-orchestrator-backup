@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { aoBridge } from "../../lib/bridge";
+import { clearChatElicitationDraft, readChatElicitationDraft } from "../../lib/chat-drafts";
 import type { ConversationActivity } from "../../types/conversation";
 import { ElicitationDock } from "./ElicitationDock";
 import codexInput from "../../../../../backend/internal/adapters/chatdriver/codexappserver/testdata/user_input.json";
@@ -943,5 +944,44 @@ describe("ElicitationDock", () => {
 		await user.click(screen.getByRole("radio", { name: /Go/ }));
 		await user.click(screen.getByRole("button", { name: "Continue" }));
 		expect(onResolve).toHaveBeenCalledWith("req-skip", "accept", { question_1: "Go" });
+	});
+
+	it("does not rewrite a cleared draft when the request is resolved elsewhere while mounted", () => {
+		localStorage.clear();
+		vi.useFakeTimers();
+		try {
+			const scope = { sessionId: "session-resolved-elsewhere", incarnation: "inc-resolved-elsewhere" };
+			const req = {
+				...activity({
+					inputMode: "form",
+					schema: { type: "object", properties: { note: { type: "string", title: "Other" } } },
+				}),
+				id: "act-elsewhere",
+				requestId: "req-elsewhere",
+			};
+
+			const view = render(<ElicitationDock activity={req} harness="claude-code" draftScope={scope} onResolve={vi.fn()} />);
+			fireEvent.change(screen.getByLabelText("Other"), { target: { value: "stale answer" } });
+
+			clearChatElicitationDraft(scope, "req-elsewhere");
+			view.rerender(
+				<ElicitationDock
+					activity={{ ...req, status: "completed" }}
+					harness="claude-code"
+					draftScope={scope}
+					onResolve={vi.fn()}
+				/>,
+			);
+
+			act(() => {
+				vi.advanceTimersByTime(300);
+			});
+			expect(readChatElicitationDraft(scope, "req-elsewhere")).toBeUndefined();
+
+			view.unmount();
+			expect(readChatElicitationDraft(scope, "req-elsewhere")).toBeUndefined();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
