@@ -518,13 +518,25 @@ type AgentModelInfo struct {
 // Efforts (even an empty list) is authoritative. Otherwise the levels may have
 // been carried from an earlier catalog for an uninspected model or measured by
 // a probe. Fingerprint is the discovery-input fingerprint the levels were
-// measured under; MeasuredAt is when they were measured (empty for levels
-// observed by discovery, whose measurement time is the catalog's observation).
-// It is daemon-internal: never serialized to API clients.
+// measured under; MeasuredAt is when they were measured. It is daemon-internal:
+// never serialized to API clients.
 type ModelEffortProvenance struct {
 	Observed    bool      `json:"observed,omitempty"`
 	Fingerprint string    `json:"fingerprint,omitempty"`
 	MeasuredAt  time.Time `json:"measuredAt,omitempty"`
+}
+
+// ModelEffortMeasurement is a saved measurement of one model's effort levels
+// kept for discovery inputs other than the catalog's current fingerprint, so a
+// later rediscovery under those inputs can carry the levels forward even after
+// another input's refresh or probe replaced the catalog row in between. It is
+// daemon-internal: never serialized to API clients.
+type ModelEffortMeasurement struct {
+	ModelID       string    `json:"modelId"`
+	Fingerprint   string    `json:"fingerprint"`
+	Efforts       []string  `json:"efforts,omitempty"`
+	DefaultEffort string    `json:"defaultEffort,omitempty"`
+	MeasuredAt    time.Time `json:"measuredAt,omitempty"`
 }
 
 // AgentModelCatalog is AO's normalized model-picker response.
@@ -558,6 +570,11 @@ type AgentModelCatalog struct {
 	// discovery and persists it in the cache record's metadata, never on the
 	// catalog clients receive.
 	EffortProvenance map[string]ModelEffortProvenance `json:"-"`
+	// RetainedEffortMeasurements holds saved effort measurements for discovery
+	// inputs other than the catalog's current fingerprint. The service keeps
+	// them across catalog writes and persists them in the cache record's
+	// metadata, never on the catalog clients receive.
+	RetainedEffortMeasurements []ModelEffortMeasurement `json:"-"`
 	// InputFingerprint changes whenever an upgrade, auth/config input, or
 	// project scope could produce a different catalog.
 	InputFingerprint string `json:"inputFingerprint,omitempty"`

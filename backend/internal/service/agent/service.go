@@ -28,6 +28,10 @@ import (
 
 var (
 	modelCatalogLoadTimeout = 30 * time.Second
+	// catalogWriteAttempt, if set, is called just before a catalog save starts
+	// waiting for the catalog write lock. Tests use it to observe a save that
+	// is blocked behind another writer.
+	catalogWriteAttempt func(agentID, projectID string)
 	// modelEffortProbeTimeout bounds one selected-model effort probe. The probe
 	// is separate from model discovery, so a timeout never affects the model list.
 	modelEffortProbeTimeout = 15 * time.Second
@@ -634,6 +638,14 @@ func (s *Service) applyProbedEfforts(agentID string, catalog ports.AgentModelCat
 				continue
 			}
 		}
+		// A re-probe that returns the same choices for inputs the catalog
+		// already recorded adds nothing: keep the existing provenance so the
+		// catalog is unchanged and re-probes do not rewrite the device row (and
+		// emit model_catalog change entries for every project) on every lookup.
+		if existing, ok := catalog.EffortProvenance[models[i].ID]; ok && existing.Fingerprint == entry.fingerprint &&
+			models[i].DefaultEffort == entry.efforts.DefaultEffort && slices.Equal(models[i].Efforts, entry.efforts.Efforts) {
+			continue
+		}
 		if !modelsCopied {
 			models = append([]ports.AgentModelInfo(nil), catalog.Models...)
 			modelsCopied = true
@@ -695,12 +707,15 @@ func catalogObservedAt(catalog ports.AgentModelCatalog) time.Time {
 	return catalog.FetchedAt
 }
 
-// carrySavedModelEfforts copies effort levels from a saved catalog into a
-// rediscovered one for models the new discovery did not inspect, provided the
-// saved levels were measured under the same discovery inputs. Fresh discovery
-// observations own their model's capabilities: an authoritative empty list
-// stays empty rather than being filled from saved levels, and carried levels
-// are marked unobserved so a newer probe can still supersede them.
+// carrySavedModelEfforts copies effort levels measured under the new catalog's
+// discovery inputs into a rediscovered catalog for models the new discovery did
+// not inspect. Saved measurements include the models' levels, observed-empty
+// capabilities (so their measurement time survives and an older probe cannot
+// fill them), and measurements retained for these inputs from an earlier row.
+// Fresh discovery observations own their model's capabilities: an authoritative
+// empty list stays empty rather than being filled from saved levels, and
+// carried levels are marked unobserved so a newer probe can still supersede
+// them.
 func carrySavedModelEfforts(
 	agentID, version string,
 	models []ports.AgentModelInfo,
@@ -708,37 +723,42 @@ func carrySavedModelEfforts(
 	saved ports.AgentModelCatalog,
 	savedFingerprint string,
 ) ([]ports.AgentModelInfo, map[string]ports.ModelEffortProvenance) {
-	if len(models) == 0 || len(saved.Models) == 0 {
+	if len(models) == 0 {
 		return models, provenance
 	}
-	savedEfforts := make(map[string]ports.AgentModelInfo, len(saved.Models))
-	for _, model := range saved.Models {
-		if len(model.Efforts) == 0 {
-			continue
-		}
-		if _, exists := savedEfforts[model.ID]; !exists {
-			savedEfforts[model.ID] = model
-		}
+	type savedMeasurement struct {
+		efforts       []string
+		defaultEffort string
+		provenance    ports.ModelEffortProvenance
 	}
-	if len(savedEfforts) == 0 {
-		return models, provenance
+	measurements := map[string]savedMeasurement{}
+	consider := func(modelID, fingerprint string, efforts []string, defaultEffort string, measuredAt time.Time) {
+		if modelID == "" || fingerprint == "" || fingerprint != version {
+			return
+		}
+		if existing, exists := measurements[modelID]; exists && !measuredAt.After(existing.provenance.MeasuredAt) {
+			return
+		}
+		measurements[modelID] = savedMeasurement{
+			efforts:       append([]string{}, efforts...),
+			defaultEffort: defaultEffort,
+			provenance: ports.ModelEffortProvenance{
+				Observed:    false,
+				Fingerprint: fingerprint,
+				MeasuredAt:  measuredAt,
+			},
+		}
 	}
 	savedProvenance := saved.EffortProvenance
 	if savedProvenance == nil {
 		savedProvenance = discoveryEffortProvenance(agentID, savedFingerprint, catalogObservedAt(saved), saved)
 	}
 	savedObservedAt := catalogObservedAt(saved)
-	modelsCopied := false
-	provCopied := false
-	for i := range models {
-		if len(models[i].Efforts) > 0 || provenance[models[i].ID].Observed {
+	for _, model := range saved.Models {
+		savedProv, hasSavedProv := savedProvenance[model.ID]
+		if len(model.Efforts) == 0 && (!hasSavedProv || (savedProv.Fingerprint == "" && savedProv.MeasuredAt.IsZero())) {
 			continue
 		}
-		previous, ok := savedEfforts[models[i].ID]
-		if !ok {
-			continue
-		}
-		savedProv, hasSavedProv := savedProvenance[models[i].ID]
 		fingerprint := ""
 		if hasSavedProv {
 			fingerprint = savedProv.Fingerprint
@@ -746,12 +766,27 @@ func carrySavedModelEfforts(
 		if fingerprint == "" {
 			fingerprint = savedFingerprint
 		}
-		if fingerprint != version {
-			continue
-		}
 		measuredAt := savedProv.MeasuredAt
 		if measuredAt.IsZero() && (!hasSavedProv || savedProv.Observed) {
 			measuredAt = savedObservedAt
+		}
+		consider(model.ID, fingerprint, model.Efforts, model.DefaultEffort, measuredAt)
+	}
+	for _, retained := range saved.RetainedEffortMeasurements {
+		consider(retained.ModelID, retained.Fingerprint, retained.Efforts, retained.DefaultEffort, retained.MeasuredAt)
+	}
+	if len(measurements) == 0 {
+		return models, provenance
+	}
+	modelsCopied := false
+	provCopied := false
+	for i := range models {
+		if len(models[i].Efforts) > 0 || provenance[models[i].ID].Observed {
+			continue
+		}
+		previous, ok := measurements[models[i].ID]
+		if !ok {
+			continue
 		}
 		if !modelsCopied {
 			models = append([]ports.AgentModelInfo(nil), models...)
@@ -764,15 +799,90 @@ func carrySavedModelEfforts(
 			}
 			provCopied = true
 		}
-		models[i].Efforts = append([]string{}, previous.Efforts...)
-		models[i].DefaultEffort = previous.DefaultEffort
-		provenance[models[i].ID] = ports.ModelEffortProvenance{
-			Observed:    false,
-			Fingerprint: fingerprint,
-			MeasuredAt:  measuredAt,
+		if len(previous.efforts) > 0 {
+			models[i].Efforts = previous.efforts
+			models[i].DefaultEffort = previous.defaultEffort
 		}
+		provenance[models[i].ID] = previous.provenance
 	}
 	return models, provenance
+}
+
+// mergeRetainedEffortMeasurements keeps effort measurements saved for other
+// discovery inputs across a device catalog write. A refresh under one input
+// set must not drop a probe result measured under another: the current row and
+// the catalog being saved may hold measurements whose fingerprint differs from
+// the catalog's discovery fingerprint. Those are retained (newest per model and
+// fingerprint) in the record metadata so a later rediscovery under their inputs
+// can carry them, while entries for the new discovery fingerprint are dropped
+// because that discovery just superseded them. Caller holds catalogWriteMu.
+func (s *Service) mergeRetainedEffortMeasurements(ctx context.Context, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
+	if s.cache == nil {
+		return catalog
+	}
+	fingerprint := catalogDiscoveryFingerprint(catalog)
+	retained := map[string]ports.ModelEffortMeasurement{}
+	consider := func(measurement ports.ModelEffortMeasurement) {
+		if measurement.ModelID == "" || measurement.Fingerprint == "" || measurement.Fingerprint == fingerprint {
+			return
+		}
+		key := measurement.ModelID + "\x00" + measurement.Fingerprint
+		if existing, exists := retained[key]; exists && !measurement.MeasuredAt.After(existing.MeasuredAt) {
+			return
+		}
+		measurement.Efforts = append([]string{}, measurement.Efforts...)
+		retained[key] = measurement
+	}
+	collectProvenance := func(source ports.AgentModelCatalog, provenance map[string]ports.ModelEffortProvenance) {
+		if len(provenance) == 0 {
+			return
+		}
+		for _, model := range source.Models {
+			prov, ok := provenance[model.ID]
+			if !ok || prov.Fingerprint == "" || prov.Fingerprint == fingerprint {
+				continue
+			}
+			consider(ports.ModelEffortMeasurement{
+				ModelID:       model.ID,
+				Fingerprint:   prov.Fingerprint,
+				Efforts:       model.Efforts,
+				DefaultEffort: model.DefaultEffort,
+				MeasuredAt:    prov.MeasuredAt,
+			})
+		}
+	}
+	for _, measurement := range catalog.RetainedEffortMeasurements {
+		consider(measurement)
+	}
+	collectProvenance(catalog, catalog.EffortProvenance)
+	if current, ok, err := s.cache.GetAgentModelCatalog(ctx, catalog.AgentID, ""); err == nil && ok {
+		currentProvenance, currentRetained := effortStateFromMetadata(current.MetadataJSON)
+		for _, measurement := range currentRetained {
+			consider(measurement)
+		}
+		if len(currentProvenance) > 0 {
+			var currentCatalog ports.AgentModelCatalog
+			if json.Unmarshal([]byte(current.CatalogJSON), &currentCatalog) == nil {
+				collectProvenance(currentCatalog, currentProvenance)
+			}
+		}
+	}
+	if len(retained) == 0 {
+		catalog.RetainedEffortMeasurements = nil
+		return catalog
+	}
+	merged := make([]ports.ModelEffortMeasurement, 0, len(retained))
+	for _, measurement := range retained {
+		merged = append(merged, measurement)
+	}
+	slices.SortFunc(merged, func(a, b ports.ModelEffortMeasurement) int {
+		if byModel := strings.Compare(a.ModelID, b.ModelID); byModel != 0 {
+			return byModel
+		}
+		return strings.Compare(a.Fingerprint, b.Fingerprint)
+	})
+	catalog.RetainedEffortMeasurements = merged
+	return catalog
 }
 
 // effortProvenanceEqual compares two provenance maps by value; time.Time is
@@ -1343,6 +1453,13 @@ func (s *Service) InvalidateModelCatalogs(agentID string) {
 			} else {
 				var catalog ports.AgentModelCatalog
 				if json.Unmarshal([]byte(record.CatalogJSON), &catalog) == nil {
+					if catalog.Models == nil {
+						catalog.Models = []ports.AgentModelInfo{}
+					}
+					// Effort provenance and retained measurements live in the
+					// record metadata, not CatalogJSON; restore them so requeueing
+					// does not erase them from the row it rewrites.
+					catalog.EffortProvenance, catalog.RetainedEffortMeasurements = effortStateFromMetadata(record.MetadataJSON)
 					s.requeueCatalog(record.ProjectID, catalog)
 				}
 			}
@@ -1870,7 +1987,7 @@ func (s *Service) cachedCatalog(ctx context.Context, agentID, projectID string) 
 	if catalog.Models == nil {
 		catalog.Models = []ports.AgentModelInfo{}
 	}
-	catalog.EffortProvenance = effortProvenanceFromMetadata(record.MetadataJSON)
+	catalog.EffortProvenance, catalog.RetainedEffortMeasurements = effortStateFromMetadata(record.MetadataJSON)
 	if catalog.LastSuccessAt == nil || catalog.LastSuccessAt.IsZero() {
 		lastSuccess := record.LastSuccessAt
 		if lastSuccess.IsZero() {
@@ -1900,6 +2017,9 @@ func (s *Service) saveCatalog(ctx context.Context, projectID string, catalog por
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if catalogWriteAttempt != nil {
+		catalogWriteAttempt(catalog.AgentID, projectID)
+	}
 	if !s.lockCatalogWrite(ctx) {
 		return ctx.Err()
 	}
@@ -1916,6 +2036,7 @@ func (s *Service) saveCatalogLocked(ctx context.Context, projectID string, catal
 	}
 	if projectID == "" {
 		catalog = s.withProbedEfforts(catalog.AgentID, catalog)
+		catalog = s.mergeRetainedEffortMeasurements(ctx, catalog)
 	}
 	data, err := json.Marshal(catalog)
 	if err != nil {
@@ -2008,20 +2129,28 @@ func catalogMetadata(request ports.AgentModelDiscoveryRequest) map[string]string
 	return metadata
 }
 
-// catalogEffortProvenanceKey is the cache-record metadata key holding the
-// daemon-internal per-model effort provenance; it is never part of the public
-// catalog metadata clients receive.
-const catalogEffortProvenanceKey = "effortProvenance"
+// catalogEffortProvenanceKey and catalogEffortMeasurementsKey are the
+// cache-record metadata keys holding the daemon-internal per-model effort
+// provenance and the measurements retained for other discovery inputs; they are
+// never part of the public catalog metadata clients receive.
+const (
+	catalogEffortProvenanceKey   = "effortProvenance"
+	catalogEffortMeasurementsKey = "effortMeasurements"
+)
 
 // catalogRecordMetadata serializes the public catalog metadata together with
-// the internal effort provenance for the cache record's metadata column.
+// the internal effort provenance and retained measurements for the cache
+// record's metadata column.
 func catalogRecordMetadata(catalog ports.AgentModelCatalog) string {
-	metadata := make(map[string]any, len(catalog.Metadata)+1)
+	metadata := make(map[string]any, len(catalog.Metadata)+2)
 	for key, value := range catalog.Metadata {
 		metadata[key] = value
 	}
 	if len(catalog.EffortProvenance) > 0 {
 		metadata[catalogEffortProvenanceKey] = catalog.EffortProvenance
+	}
+	if len(catalog.RetainedEffortMeasurements) > 0 {
+		metadata[catalogEffortMeasurementsKey] = catalog.RetainedEffortMeasurements
 	}
 	encoded, err := json.Marshal(metadata)
 	if err != nil {
@@ -2030,19 +2159,20 @@ func catalogRecordMetadata(catalog ports.AgentModelCatalog) string {
 	return string(encoded)
 }
 
-// effortProvenanceFromMetadata restores effort provenance saved in a cache
-// record's metadata column.
-func effortProvenanceFromMetadata(raw string) map[string]ports.ModelEffortProvenance {
+// effortStateFromMetadata restores the effort provenance and retained
+// measurements saved in a cache record's metadata column.
+func effortStateFromMetadata(raw string) (map[string]ports.ModelEffortProvenance, []ports.ModelEffortMeasurement) {
 	if raw == "" {
-		return nil
+		return nil, nil
 	}
 	var metadata struct {
-		EffortProvenance map[string]ports.ModelEffortProvenance `json:"effortProvenance"`
+		EffortProvenance   map[string]ports.ModelEffortProvenance `json:"effortProvenance"`
+		EffortMeasurements []ports.ModelEffortMeasurement         `json:"effortMeasurements"`
 	}
 	if json.Unmarshal([]byte(raw), &metadata) != nil {
-		return nil
+		return nil, nil
 	}
-	return metadata.EffortProvenance
+	return metadata.EffortProvenance, metadata.EffortMeasurements
 }
 
 func (s *Service) persistCatalogState(ctx context.Context, cached decodedCatalog, hasCached bool, state, message string, retryAt time.Time, generation int64) error {
