@@ -547,11 +547,14 @@ func discoveryEffortProvenance(agentID, fingerprint string, observedAt time.Time
 	provenance := make(map[string]ports.ModelEffortProvenance, len(catalog.Models))
 	explicit := catalog.EffortProvenance != nil
 	for _, model := range catalog.Models {
-		observed := false
-		if explicit {
+		var observed bool
+		switch {
+		case explicit:
 			observed = catalog.EffortProvenance[model.ID].Observed
-		} else {
-			observed = !openCodeEffortDiscovery(agentID) || len(model.Efforts) > 0
+		case openCodeEffortDiscovery(agentID):
+			observed = len(model.Efforts) > 0
+		default:
+			observed = true
 		}
 		entry := ports.ModelEffortProvenance{Observed: observed}
 		if observed {
@@ -1417,9 +1420,10 @@ func (s *Service) coalesceModelLoad(
 		// the discovery's own budget. An explicit refresh also wakes an existing
 		// background load so spawn validation does not wait on startup readiness.
 		s.waitForStartupReadiness(baseCtx, call.refresh)
+		slotHeld := false
 		select {
 		case s.discoverySlots <- struct{}{}:
-			defer func() { <-s.discoverySlots }()
+			slotHeld = true
 		case <-baseCtx.Done():
 			call.err = baseCtx.Err()
 			s.modelCallMu.Lock()
@@ -1428,6 +1432,15 @@ func (s *Service) coalesceModelLoad(
 			s.modelCallMu.Unlock()
 			return
 		}
+		// Release the slot before signaling completion so a returned Models
+		// call no longer accounts for a discovery slot.
+		releaseSlot := func() {
+			if slotHeld {
+				slotHeld = false
+				<-s.discoverySlots
+			}
+		}
+		defer releaseSlot()
 		select {
 		case <-call.refresh:
 			mode = modelLoadRefresh
@@ -1463,6 +1476,7 @@ func (s *Service) coalesceModelLoad(
 			}
 			failure, explicit := call.failure, mode == modelLoadRefresh || channelClosed(call.refresh)
 			delete(s.modelCalls, key)
+			releaseSlot()
 			close(call.done)
 			s.modelCallMu.Unlock()
 			if failure != nil {
