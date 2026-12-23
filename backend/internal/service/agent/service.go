@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -120,6 +121,12 @@ type Service struct {
 	modelCacheMu    sync.Mutex
 	unsavedCatalogs map[string]ports.CachedAgentModelCatalog
 	discoverySlots  chan struct{}
+	// probedEfforts holds model effort levels learned by the on-demand effort
+	// probe, keyed by agent and model. OpenCode's catalog discovery advertises
+	// levels for the selected model only, so these fill the gap for every other
+	// model the picker shows, and launch validation reads the same catalog.
+	probedEffortsMu sync.RWMutex
+	probedEfforts   map[string]ports.AgentModelEfforts
 
 	savedDefaultLaunchEnv func(ctx context.Context, harness domain.AgentHarness) (map[string]string, error)
 
@@ -232,9 +239,14 @@ func NewWithDeps(deps Deps) *Service {
 // NewWithAgents returns an agent service over a caller-provided adapter slice.
 // It is used by focused tests.
 func NewWithAgents(agents []agentregistry.HarnessAgent) *Service {
-	svc := newService(agents, nil, nil)
-	svc.readiness = newReadinessCoordinator(readinessCoordinatorConfig{Agents: agents})
-	return svc
+	return newService(agents, nil, nil)
+}
+
+// NewWithAgentsAndDeps is the focused-test variant of NewWithDeps over a
+// caller-provided adapter slice. It lets a test seed a cache and discoverer
+// without the production agent registry.
+func NewWithAgentsAndDeps(agents []agentregistry.HarnessAgent, cache ports.AgentModelCatalogCache, discoverer ports.AgentModelDiscoverer) *Service {
+	return newService(agents, cache, discoverer)
 }
 
 func newService(agents []agentregistry.HarnessAgent, cache ports.AgentModelCatalogCache, discoverer ports.AgentModelDiscoverer) *Service {
@@ -383,10 +395,13 @@ func (s *Service) Models(ctx context.Context, agentID, scope string, refresh boo
 }
 
 // ProbeModelEfforts probes the reasoning levels one advertised model accepts.
-// It reads the model list only for discovery inputs, never overwrites the
-// cached catalog, and is bounded by its own timeout so a probe failure or
-// timeout leaves the discovered model list intact. Probes are device-local:
-// project IDs and cloud credential scopes never apply to them.
+// It reads the model list only for discovery inputs and is bounded by its own
+// timeout so a probe failure or timeout leaves the discovered model list
+// intact. A successful probe records its levels (and default level) on the
+// device catalog's entry for that model so launch validation and later readers
+// accept the same choices; its result stays available even if the cache cannot
+// be written. Probes are device-local: project IDs and cloud credential scopes
+// never apply to them.
 func (s *Service) ProbeModelEfforts(ctx context.Context, agentID, model string) (ports.AgentModelEfforts, error) {
 	if err := ctx.Err(); err != nil {
 		return ports.AgentModelEfforts{}, err
@@ -439,7 +454,103 @@ func (s *Service) ProbeModelEfforts(ctx context.Context, agentID, model string) 
 	if efforts.Efforts == nil {
 		efforts.Efforts = []string{}
 	}
+	s.rememberProbedEfforts(agentID, model, efforts)
+	persistCtx := s.ctx
+	if persistCtx == nil {
+		persistCtx = context.Background()
+	}
+	s.persistProbedEfforts(persistCtx, agentID)
 	return efforts, nil
+}
+
+// rememberProbedEfforts keeps one probe result for device catalog reads. It is
+// the immediate source of truth; persistProbedEfforts writes the same levels to
+// the saved catalog for later daemons.
+func (s *Service) rememberProbedEfforts(agentID, model string, efforts ports.AgentModelEfforts) {
+	levels := append([]string{}, efforts.Efforts...)
+	s.probedEffortsMu.Lock()
+	if s.probedEfforts == nil {
+		s.probedEfforts = map[string]ports.AgentModelEfforts{}
+	}
+	s.probedEfforts[agentID+"\x00"+model] = ports.AgentModelEfforts{Efforts: levels, DefaultEffort: efforts.DefaultEffort}
+	s.probedEffortsMu.Unlock()
+}
+
+// withProbedEfforts returns a catalog carrying effort levels learned by probes.
+// It copies the model slice before changing it so callers never mutate a
+// cached or shared catalog.
+func (s *Service) withProbedEfforts(agentID string, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
+	if len(catalog.Models) == 0 {
+		return catalog
+	}
+	s.probedEffortsMu.RLock()
+	defer s.probedEffortsMu.RUnlock()
+	if len(s.probedEfforts) == 0 {
+		return catalog
+	}
+	models := catalog.Models
+	copied := false
+	for i := range models {
+		efforts, ok := s.probedEfforts[agentID+"\x00"+models[i].ID]
+		if !ok {
+			continue
+		}
+		if !copied {
+			models = append([]ports.AgentModelInfo(nil), catalog.Models...)
+			copied = true
+		}
+		models[i].Efforts = append([]string{}, efforts.Efforts...)
+		models[i].DefaultEffort = efforts.DefaultEffort
+	}
+	if !copied {
+		return catalog
+	}
+	catalog.Models = models
+	return catalog
+}
+
+// persistProbedEfforts merges probed levels into the saved device catalog. It
+// keeps the record's existing generation (so an in-flight rediscovery is never
+// blocked) and verifies the write, retrying with a newer record if a concurrent
+// save won. Failures only cost persistence: the in-memory overlay still serves
+// reads and discovery saves apply it to their discovered catalog.
+func (s *Service) persistProbedEfforts(ctx context.Context, agentID string) {
+	if s.cache == nil {
+		return
+	}
+	for range 3 {
+		cached, ok, err := s.cachedCatalog(ctx, agentID, "")
+		if err != nil || !ok {
+			return
+		}
+		updated := s.withProbedEfforts(agentID, cached.Catalog)
+		if !modelEffortsDiffer(cached.Catalog.Models, updated.Models) {
+			return
+		}
+		if err := s.saveCatalog(ctx, "", updated, cached.Generation, cached.RetryCount); err != nil {
+			s.logger.Warn("could not save probed model effort levels", "agent", agentID, "error", err)
+			return
+		}
+		stored, ok, err := s.cachedCatalog(ctx, agentID, "")
+		if err == nil && ok && !modelEffortsDiffer(updated.Models, stored.Catalog.Models) {
+			return
+		}
+	}
+}
+
+// modelEffortsDiffer reports whether two model lists carry different effort
+// levels or default levels. Model order and identity are compared too so a
+// concurrent catalog swap is not mistaken for a successful write.
+func modelEffortsDiffer(a, b []ports.AgentModelInfo) bool {
+	if len(a) != len(b) {
+		return true
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].DefaultEffort != b[i].DefaultEffort || !slices.Equal(a[i].Efforts, b[i].Efforts) {
+			return true
+		}
+	}
+	return false
 }
 
 // ModelCatalog returns the persisted catalog without session-history enrichment.
@@ -516,10 +627,10 @@ func (s *Service) RefreshModels(ctx context.Context, agentID, scope string, cata
 }
 
 func (s *Service) gateModels(ctx context.Context, agentID string, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
-	if s.modelGate == nil {
-		return catalog
+	if s.modelGate != nil {
+		catalog = s.modelGate(ctx, agentID, catalog)
 	}
-	return s.modelGate(ctx, agentID, catalog)
+	return s.withProbedEfforts(agentID, catalog)
 }
 
 func (s *Service) modelCatalog(ctx context.Context, agentID, scope string, refresh bool) (ports.AgentModelCatalog, error) {
@@ -1080,6 +1191,7 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 	policy := s.discoverer.Manual(agentID)
 	if hasCached {
 		cached.Catalog = applyCustomModelEntryPolicy(cached.Catalog, policy)
+		cached.Catalog = s.withProbedEfforts(agentID, cached.Catalog)
 	}
 	var binary string
 	if resolver, ok := item.Agent.(ports.AgentBinaryResolver); ok {
@@ -1157,6 +1269,10 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 	}
 	discovered, discoverErr := s.discoverer.Discover(ctx, request)
 	discovered = applyCustomModelEntryPolicy(discovered, policy)
+	// Carry probed levels into the rediscovered catalog: OpenCode's discovery
+	// advertises levels only for its selected model, and a refresh must not
+	// erase what a probe already taught us about the other models.
+	discovered = s.withProbedEfforts(agentID, discovered)
 	discovered.BinaryVersion = version
 	if errors.Is(discoverErr, ports.ErrAgentModelDiscoverySignInRequired) {
 		return s.keepCatalogUntilSignIn(persistCtx, item.Manifest.Name, cached, hasCached, policy, version, generation), nil
