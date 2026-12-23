@@ -31,6 +31,9 @@ var (
 	// modelEffortProbeTimeout bounds one selected-model effort probe. The probe
 	// is separate from model discovery, so a timeout never affects the model list.
 	modelEffortProbeTimeout = 15 * time.Second
+	// modelEffortPersistTimeout bounds the best-effort cache write a probe waits
+	// for after recording its result in memory; the result is already served.
+	modelEffortPersistTimeout = 2 * time.Second
 	// Retained for compatibility with focused tests that construct an obviously
 	// old timestamp; production freshness is calendar-day based below.
 	modelCatalogTrustWindow = 6 * time.Hour
@@ -122,11 +125,16 @@ type Service struct {
 	unsavedCatalogs map[string]ports.CachedAgentModelCatalog
 	discoverySlots  chan struct{}
 	// probedEfforts holds model effort levels learned by the on-demand effort
-	// probe, keyed by agent and model. OpenCode's catalog discovery advertises
-	// levels for the selected model only, so these fill the gap for every other
-	// model the picker shows, and launch validation reads the same catalog.
+	// probe, keyed by agent and model, together with the discovery-input
+	// fingerprint the probe ran against and when it finished. OpenCode's
+	// catalog discovery advertises levels for the selected model only, so these
+	// fill the gap for every other model the picker shows, and launch validation
+	// reads the same catalog.
 	probedEffortsMu sync.RWMutex
-	probedEfforts   map[string]ports.AgentModelEfforts
+	probedEfforts   map[string]probedEffortEntry
+	// catalogWriteMu serializes cache reads that are merged and written back, so
+	// a probe merge cannot restore an older snapshot over a completed refresh.
+	catalogWriteMu sync.Mutex
 
 	savedDefaultLaunchEnv func(ctx context.Context, harness domain.AgentHarness) (map[string]string, error)
 
@@ -391,16 +399,17 @@ func (s *Service) Models(ctx context.Context, agentID, scope string, refresh boo
 	if err != nil {
 		return catalog, err
 	}
-	return s.gateModels(ctx, agentID, s.withModelUsage(ctx, agentID, catalog)), nil
+	return s.gateModels(ctx, agentID, scope, s.withModelUsage(ctx, agentID, catalog)), nil
 }
 
 // ProbeModelEfforts probes the reasoning levels one advertised model accepts.
 // It reads the model list only for discovery inputs and is bounded by its own
 // timeout so a probe failure or timeout leaves the discovered model list
 // intact. A successful probe records its levels (and default level) on the
-// device catalog's entry for that model so launch validation and later readers
-// accept the same choices; its result stays available even if the cache cannot
-// be written. Probes are device-local: project IDs and cloud credential scopes
+// device catalog's entry for that model, bound to the discovery inputs it ran
+// against, so launch validation and later readers accept the same choices for
+// those inputs; its result stays available even if the cache cannot be
+// written. Probes are device-local: project IDs and cloud credential scopes
 // never apply to them.
 func (s *Service) ProbeModelEfforts(ctx context.Context, agentID, model string) (ports.AgentModelEfforts, error) {
 	if err := ctx.Err(); err != nil {
@@ -433,53 +442,102 @@ func (s *Service) ProbeModelEfforts(ctx context.Context, agentID, model string) 
 	if err != nil {
 		return ports.AgentModelEfforts{}, err
 	}
-	request.Model = model
 	probeCtx, cancel := context.WithTimeout(ctx, modelEffortProbeTimeout)
 	defer cancel()
+	// The fingerprint identifies the discovery inputs the probe runs against,
+	// not the model it selects, so read it before selecting the model.
+	version := s.discoverer.CatalogFingerprint(probeCtx, request)
+	request.Model = model
 	// An effort probe spawns an ACP process like discovery, so it takes one of
-	// the same discovery slots and never exceeds the daemon-wide limit.
+	// the same discovery slots and never exceeds the daemon-wide limit. Release
+	// the slot as soon as the probe finishes: cache persistence is bounded and
+	// best-effort, and must not hold a discovery slot while SQLite is busy.
 	select {
 	case s.discoverySlots <- struct{}{}:
-		defer func() { <-s.discoverySlots }()
 	case <-probeCtx.Done():
 		return ports.AgentModelEfforts{}, apierr.InternalCause("MODEL_EFFORT_PROBE_FAILED", "Could not read the model's reasoning levels", probeCtx.Err())
 	}
-	efforts, err := prober.ProbeModelEfforts(probeCtx, request)
-	if err != nil {
-		if errors.Is(err, ports.ErrModelEffortProbeUnavailable) {
+	efforts, probeErr := func() (ports.AgentModelEfforts, error) {
+		defer func() { <-s.discoverySlots }()
+		return prober.ProbeModelEfforts(probeCtx, request)
+	}()
+	if probeErr != nil {
+		if errors.Is(probeErr, ports.ErrModelEffortProbeUnavailable) {
 			return ports.AgentModelEfforts{}, apierr.NotImplemented("MODEL_EFFORT_PROBE_UNAVAILABLE", "This agent cannot probe a model's reasoning levels")
 		}
-		return ports.AgentModelEfforts{}, apierr.InternalCause("MODEL_EFFORT_PROBE_FAILED", "Could not read the model's reasoning levels", err)
+		return ports.AgentModelEfforts{}, apierr.InternalCause("MODEL_EFFORT_PROBE_FAILED", "Could not read the model's reasoning levels", probeErr)
 	}
 	if efforts.Efforts == nil {
 		efforts.Efforts = []string{}
 	}
-	s.rememberProbedEfforts(agentID, model, efforts)
+	s.rememberProbedEfforts(agentID, model, version, efforts)
 	persistCtx := s.ctx
 	if persistCtx == nil {
 		persistCtx = context.Background()
 	}
+	persistCtx, cancelPersist := context.WithTimeout(persistCtx, modelEffortPersistTimeout)
+	defer cancelPersist()
 	s.persistProbedEfforts(persistCtx, agentID)
 	return efforts, nil
+}
+
+// probedEffortEntry is one remembered probe result together with the discovery
+// inputs it was measured against and when it finished.
+type probedEffortEntry struct {
+	efforts     ports.AgentModelEfforts
+	fingerprint string
+	recordedAt  time.Time
 }
 
 // rememberProbedEfforts keeps one probe result for device catalog reads. It is
 // the immediate source of truth; persistProbedEfforts writes the same levels to
 // the saved catalog for later daemons.
-func (s *Service) rememberProbedEfforts(agentID, model string, efforts ports.AgentModelEfforts) {
+func (s *Service) rememberProbedEfforts(agentID, model, fingerprint string, efforts ports.AgentModelEfforts) {
 	levels := append([]string{}, efforts.Efforts...)
+	recordedAt := s.nowUTC()
 	s.probedEffortsMu.Lock()
 	if s.probedEfforts == nil {
-		s.probedEfforts = map[string]ports.AgentModelEfforts{}
+		s.probedEfforts = map[string]probedEffortEntry{}
 	}
-	s.probedEfforts[agentID+"\x00"+model] = ports.AgentModelEfforts{Efforts: levels, DefaultEffort: efforts.DefaultEffort}
+	s.probedEfforts[agentID+"\x00"+model] = probedEffortEntry{
+		efforts:     ports.AgentModelEfforts{Efforts: levels, DefaultEffort: efforts.DefaultEffort},
+		fingerprint: fingerprint,
+		recordedAt:  recordedAt,
+	}
 	s.probedEffortsMu.Unlock()
+}
+
+// forgetStaleProbedEfforts drops remembered levels for other discovery inputs
+// once a discovery completes for fingerprint. Results recorded after that
+// discovery started are kept because they may describe inputs that changed
+// while it ran.
+func (s *Service) forgetStaleProbedEfforts(agentID, fingerprint string, discoveryStartedAt time.Time) {
+	prefix := agentID + "\x00"
+	s.probedEffortsMu.Lock()
+	defer s.probedEffortsMu.Unlock()
+	for key, entry := range s.probedEfforts {
+		if !strings.HasPrefix(key, prefix) || entry.fingerprint == fingerprint {
+			continue
+		}
+		if entry.recordedAt.Before(discoveryStartedAt) {
+			delete(s.probedEfforts, key)
+		}
+	}
 }
 
 // withProbedEfforts returns a catalog carrying effort levels learned by probes.
 // It copies the model slice before changing it so callers never mutate a
 // cached or shared catalog.
 func (s *Service) withProbedEfforts(agentID string, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
+	return s.applyProbedEfforts(agentID, catalog, catalogDiscoveryFingerprint(catalog), catalogObservedAt(catalog))
+}
+
+// applyProbedEfforts fills in probed levels for the catalog's discovery inputs.
+// A result applies to a model when it was measured against the same discovery
+// inputs, or when the catalog predates the probe. A model whose discovery
+// reported its own levels keeps them unless a probe ran after that discovery,
+// so fresh authoritative capabilities supersede an older probe result.
+func (s *Service) applyProbedEfforts(agentID string, catalog ports.AgentModelCatalog, fingerprint string, observedAt time.Time) ports.AgentModelCatalog {
 	if len(catalog.Models) == 0 {
 		return catalog
 	}
@@ -491,16 +549,24 @@ func (s *Service) withProbedEfforts(agentID string, catalog ports.AgentModelCata
 	models := catalog.Models
 	copied := false
 	for i := range models {
-		efforts, ok := s.probedEfforts[agentID+"\x00"+models[i].ID]
+		entry, ok := s.probedEfforts[agentID+"\x00"+models[i].ID]
 		if !ok {
+			continue
+		}
+		probeIsNewer := !entry.recordedAt.IsZero() && entry.recordedAt.After(observedAt)
+		sameInputs := entry.fingerprint == fingerprint
+		if !sameInputs && !probeIsNewer {
+			continue
+		}
+		if len(models[i].Efforts) > 0 && !probeIsNewer {
 			continue
 		}
 		if !copied {
 			models = append([]ports.AgentModelInfo(nil), catalog.Models...)
 			copied = true
 		}
-		models[i].Efforts = append([]string{}, efforts.Efforts...)
-		models[i].DefaultEffort = efforts.DefaultEffort
+		models[i].Efforts = append([]string{}, entry.efforts.Efforts...)
+		models[i].DefaultEffort = entry.efforts.DefaultEffort
 	}
 	if !copied {
 		return catalog
@@ -509,31 +575,139 @@ func (s *Service) withProbedEfforts(agentID string, catalog ports.AgentModelCata
 	return catalog
 }
 
+// withProbedEffortsForCached applies remembered probe levels to a decoded cache
+// record, which carries its fingerprint outside the catalog JSON for legacy rows.
+func (s *Service) withProbedEffortsForCached(agentID string, cached decodedCatalog) ports.AgentModelCatalog {
+	fingerprint := cached.BinaryVersion
+	if fingerprint == "" {
+		fingerprint = catalogDiscoveryFingerprint(cached.Catalog)
+	}
+	observedAt := catalogObservedAt(cached.Catalog)
+	if observedAt.IsZero() {
+		observedAt = cached.LastSuccessAt
+	}
+	return s.applyProbedEfforts(agentID, cached.Catalog, fingerprint, observedAt)
+}
+
+// catalogDiscoveryFingerprint returns the discovery-input fingerprint a catalog
+// was produced from; legacy records only carry BinaryVersion.
+func catalogDiscoveryFingerprint(catalog ports.AgentModelCatalog) string {
+	if catalog.InputFingerprint != "" {
+		return catalog.InputFingerprint
+	}
+	return catalog.BinaryVersion
+}
+
+// catalogObservedAt returns when a catalog's discovery finished.
+func catalogObservedAt(catalog ports.AgentModelCatalog) time.Time {
+	if catalog.LastSuccessAt != nil && !catalog.LastSuccessAt.IsZero() {
+		return *catalog.LastSuccessAt
+	}
+	if !catalog.ValidatedAt.IsZero() {
+		return catalog.ValidatedAt
+	}
+	return catalog.FetchedAt
+}
+
+// carrySavedModelEfforts copies effort levels from a saved catalog into a
+// rediscovered one for models discovery no longer reports levels for. Only
+// unchanged discovery inputs pass their saved levels forward; a model with
+// freshly discovered levels keeps them.
+func carrySavedModelEfforts(models, saved []ports.AgentModelInfo) []ports.AgentModelInfo {
+	if len(models) == 0 || len(saved) == 0 {
+		return models
+	}
+	savedEfforts := make(map[string]ports.AgentModelInfo, len(saved))
+	for _, model := range saved {
+		if len(model.Efforts) == 0 {
+			continue
+		}
+		if _, exists := savedEfforts[model.ID]; !exists {
+			savedEfforts[model.ID] = model
+		}
+	}
+	if len(savedEfforts) == 0 {
+		return models
+	}
+	copied := false
+	for i := range models {
+		if len(models[i].Efforts) > 0 {
+			continue
+		}
+		previous, ok := savedEfforts[models[i].ID]
+		if !ok {
+			continue
+		}
+		if !copied {
+			models = append([]ports.AgentModelInfo(nil), models...)
+			copied = true
+		}
+		models[i].Efforts = append([]string{}, previous.Efforts...)
+		models[i].DefaultEffort = previous.DefaultEffort
+	}
+	return models
+}
+
 // persistProbedEfforts merges probed levels into the saved device catalog. It
-// keeps the record's existing generation (so an in-flight rediscovery is never
-// blocked) and verifies the write, retrying with a newer record if a concurrent
-// save won. Failures only cost persistence: the in-memory overlay still serves
+// holds the catalog write lock across its read-merge-write so a concurrent
+// refresh snapshot cannot be overwritten with an older catalog, keeps the
+// record's existing generation so an in-flight rediscovery is never blocked,
+// and verifies the write, retrying from the current record if the cache did not
+// take it. Failures only cost persistence: the in-memory overlay still serves
 // reads and discovery saves apply it to their discovered catalog.
 func (s *Service) persistProbedEfforts(ctx context.Context, agentID string) {
-	if s.cache == nil {
+	if s.cache == nil || !s.lockCatalogWrite(ctx) {
 		return
 	}
+	defer s.catalogWriteMu.Unlock()
 	for range 3 {
+		if ctx.Err() != nil {
+			return
+		}
 		cached, ok, err := s.cachedCatalog(ctx, agentID, "")
 		if err != nil || !ok {
 			return
 		}
-		updated := s.withProbedEfforts(agentID, cached.Catalog)
+		updated := s.withProbedEffortsForCached(agentID, cached)
 		if !modelEffortsDiffer(cached.Catalog.Models, updated.Models) {
 			return
 		}
-		if err := s.saveCatalog(ctx, "", updated, cached.Generation, cached.RetryCount); err != nil {
-			s.logger.Warn("could not save probed model effort levels", "agent", agentID, "error", err)
+		if err := s.saveCatalogLocked(ctx, "", updated, cached.Generation, cached.RetryCount); err != nil {
+			if s.logger != nil {
+				s.logger.Warn("could not save probed model effort levels", "agent", agentID, "error", err)
+			}
 			return
 		}
 		stored, ok, err := s.cachedCatalog(ctx, agentID, "")
 		if err == nil && ok && !modelEffortsDiffer(updated.Models, stored.Catalog.Models) {
 			return
+		}
+	}
+}
+
+// nowUTC reads the service clock in UTC, defaulting to time.Now for a
+// zero-value Service in focused tests.
+func (s *Service) nowUTC() time.Time {
+	if s.now != nil {
+		return s.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// lockCatalogWrite acquires catalogWriteMu, giving up when ctx ends so a cache
+// write stuck behind SQLite contention cannot hold a request indefinitely.
+func (s *Service) lockCatalogWrite(ctx context.Context) bool {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for {
+		if s.catalogWriteMu.TryLock() {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Millisecond):
 		}
 	}
 }
@@ -563,7 +737,7 @@ func (s *Service) ModelCatalog(ctx context.Context, agentID, projectID string, r
 	if err != nil {
 		return catalog, err
 	}
-	return s.gateModels(ctx, agentID, catalog), nil
+	return s.gateModels(ctx, agentID, projectID, catalog), nil
 }
 
 // RefreshModels serves the HTTP refresh operation. OpenCode 2 may still be
@@ -623,12 +797,18 @@ func (s *Service) RefreshModels(ctx context.Context, agentID, scope string, cata
 	if !catalogOnly {
 		catalog = s.withModelUsage(ctx, agentID, catalog)
 	}
-	return s.gateModels(ctx, agentID, catalog), nil
+	return s.gateModels(ctx, agentID, projectID, catalog), nil
 }
 
-func (s *Service) gateModels(ctx context.Context, agentID string, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
+// gateModels applies the catalog gate and, for the device catalog only,
+// overlays probe results. Credential-scoped catalogs carry their own provider
+// capabilities and must never inherit device probe levels.
+func (s *Service) gateModels(ctx context.Context, agentID, scope string, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
 	if s.modelGate != nil {
 		catalog = s.modelGate(ctx, agentID, catalog)
+	}
+	if modelCatalogScope(scope) != "" {
+		return catalog
 	}
 	return s.withProbedEfforts(agentID, catalog)
 }
@@ -982,7 +1162,7 @@ func (s *Service) RevalidateModels(ctx context.Context, agentID, scope string) (
 	}
 	// Pickers replace their catalog with this response, so it is gated like a
 	// read; the durable cache stays the raw discovered list.
-	return s.gateModels(ctx, agentID, s.withModelUsage(ctx, agentID, catalog)), nil
+	return s.gateModels(ctx, agentID, scope, s.withModelUsage(ctx, agentID, catalog)), nil
 }
 
 // revalidateModels is the unstamped variant for background callers that discard
@@ -1191,7 +1371,9 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 	policy := s.discoverer.Manual(agentID)
 	if hasCached {
 		cached.Catalog = applyCustomModelEntryPolicy(cached.Catalog, policy)
-		cached.Catalog = s.withProbedEfforts(agentID, cached.Catalog)
+		if projectID == "" {
+			cached.Catalog = s.withProbedEffortsForCached(agentID, cached)
+		}
 	}
 	var binary string
 	if resolver, ok := item.Agent.(ports.AgentBinaryResolver); ok {
@@ -1217,6 +1399,7 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 	// Fingerprints the same inputs the discovery run would read, so a change to
 	// either the executable or the configuration behind it invalidates the cache.
 	// Read before version and Discover so stored models never pair with newer config.
+	discoveryStartedAt := s.nowUTC()
 	configVersion, hasConfigVersion := s.catalogConfigFingerprint(ctx, request)
 	version := s.discoverer.CatalogFingerprint(ctx, request)
 	inputsChanged := hasCached && cached.BinaryVersion != version
@@ -1269,11 +1452,14 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 	}
 	discovered, discoverErr := s.discoverer.Discover(ctx, request)
 	discovered = applyCustomModelEntryPolicy(discovered, policy)
-	// Carry probed levels into the rediscovered catalog: OpenCode's discovery
-	// advertises levels only for its selected model, and a refresh must not
-	// erase what a probe already taught us about the other models.
-	discovered = s.withProbedEfforts(agentID, discovered)
 	discovered.BinaryVersion = version
+	// Rediscovery for unchanged discovery inputs keeps saved probe levels that
+	// discovery no longer reports (OpenCode advertises levels for its selected
+	// model only); fresh discovered capabilities always win. Probe results are
+	// device-local, so a credential-scoped catalog carries none.
+	if projectID == "" && hasCached && !inputsChanged {
+		discovered.Models = carrySavedModelEfforts(discovered.Models, cached.Catalog.Models)
+	}
 	if errors.Is(discoverErr, ports.ErrAgentModelDiscoverySignInRequired) {
 		return s.keepCatalogUntilSignIn(persistCtx, item.Manifest.Name, cached, hasCached, policy, version, generation), nil
 	}
@@ -1333,6 +1519,9 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 			if hasConfigVersion {
 				previous.Catalog.Metadata[catalogConfigFingerprintKey] = configVersion
 			}
+			if projectID == "" {
+				discovered = s.applyProbedEfforts(agentID, discovered, version, s.nowUTC())
+			}
 			if err := s.saveFailedCatalog(persistCtx, previous, discovered, generation, settledFailure); err != nil {
 				discovered.Warning = appendCacheWarning(discovered.Warning)
 			} else if updated, ok, _ := s.cachedCatalog(persistCtx, agentID, projectID); ok {
@@ -1385,6 +1574,12 @@ func (s *Service) loadModels(ctx context.Context, agentID, projectID string, mod
 	discovered.RefreshError = ""
 	discovered.RetryAt = nil
 	discovered.RefreshRecommended = false
+	if projectID == "" {
+		// A fresh discovery supersedes probe results for other inputs; for
+		// these inputs it fills only models that discovery left without levels.
+		s.forgetStaleProbedEfforts(agentID, version, discoveryStartedAt)
+		discovered = s.withProbedEfforts(agentID, discovered)
+	}
 	if err := s.saveCatalog(persistCtx, projectID, discovered, generation, 0); err != nil {
 		discovered.Warning = appendCacheWarning(discovered.Warning)
 	}
@@ -1528,6 +1723,26 @@ func catalogLastSuccess(catalog ports.AgentModelCatalog) time.Time {
 func (s *Service) saveCatalog(ctx context.Context, projectID string, catalog ports.AgentModelCatalog, generation, retryCount int64) error {
 	if s.cache == nil {
 		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if !s.lockCatalogWrite(ctx) {
+		return ctx.Err()
+	}
+	defer s.catalogWriteMu.Unlock()
+	return s.saveCatalogLocked(ctx, projectID, catalog, generation, retryCount)
+}
+
+// saveCatalogLocked writes catalog while the caller holds catalogWriteMu. For
+// the device catalog it overlays remembered probe levels, so a save that began
+// before a probe finished cannot persist a catalog missing them.
+func (s *Service) saveCatalogLocked(ctx context.Context, projectID string, catalog ports.AgentModelCatalog, generation, retryCount int64) error {
+	if s.cache == nil {
+		return nil
+	}
+	if projectID == "" {
+		catalog = s.withProbedEfforts(catalog.AgentID, catalog)
 	}
 	data, err := json.Marshal(catalog)
 	if err != nil {

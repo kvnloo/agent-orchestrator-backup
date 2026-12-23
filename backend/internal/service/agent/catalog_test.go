@@ -3466,13 +3466,366 @@ func TestProbeModelEffortsRecordsLevelsInSavedCatalog(t *testing.T) {
 		t.Fatalf("restarted model efforts = (%#v, %q), want persisted probed levels", got.Efforts, got.DefaultEffort)
 	}
 
-	// Rediscovery (OpenCode again reports no levels for non-selected models)
-	// keeps the probed levels instead of erasing them.
-	refreshed, err := svc.Models(ctx, "opencode-v2", "", true)
+	// Rediscovery through the restarted service (its in-memory probe map is
+	// empty; OpenCode again reports no levels for non-selected models) keeps
+	// the saved probe levels for unchanged discovery inputs.
+	refreshed, err := restarted.Models(ctx, "opencode-v2", "", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := findTestModel(t, refreshed, modelID); !reflect.DeepEqual(got.Efforts, discoverer.efforts.Efforts) || got.DefaultEffort != discoverer.efforts.DefaultEffort {
 		t.Fatalf("refreshed model efforts = (%#v, %q), want probed levels preserved", got.Efforts, got.DefaultEffort)
+	}
+}
+
+// Fresh discovery owns a model's capabilities. Once discovery reports levels
+// for a model, an older probe result must not override them, whether the
+// catalog came from changed discovery inputs or a newer discovery for the same
+// inputs.
+func TestFreshDiscoverySupersedesOlderProbeResults(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	for name, changeInputs := range map[string]bool{"changed inputs": true, "same inputs": false} {
+		t.Run(name, func(t *testing.T) {
+			base := successfulModelDiscoverer()
+			base.catalog = ports.AgentModelCatalog{
+				SelectionMode: ports.ModelSelectionCatalog,
+				Models: []ports.AgentModelInfo{
+					{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+					{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+				},
+				AllowCustom: false,
+				Source:      "acp",
+			}
+			discoverer := &answeringEffortDiscoverer{
+				fakeModelDiscoverer: base,
+				efforts:             ports.AgentModelEfforts{Efforts: []string{"minimal", "low", "medium", "high", "xhigh", "max"}, DefaultEffort: "minimum"},
+			}
+			cache := &fakeModelCache{}
+			svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+			ctx := context.Background()
+			if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.ProbeModelEfforts(ctx, "opencode-v2", modelID); err != nil {
+				t.Fatal(err)
+			}
+
+			fresh := []string{"low", "medium", "high"}
+			discoverer.mu.Lock()
+			if changeInputs {
+				discoverer.version = "v2"
+			}
+			discoverer.catalog = ports.AgentModelCatalog{
+				SelectionMode: ports.ModelSelectionCatalog,
+				Models: []ports.AgentModelInfo{
+					{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+					{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go", Efforts: fresh, DefaultEffort: "medium"},
+				},
+				AllowCustom: false,
+				Source:      "acp",
+			}
+			discoverer.mu.Unlock()
+
+			refreshed, err := svc.Models(ctx, "opencode-v2", "", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := findTestModel(t, refreshed, modelID); !reflect.DeepEqual(got.Efforts, fresh) || got.DefaultEffort != "medium" {
+				t.Fatalf("refreshed model efforts = (%#v, %q), want discovered (%#v, %q)", got.Efforts, got.DefaultEffort, fresh, "medium")
+			}
+			cached, err := svc.Models(ctx, "opencode-v2", "", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := findTestModel(t, cached, modelID); !reflect.DeepEqual(got.Efforts, fresh) || got.DefaultEffort != "medium" {
+				t.Fatalf("cached model efforts = (%#v, %q), want discovered (%#v, %q)", got.Efforts, got.DefaultEffort, fresh, "medium")
+			}
+		})
+	}
+}
+
+// Probes are device-local: a credential-scoped catalog that lists the same
+// model ID must keep its own capabilities and never receive device probe levels.
+func TestProbedEffortsStayOutOfCredentialScopedCatalog(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &answeringEffortDiscoverer{
+		fakeModelDiscoverer: base,
+		efforts:             ports.AgentModelEfforts{Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium"},
+	}
+	cache := &fakeModelCache{}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ProbeModelEfforts(ctx, "opencode-v2", modelID); err != nil {
+		t.Fatal(err)
+	}
+
+	const scope = "@cred:openai_api_key"
+	scoped, err := svc.Models(ctx, "opencode-v2", scope, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, scoped, modelID); len(got.Efforts) != 0 || got.DefaultEffort != "" {
+		t.Fatalf("credential-scoped model efforts = (%#v, %q), want none from device probes", got.Efforts, got.DefaultEffort)
+	}
+	scopedCached, err := svc.Models(ctx, "opencode-v2", scope, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, scopedCached, modelID); len(got.Efforts) != 0 || got.DefaultEffort != "" {
+		t.Fatalf("cached credential-scoped model efforts = (%#v, %q), want none from device probes", got.Efforts, got.DefaultEffort)
+	}
+	record, ok, err := cache.GetAgentModelCatalog(ctx, "opencode-v2", scope)
+	if err != nil || !ok {
+		t.Fatalf("scoped catalog record = (%#v, %v, %v)", record, ok, err)
+	}
+	var stored ports.AgentModelCatalog
+	if err := json.Unmarshal([]byte(record.CatalogJSON), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, stored, modelID); len(got.Efforts) != 0 || got.DefaultEffort != "" {
+		t.Fatalf("stored credential-scoped model efforts = (%#v, %q), want none from device probes", got.Efforts, got.DefaultEffort)
+	}
+
+	device, err := svc.Models(ctx, "opencode-v2", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, device, modelID); !reflect.DeepEqual(got.Efforts, discoverer.efforts.Efforts) || got.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("device model efforts = (%#v, %q), want probed levels", got.Efforts, got.DefaultEffort)
+	}
+}
+
+type blockingProbeSaveCache struct {
+	*fakeModelCache
+	blocking atomic.Bool
+	started  chan struct{}
+	start    sync.Once
+}
+
+func (c *blockingProbeSaveCache) UpsertAgentModelCatalog(ctx context.Context, record ports.CachedAgentModelCatalog) error {
+	if c.blocking.Load() {
+		c.start.Do(func() { close(c.started) })
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return c.fakeModelCache.UpsertAgentModelCatalog(ctx, record)
+}
+
+// A probe releases its discovery slot before persisting, and a blocked cache
+// write cannot hold the probe response past its persistence budget; the
+// in-memory result still serves reads.
+func TestProbeModelEffortsReleasesSlotAndBoundsPersistence(t *testing.T) {
+	previous := modelEffortPersistTimeout
+	modelEffortPersistTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { modelEffortPersistTimeout = previous })
+
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &answeringEffortDiscoverer{
+		fakeModelDiscoverer: base,
+		efforts:             ports.AgentModelEfforts{Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium"},
+	}
+	cache := &blockingProbeSaveCache{fakeModelCache: &fakeModelCache{}, started: make(chan struct{})}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+	cache.blocking.Store(true)
+
+	type result struct {
+		efforts ports.AgentModelEfforts
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		efforts, err := svc.ProbeModelEfforts(ctx, "opencode-v2", modelID)
+		done <- result{efforts: efforts, err: err}
+	}()
+	select {
+	case <-cache.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe never attempted to persist its result")
+	}
+	if held := len(svc.discoverySlots); held != 0 {
+		t.Fatalf("discovery slots held during cache persistence = %d, want 0", held)
+	}
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatalf("probe error = %v, want the in-memory result despite cache timeout", got.err)
+		}
+		if !reflect.DeepEqual(got.efforts, discoverer.efforts) {
+			t.Fatalf("probe = %#v, want %#v", got.efforts, discoverer.efforts)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe waited past its bounded persistence budget")
+	}
+
+	after, err := svc.Models(ctx, "opencode-v2", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, after, modelID); !reflect.DeepEqual(got.Efforts, discoverer.efforts.Efforts) || got.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("model efforts after cache timeout = (%#v, %q), want in-memory probed levels", got.Efforts, got.DefaultEffort)
+	}
+}
+
+// probeReadPauseCache pauses one catalog read after capturing the record, so a
+// test can hold a probe's read-merge-write open while a refresh finishes.
+type probeReadPauseCache struct {
+	*fakeModelCache
+	mu      sync.Mutex
+	paused  chan struct{}
+	release chan struct{}
+}
+
+func (c *probeReadPauseCache) arm() (paused, release chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.paused, c.release = make(chan struct{}), make(chan struct{})
+	return c.paused, c.release
+}
+
+func (c *probeReadPauseCache) GetAgentModelCatalog(ctx context.Context, agentID, projectID string) (ports.CachedAgentModelCatalog, bool, error) {
+	record, ok, err := c.fakeModelCache.GetAgentModelCatalog(ctx, agentID, projectID)
+	c.mu.Lock()
+	paused, release := c.paused, c.release
+	c.paused, c.release = nil, nil
+	c.mu.Unlock()
+	if paused != nil {
+		close(paused)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ports.CachedAgentModelCatalog{}, false, ctx.Err()
+		}
+	}
+	return record, ok, err
+}
+
+type gatedDiscoverer struct {
+	*answeringEffortDiscoverer
+	gateNext  atomic.Bool
+	started   chan struct{}
+	release   chan struct{}
+	startOnce sync.Once
+}
+
+func (d *gatedDiscoverer) Discover(ctx context.Context, request ports.AgentModelDiscoveryRequest) (ports.AgentModelCatalog, error) {
+	if d.gateNext.Swap(false) {
+		d.startOnce.Do(func() { close(d.started) })
+		select {
+		case <-d.release:
+		case <-ctx.Done():
+			return ports.AgentModelCatalog{}, ctx.Err()
+		}
+	}
+	return d.answeringEffortDiscoverer.Discover(ctx, request)
+}
+
+// Probe persistence merges into the catalog it read while holding the catalog
+// write lock. A refresh that completes after that read must still save its
+// completed idle catalog, not be overwritten by the probe's older refreshing
+// snapshot.
+func TestProbePersistenceCannotRestoreRefreshingCatalog(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: "opencode-go/big-pickle", Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &gatedDiscoverer{
+		answeringEffortDiscoverer: &answeringEffortDiscoverer{
+			fakeModelDiscoverer: base,
+			efforts:             ports.AgentModelEfforts{Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium"},
+		},
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	cache := &probeReadPauseCache{fakeModelCache: &fakeModelCache{}}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+
+	discoverer.gateNext.Store(true)
+	refreshDone := make(chan error, 1)
+	go func() {
+		_, err := svc.Models(ctx, "opencode-v2", "", true)
+		refreshDone <- err
+	}()
+	select {
+	case <-discoverer.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresh did not reach discovery")
+	}
+	// The refresh has saved its intermediate refreshing record and is blocked
+	// in discovery. Arm the pause so the probe's persistence captures that
+	// record and keeps the write lock while the refresh finishes.
+	paused, releaseRead := cache.arm()
+	probeDone := make(chan error, 1)
+	go func() {
+		_, err := svc.ProbeModelEfforts(ctx, "opencode-v2", modelID)
+		probeDone <- err
+	}()
+	select {
+	case <-paused:
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe persistence did not read the saved catalog")
+	}
+	close(discoverer.release)
+	// Give the completed refresh time to reach its save, which must wait for
+	// the probe merge to finish instead of being clobbered by it.
+	time.Sleep(50 * time.Millisecond)
+	close(releaseRead)
+	if err := <-probeDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-refreshDone; err != nil {
+		t.Fatal(err)
+	}
+
+	record, ok, err := cache.GetAgentModelCatalog(ctx, "opencode-v2", "")
+	if err != nil || !ok {
+		t.Fatalf("stored catalog = (%#v, %v, %v)", record, ok, err)
+	}
+	if record.RefreshState != "idle" {
+		t.Fatalf("stored refresh state = %q, want the completed idle catalog", record.RefreshState)
+	}
+	var stored ports.AgentModelCatalog
+	if err := json.Unmarshal([]byte(record.CatalogJSON), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, stored, modelID); !reflect.DeepEqual(got.Efforts, discoverer.efforts.Efforts) || got.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("stored model efforts = (%#v, %q), want probed levels", got.Efforts, got.DefaultEffort)
 	}
 }
