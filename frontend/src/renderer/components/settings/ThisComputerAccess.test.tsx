@@ -407,7 +407,9 @@ it("turns off by cutting access and removing this computer from the account", as
 });
 
 it("renames this computer on the account, leaving its address, and keeps the name when it is turned off and on", async () => {
-	Object.assign(fake.daemon, { enabled: true, password: "pw-1", linked: true, owner: "user_01JAO", tunnelHost: fake.FIXED });
+	fake.post("/api/v1/mobile/enable");
+	fake.log.length = 0;
+	Object.assign(fake.daemon, { linked: true, owner: "user_01JAO", tunnelHost: fake.FIXED });
 	fake.cloud.fixedAddresses = false;
 	const url = `https://${fake.TAILNET}`;
 	fake.cloud.hosts.set(fake.HOST_ID, { label: "Dhruv’s Mac mini", url, token: fake.TOKEN });
