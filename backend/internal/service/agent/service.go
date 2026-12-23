@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aoagents/agent-orchestrator/backend/internal/errors"
@@ -30,8 +31,9 @@ var (
 	modelCatalogLoadTimeout = 30 * time.Second
 	// catalogWriteAttempt, if set, is called just before a catalog save starts
 	// waiting for the catalog write lock. Tests use it to observe a save that
-	// is blocked behind another writer.
-	catalogWriteAttempt func(agentID, projectID string)
+	// is blocked behind another writer. It is atomic because background saves
+	// may run while a test installs or clears it.
+	catalogWriteAttempt atomic.Pointer[func(agentID, projectID string)]
 	// modelEffortProbeTimeout bounds one selected-model effort probe. The probe
 	// is separate from model discovery, so a timeout never affects the model list.
 	modelEffortProbeTimeout = 15 * time.Second
@@ -808,22 +810,66 @@ func carrySavedModelEfforts(
 	return models, provenance
 }
 
+// modelEffortMeasurementRetention bounds how long effort measurements retained
+// for other discovery inputs are kept. It is long enough to carry a probed
+// level across a configuration rollback while stopping repeated input changes
+// from growing the catalog record without bound.
+var modelEffortMeasurementRetention = 30 * 24 * time.Hour
+
+// modelEffortMeasurementsPerModel caps the measurements retained for one model
+// so rapid input churn stays bounded regardless of age.
+const modelEffortMeasurementsPerModel = 8
+
 // mergeRetainedEffortMeasurements keeps effort measurements saved for other
 // discovery inputs across a device catalog write. A refresh under one input
 // set must not drop a probe result measured under another: the current row and
-// the catalog being saved may hold measurements whose fingerprint differs from
-// the catalog's discovery fingerprint. Those are retained (newest per model and
-// fingerprint) in the record metadata so a later rediscovery under their inputs
-// can carry them, while entries for the new discovery fingerprint are dropped
-// because that discovery just superseded them. Caller holds catalogWriteMu.
-func (s *Service) mergeRetainedEffortMeasurements(ctx context.Context, catalog ports.AgentModelCatalog) ports.AgentModelCatalog {
+// the catalog being saved may hold measurements the saved model data does not
+// replace. Those are retained (newest per model and fingerprint, bounded by
+// modelEffortMeasurementRetention) in the record metadata so a later
+// rediscovery under their inputs can carry them. A measurement is dropped only
+// when the saved catalog carries that model's measurement for the same inputs
+// or a newer authoritative observation of the model supersedes it; a failed
+// discovery that saves no model entry keeps matching-input evidence for the
+// next retry. It returns an error when the current row cannot be read, so the
+// write never replaces measurements it could not merge. Caller holds
+// catalogWriteMu.
+func (s *Service) mergeRetainedEffortMeasurements(ctx context.Context, catalog ports.AgentModelCatalog) (ports.AgentModelCatalog, error) {
 	if s.cache == nil {
-		return catalog
+		return catalog, nil
 	}
-	fingerprint := catalogDiscoveryFingerprint(catalog)
+	current, hasCurrent, err := s.cache.GetAgentModelCatalog(ctx, catalog.AgentID, "")
+	if err != nil {
+		return catalog, errors.Errorf("read current model catalog for %s: %w", catalog.AgentID, err)
+	}
+	now := s.nowUTC()
 	retained := map[string]ports.ModelEffortMeasurement{}
+	savedModels := make(map[string]struct{}, len(catalog.Models))
+	for _, model := range catalog.Models {
+		savedModels[model.ID] = struct{}{}
+	}
+	// supersededByCatalog reports whether the catalog being saved includes this
+	// model with its measurement for the same inputs, or with a newer
+	// authoritative observation that supersedes it. A catalog without the model
+	// (a failed discovery's empty fallback) replaces nothing, so the saved
+	// measurement stays available to the next retry.
+	supersededByCatalog := func(measurement ports.ModelEffortMeasurement) bool {
+		if _, ok := savedModels[measurement.ModelID]; !ok {
+			return false
+		}
+		prov, ok := catalog.EffortProvenance[measurement.ModelID]
+		if !ok {
+			return false
+		}
+		if prov.Fingerprint == measurement.Fingerprint {
+			return true
+		}
+		return prov.Observed && prov.MeasuredAt.After(measurement.MeasuredAt)
+	}
 	consider := func(measurement ports.ModelEffortMeasurement) {
-		if measurement.ModelID == "" || measurement.Fingerprint == "" || measurement.Fingerprint == fingerprint {
+		if measurement.ModelID == "" || measurement.Fingerprint == "" || supersededByCatalog(measurement) {
+			return
+		}
+		if !measurement.MeasuredAt.IsZero() && now.Sub(measurement.MeasuredAt) > modelEffortMeasurementRetention {
 			return
 		}
 		key := measurement.ModelID + "\x00" + measurement.Fingerprint
@@ -839,7 +885,7 @@ func (s *Service) mergeRetainedEffortMeasurements(ctx context.Context, catalog p
 		}
 		for _, model := range source.Models {
 			prov, ok := provenance[model.ID]
-			if !ok || prov.Fingerprint == "" || prov.Fingerprint == fingerprint {
+			if !ok || prov.Fingerprint == "" {
 				continue
 			}
 			consider(ports.ModelEffortMeasurement{
@@ -855,7 +901,7 @@ func (s *Service) mergeRetainedEffortMeasurements(ctx context.Context, catalog p
 		consider(measurement)
 	}
 	collectProvenance(catalog, catalog.EffortProvenance)
-	if current, ok, err := s.cache.GetAgentModelCatalog(ctx, catalog.AgentID, ""); err == nil && ok {
+	if hasCurrent {
 		currentProvenance, currentRetained := effortStateFromMetadata(current.MetadataJSON)
 		for _, measurement := range currentRetained {
 			consider(measurement)
@@ -869,20 +915,37 @@ func (s *Service) mergeRetainedEffortMeasurements(ctx context.Context, catalog p
 	}
 	if len(retained) == 0 {
 		catalog.RetainedEffortMeasurements = nil
-		return catalog
+		return catalog, nil
+	}
+	byModel := map[string][]ports.ModelEffortMeasurement{}
+	for _, measurement := range retained {
+		byModel[measurement.ModelID] = append(byModel[measurement.ModelID], measurement)
 	}
 	merged := make([]ports.ModelEffortMeasurement, 0, len(retained))
-	for _, measurement := range retained {
-		merged = append(merged, measurement)
+	for _, measurements := range byModel {
+		slices.SortFunc(measurements, func(a, b ports.ModelEffortMeasurement) int {
+			switch {
+			case a.MeasuredAt.After(b.MeasuredAt):
+				return -1
+			case a.MeasuredAt.Before(b.MeasuredAt):
+				return 1
+			default:
+				return strings.Compare(a.Fingerprint, b.Fingerprint)
+			}
+		})
+		if len(measurements) > modelEffortMeasurementsPerModel {
+			measurements = measurements[:modelEffortMeasurementsPerModel]
+		}
+		merged = append(merged, measurements...)
 	}
 	slices.SortFunc(merged, func(a, b ports.ModelEffortMeasurement) int {
-		if byModel := strings.Compare(a.ModelID, b.ModelID); byModel != 0 {
-			return byModel
+		if byID := strings.Compare(a.ModelID, b.ModelID); byID != 0 {
+			return byID
 		}
 		return strings.Compare(a.Fingerprint, b.Fingerprint)
 	})
 	catalog.RetainedEffortMeasurements = merged
-	return catalog
+	return catalog, nil
 }
 
 // effortProvenanceEqual compares two provenance maps by value; time.Time is
@@ -2017,8 +2080,8 @@ func (s *Service) saveCatalog(ctx context.Context, projectID string, catalog por
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if catalogWriteAttempt != nil {
-		catalogWriteAttempt(catalog.AgentID, projectID)
+	if attempt := catalogWriteAttempt.Load(); attempt != nil {
+		(*attempt)(catalog.AgentID, projectID)
 	}
 	if !s.lockCatalogWrite(ctx) {
 		return ctx.Err()
@@ -2036,7 +2099,14 @@ func (s *Service) saveCatalogLocked(ctx context.Context, projectID string, catal
 	}
 	if projectID == "" {
 		catalog = s.withProbedEfforts(catalog.AgentID, catalog)
-		catalog = s.mergeRetainedEffortMeasurements(ctx, catalog)
+		merged, err := s.mergeRetainedEffortMeasurements(ctx, catalog)
+		if err != nil {
+			// The current row could not be read, so the retained measurements it
+			// holds cannot be merged. Skip the upsert rather than replacing the
+			// row with incomplete measurement state.
+			return err
+		}
+		catalog = merged
 	}
 	data, err := json.Marshal(catalog)
 	if err != nil {

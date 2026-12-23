@@ -3803,8 +3803,8 @@ func TestProbePersistenceCannotRestoreRefreshingCatalog(t *testing.T) {
 		t.Fatal("probe persistence did not read the saved catalog")
 	}
 	saveAttempted := make(chan struct{}, 1)
-	previousAttempt := catalogWriteAttempt
-	catalogWriteAttempt = func(agentID, projectID string) {
+	previousAttempt := catalogWriteAttempt.Load()
+	attempt := func(agentID, projectID string) {
 		if agentID == "opencode-v2" && projectID == "" {
 			select {
 			case saveAttempted <- struct{}{}:
@@ -3812,7 +3812,8 @@ func TestProbePersistenceCannotRestoreRefreshingCatalog(t *testing.T) {
 			}
 		}
 	}
-	t.Cleanup(func() { catalogWriteAttempt = previousAttempt })
+	catalogWriteAttempt.Store(&attempt)
+	t.Cleanup(func() { catalogWriteAttempt.Store(previousAttempt) })
 	close(discoverer.release)
 	// Wait until the completed refresh actually reaches its catalog save, which
 	// must wait on the probe's write lock, before releasing the probe.
@@ -4363,10 +4364,17 @@ func TestCarriedAuthoritativeEmptyMeasurementRejectsOlderProbe(t *testing.T) {
 type failOnceGetCache struct {
 	*fakeModelCache
 	failNext atomic.Bool
+	consumed chan struct{}
 }
 
 func (c *failOnceGetCache) GetAgentModelCatalog(ctx context.Context, agentID, projectID string) (ports.CachedAgentModelCatalog, bool, error) {
-	if c.failNext.Swap(false) {
+	if c.failNext.CompareAndSwap(true, false) {
+		if c.consumed != nil {
+			select {
+			case c.consumed <- struct{}{}:
+			default:
+			}
+		}
 		return ports.CachedAgentModelCatalog{}, false, errors.New("transient cache read error")
 	}
 	return c.fakeModelCache.GetAgentModelCatalog(ctx, agentID, projectID)
@@ -4392,8 +4400,10 @@ func TestInvalidateModelCatalogsFallbackPreservesEffortProvenance(t *testing.T) 
 		fakeModelDiscoverer: base,
 		efforts:             ports.AgentModelEfforts{Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium"},
 	}
-	cache := &failOnceGetCache{fakeModelCache: &fakeModelCache{}}
-	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+	consumed := make(chan struct{}, 1)
+	cache := &failOnceGetCache{fakeModelCache: &fakeModelCache{}, consumed: consumed}
+	agents := []agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}
+	svc := newService(agents, cache, discoverer)
 	ctx := context.Background()
 	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
 		t.Fatal(err)
@@ -4402,15 +4412,27 @@ func TestInvalidateModelCatalogsFallbackPreservesEffortProvenance(t *testing.T) 
 		t.Fatal(err)
 	}
 
+	// Run the invalidation on a fresh service with no remembered probe result:
+	// only the provenance restored from the record metadata can supply it. The
+	// injected read failure is reserved for the invalidation goroutine's
+	// cachedCatalog call so that it must take the fallback requeue path.
+	restarted := newService(agents, cache, discoverer)
 	discoverer.mu.Lock()
 	discoverer.err = errors.New("discovery offline")
 	discoverer.mu.Unlock()
 	cache.failNext.Store(true)
-	svc.InvalidateModelCatalogs("opencode-v2")
+	restarted.InvalidateModelCatalogs("opencode-v2")
 
+	select {
+	case <-consumed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("invalidation did not consume the injected cache read failure")
+	}
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		record, ok, err := cache.GetAgentModelCatalog(ctx, "opencode-v2", "")
+		// Poll the underlying cache so the injected failure stays reserved for
+		// the invalidation goroutine.
+		record, ok, err := cache.fakeModelCache.GetAgentModelCatalog(ctx, "opencode-v2", "")
 		if err == nil && ok && record.RefreshState == "error" {
 			provenance, _ := effortStateFromMetadata(record.MetadataJSON)
 			if prov := provenance[modelID]; prov.Fingerprint != "v1" || prov.MeasuredAt.IsZero() {
@@ -4422,5 +4444,241 @@ func TestInvalidateModelCatalogsFallbackPreservesEffortProvenance(t *testing.T) 
 			t.Fatal("invalidation did not finish the failed rediscovery")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A failed rediscovery under the inputs a probed measurement was taken against
+// saves an empty fallback with no model to replace it. The retained measurement
+// must survive that write so the retry after a restart (which may leave the
+// model uninspected) still carries the probed levels.
+func TestFailedDiscoveryUnderNewInputsKeepsRetainedMeasurement(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	const selectedID = "opencode-go/big-pickle"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: selectedID, Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &answeringEffortDiscoverer{
+		fakeModelDiscoverer: base,
+		efforts:             ports.AgentModelEfforts{Efforts: []string{"minimal", "low", "medium", "high"}, DefaultEffort: "medium"},
+	}
+	cache := &fakeModelCache{}
+	agents := []agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}
+	svc := newService(agents, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+	// Probe under inputs v2 while the saved row is still v1.
+	base.mu.Lock()
+	base.version = "v2"
+	base.mu.Unlock()
+	if _, err := svc.ProbeModelEfforts(ctx, "opencode-v2", modelID); err != nil {
+		t.Fatal(err)
+	}
+	// A successful v1 rediscovery moves the v2 measurement into the row's
+	// retained metadata.
+	base.mu.Lock()
+	base.version = "v1"
+	base.mu.Unlock()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+	before, ok, err := cache.GetAgentModelCatalog(ctx, "opencode-v2", "")
+	if err != nil || !ok {
+		t.Fatalf("row before failed v2 rediscovery = (%#v, %v, %v)", before, ok, err)
+	}
+	_, retainedBefore := effortStateFromMetadata(before.MetadataJSON)
+	if len(retainedBefore) != 1 || retainedBefore[0].ModelID != modelID || retainedBefore[0].Fingerprint != "v2" {
+		t.Fatalf("retained measurements before failed v2 rediscovery = %#v, want the v2 measurement for %s", retainedBefore, modelID)
+	}
+
+	// A v2 rediscovery that fails with no models writes an empty error fallback.
+	base.mu.Lock()
+	base.version = "v2"
+	base.err = errors.New("discovery offline")
+	base.catalog = ports.AgentModelCatalog{Models: []ports.AgentModelInfo{}}
+	base.mu.Unlock()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+	failed, ok, err := cache.GetAgentModelCatalog(ctx, "opencode-v2", "")
+	if err != nil || !ok {
+		t.Fatalf("row after failed v2 rediscovery = (%#v, %v, %v)", failed, ok, err)
+	}
+	if failed.RefreshState != "error" {
+		t.Fatalf("row refresh state after failed v2 rediscovery = %q, want error", failed.RefreshState)
+	}
+	_, retainedAfter := effortStateFromMetadata(failed.MetadataJSON)
+	foundRetained := false
+	for _, measurement := range retainedAfter {
+		if measurement.ModelID == modelID && measurement.Fingerprint == "v2" {
+			if !reflect.DeepEqual(measurement.Efforts, discoverer.efforts.Efforts) || measurement.DefaultEffort != discoverer.efforts.DefaultEffort {
+				t.Fatalf("retained v2 measurement = (%#v, %q), want the v2 probed levels", measurement.Efforts, measurement.DefaultEffort)
+			}
+			foundRetained = true
+		}
+	}
+	if !foundRetained {
+		t.Fatalf("retained measurements after failed v2 rediscovery = %#v, want the v2 measurement for %s", retainedAfter, modelID)
+	}
+
+	// After a restart the successful v2 retry leaves the model uninspected and
+	// still carries the retained probed levels.
+	base.mu.Lock()
+	base.err = nil
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: selectedID, Label: "Big Pickle", Provider: "opencode-go", IsDefault: true, Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go"},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	base.mu.Unlock()
+	restarted := newService(agents, cache, discoverer)
+	refreshed, err := restarted.Models(ctx, "opencode-v2", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := findTestModel(t, refreshed, modelID); !reflect.DeepEqual(got.Efforts, discoverer.efforts.Efforts) || got.DefaultEffort != discoverer.efforts.DefaultEffort {
+		t.Fatalf("rediscovered model efforts = (%#v, %q), want the v2 probed levels (%#v, %q)", got.Efforts, got.DefaultEffort, discoverer.efforts.Efforts, discoverer.efforts.DefaultEffort)
+	}
+}
+
+// A device catalog save must not replace the stored row when the read that
+// merges measurements retained for other inputs fails: the save returns the
+// error and nothing is upserted, so the stored measurement state is preserved.
+func TestCatalogSaveAbortsWhenMergeReadFails(t *testing.T) {
+	const modelID = "opencode-go/muse-ember-1.1-free"
+	base := successfulModelDiscoverer()
+	base.catalog = ports.AgentModelCatalog{
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go", IsDefault: true},
+		},
+		AllowCustom: false,
+		Source:      "acp",
+	}
+	discoverer := &answeringEffortDiscoverer{
+		fakeModelDiscoverer: base,
+		efforts:             ports.AgentModelEfforts{Efforts: []string{"low", "high"}, DefaultEffort: "high"},
+	}
+	consumed := make(chan struct{}, 1)
+	cache := &failOnceGetCache{fakeModelCache: &fakeModelCache{}, consumed: consumed}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, discoverer)
+	ctx := context.Background()
+	if _, err := svc.Models(ctx, "opencode-v2", "", true); err != nil {
+		t.Fatal(err)
+	}
+	before, ok, err := cache.fakeModelCache.GetAgentModelCatalog(ctx, "opencode-v2", "")
+	if err != nil || !ok {
+		t.Fatalf("stored row before failed save = (%#v, %v, %v)", before, ok, err)
+	}
+	cache.mu.RLock()
+	putsBefore := cache.puts
+	cache.mu.RUnlock()
+
+	replacement := ports.AgentModelCatalog{
+		AgentID:       "opencode-v2",
+		SelectionMode: ports.ModelSelectionCatalog,
+		Models: []ports.AgentModelInfo{
+			{ID: modelID, Label: "Muse Ember 1.1", Provider: "opencode-go", IsDefault: true, Efforts: []string{"high"}, DefaultEffort: "high"},
+		},
+		Source:           "acp",
+		InputFingerprint: "v1",
+	}
+	cache.failNext.Store(true)
+	if err := svc.saveCatalog(ctx, "", replacement, before.Generation+1, 0); err == nil {
+		t.Fatal("saveCatalog succeeded despite the merge read failure")
+	}
+	select {
+	case <-consumed:
+	default:
+		t.Fatal("saveCatalog did not attempt the merge read")
+	}
+	after, ok, err := cache.fakeModelCache.GetAgentModelCatalog(ctx, "opencode-v2", "")
+	if err != nil || !ok {
+		t.Fatalf("stored row after failed save = (%#v, %v, %v)", after, ok, err)
+	}
+	if !reflect.DeepEqual(after, before) {
+		t.Fatalf("stored row changed on failed save:\nbefore = %#v\nafter  = %#v", before, after)
+	}
+	cache.mu.RLock()
+	putsAfter := cache.puts
+	cache.mu.RUnlock()
+	if putsAfter != putsBefore {
+		t.Fatalf("failed save upserted the catalog: puts %d -> %d", putsBefore, putsAfter)
+	}
+}
+
+// Retained measurements are bounded: entries older than the retention window
+// are dropped and each model keeps only its newest measurements, while a fresh
+// measurement for a model absent from the saved catalog is kept.
+func TestRetainedEffortMeasurementsAreBounded(t *testing.T) {
+	ctx := context.Background()
+	cache := &fakeModelCache{}
+	svc := newService([]agentregistry.HarnessAgent{harnessAgent("opencode-v2", "OpenCode 2", nil)}, cache, successfulModelDiscoverer())
+	now := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+
+	measurements := []ports.ModelEffortMeasurement{
+		{ModelID: "expired-model", Fingerprint: "old", Efforts: []string{"low"}, MeasuredAt: now.Add(-modelEffortMeasurementRetention - time.Minute)},
+		{ModelID: "absent-model", Fingerprint: "v2", Efforts: []string{"high"}, MeasuredAt: now.Add(-time.Hour)},
+	}
+	for i := range 10 {
+		measurements = append(measurements, ports.ModelEffortMeasurement{
+			ModelID:       "churn-model",
+			Fingerprint:   fmt.Sprintf("v%d", i),
+			Efforts:       []string{"low"},
+			DefaultEffort: "low",
+			MeasuredAt:    now.Add(-time.Duration(i) * time.Minute),
+		})
+	}
+	metadata, err := json.Marshal(map[string]any{catalogEffortMeasurementsKey: measurements})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.UpsertAgentModelCatalog(ctx, ports.CachedAgentModelCatalog{
+		AgentID:      "opencode-v2",
+		CatalogJSON:  `{"models":[{"id":"saved-model"}]}`,
+		MetadataJSON: string(metadata),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	merged, err := svc.mergeRetainedEffortMeasurements(ctx, ports.AgentModelCatalog{
+		AgentID: "opencode-v2",
+		Models:  []ports.AgentModelInfo{{ID: "saved-model"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byModel := map[string][]ports.ModelEffortMeasurement{}
+	for _, measurement := range merged.RetainedEffortMeasurements {
+		byModel[measurement.ModelID] = append(byModel[measurement.ModelID], measurement)
+	}
+	if kept := byModel["expired-model"]; len(kept) != 0 {
+		t.Fatalf("expired measurements kept = %#v, want none", kept)
+	}
+	if kept := byModel["absent-model"]; len(kept) != 1 || kept[0].Fingerprint != "v2" {
+		t.Fatalf("absent-model measurements kept = %#v, want its fresh retained measurement", kept)
+	}
+	churn := byModel["churn-model"]
+	if len(churn) != modelEffortMeasurementsPerModel {
+		t.Fatalf("churn-model measurements kept = %d, want %d", len(churn), modelEffortMeasurementsPerModel)
+	}
+	// The newest seven are v0..v6; the cap keeps v0..v7 and drops v8, v9.
+	for i, measurement := range churn {
+		if want := fmt.Sprintf("v%d", i); measurement.Fingerprint != want {
+			t.Fatalf("churn-model measurement %d = %q, want newest-first %q", i, measurement.Fingerprint, want)
+		}
 	}
 }
