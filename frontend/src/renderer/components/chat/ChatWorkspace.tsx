@@ -8626,7 +8626,7 @@ const TurnGroup = memo(function TurnGroup({
 					rollbackDisabled={rollbackDisabled}
 				/>
 			) : null}
-			{group.outcome && drawsOutcome ? (
+			{group.outcome && group.outcome.state !== "completed" && drawsOutcome ? (
 				<TurnOutcome
 					state={group.outcome.state}
 					sessionEnded={group.outcome.sessionEnded}
