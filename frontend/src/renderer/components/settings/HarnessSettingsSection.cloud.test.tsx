@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useUiStore } from "../../stores/ui-store";
 import { appI18n } from "../../i18n";
 import type { CloudHarnessVersions } from "../../hooks/useCloudHarnessVersions";
 import { apiClient } from "../../lib/api-client";
@@ -429,7 +430,7 @@ describe("Cloud harness tab", () => {
 		expect(within(opencode).queryByRole("heading", { name: "Installation" })).toBeNull();
 	});
 
-	it("lets an admin turn auto-update off, shows it read-only to a member, and hides it for an older control plane", async () => {
+	it("in Developer Mode lets an admin turn auto-update off, shows it read-only to a member, and hides it for an older control plane", async () => {
 		const { CloudHarnessContent } = await import("./harness/CloudHarnessContent");
 		const open = async (editable: boolean, autoUpdate: boolean | undefined) => {
 			cleanup();
@@ -439,6 +440,11 @@ describe("Cloud harness tab", () => {
 			render(<QueryClientProvider client={client}><TooltipProvider><CloudHarnessContent search="" /></TooltipProvider></QueryClientProvider>);
 			return { page: await openHarness("codex"), setAutoUpdate };
 		};
+		useUiStore.setState({ developerMode: false });
+		const hidden = await open(true, true);
+		expect(within(hidden.page).queryByRole("switch", { name: "Update automatically" })).toBeNull();
+		useUiStore.setState({ developerMode: true });
+
 		const admin = await open(true, true);
 		const toggle = within(admin.page).getByRole("switch", { name: "Update automatically" });
 		expect(toggle).toBeChecked();
@@ -450,6 +456,7 @@ describe("Cloud harness tab", () => {
 
 		const older = await open(true, undefined);
 		expect(within(older.page).queryByRole("switch", { name: "Update automatically" })).toBeNull();
+		useUiStore.setState({ developerMode: false });
 	});
 
 	it("says Cloud's version is being checked, not unavailable, while the versions load", async () => {

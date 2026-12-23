@@ -6447,7 +6447,7 @@ export interface components {
             selectedVersion?: string;
             /** @description A release the organization chose that AO's tested release has since caught up with or passed. New sessions run `defaultVersion` instead, never an older CLI than AO tests; absent otherwise. */
             supersededVersion?: string;
-            /** @description Whether a session's sandbox updates the harness itself when the session goes idle. Absent from a control plane without auto-update. */
+            /** @description Whether a session's sandbox updates the harness itself when the session goes idle. Off until an organization admin turns it on. Absent from a control plane without auto-update. */
             autoUpdate?: boolean;
             plan: components["schemas"]["CloudHarnessInstallPlan"];
             advisory: components["schemas"]["CloudHarnessUpdateAdvisory"];

@@ -2067,14 +2067,19 @@ describe("CloudSessionChatSurface", () => {
 		expect(typed).toMatchObject({ origin: "human" });
 		expect(typed).not.toHaveProperty("pullRequestEvent");
 	});
-	it("says when the session's agent updated itself, or could not", () => {
+	it("says in Developer Mode when the session's agent updated itself, or could not", () => {
 		const update = (sequence: number, payload: Record<string, unknown>): CloudCpClientEvent => ({ sessionId: session.id, sequence, type: "session.harness_update", payload, createdAt: "2026-12-23T00:00:00Z" });
-		const items = toSnapshot(session, [
+		const events = [
 			update(1, { harness: "codex", from: "0.177.3", version: "0.179.0", status: "installed" }),
 			update(2, { harness: "codex", from: "0.179.0", version: "0.180.0", status: "failed" }),
 			update(3, { harness: "codex", version: "0.180.0", status: "installed" }),
 			update(4, { harness: "codex", from: "0.179.0", version: "0.180.0", status: "later" }),
-		]).items;
+		];
+		useUiStore.setState({ developerMode: false });
+		expect(toSnapshot(session, events).items).toEqual([]);
+		useUiStore.setState({ developerMode: true });
+		const items = toSnapshot(session, events).items;
+		useUiStore.setState({ developerMode: false });
 		expect(items.map((item) => item.kind === "activity" && item.summary)).toEqual([
 			"Updated Codex from 0.177.3 to 0.179.0.",
 			"Couldn't update Codex to 0.180.0. Still running 0.179.0.",

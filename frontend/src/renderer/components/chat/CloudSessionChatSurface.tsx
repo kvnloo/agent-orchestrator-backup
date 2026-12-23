@@ -1907,7 +1907,7 @@ export function toSnapshot(session: WorkspaceSession, events: CloudCpClientEvent
 			continue;
 		}
 		if (event.type === "session.harness_update") {
-			const activity = harnessUpdateActivity(event);
+			const activity = useUiStore.getState().developerMode ? harnessUpdateActivity(event) : undefined;
 			if (activity) items.push(activity);
 			continue;
 		}

@@ -13,6 +13,7 @@ import { CloudCpError, type CloudCpProviderConnection } from "../../../lib/cloud
 import { agentLabel, type AgentId } from "../../../lib/agent-options";
 import { CLOUD_AGENT_PROVIDERS, connectedCredentialType, isCloudHarnessConnected } from "../../../lib/cloud-agents";
 import { cn } from "../../../lib/utils";
+import { useUiStore } from "../../../stores/ui-store";
 import { AgentAvatar } from "../../AgentAvatar";
 import { Button } from "../../ui/button";
 import { Pressable } from "../../ui/pressable";
@@ -244,7 +245,7 @@ function CloudHarnessPages({ connections, focusAgentId, onDetailChange, orgId, s
 	);
 }
 
-/** Whether the organization's sessions update this harness themselves; hidden for a control plane without auto-update. */
+/** Developer Mode preview: whether the organization's sessions update this harness themselves; hidden for a control plane without auto-update. */
 function CloudAutoUpdateRow({ agentId, versions }: { agentId: CloudHarness; versions: CloudHarnessVersions }) {
 	const { t } = useTranslation();
 	const save = useMutation({
@@ -253,8 +254,9 @@ function CloudAutoUpdateRow({ agentId, versions }: { agentId: CloudHarness; vers
 			if (error) throw new Error(error);
 		},
 	});
+	const developerMode = useUiStore((state) => state.developerMode);
 	const details = describeCloudHarness(versions.data, agentId);
-	if (details?.entry.autoUpdate === undefined) return null;
+	if (!developerMode || details?.entry.autoUpdate === undefined) return null;
 	const description = save.isError ? save.error.message
 		: !details.editable ? t("settings.harness.cloud.readOnly")
 		: details.onDefault ? t("settings.harness.cloud.autoUpdateHint")
