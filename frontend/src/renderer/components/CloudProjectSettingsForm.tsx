@@ -23,6 +23,7 @@ import { cloudProjectSettingsDraft, cloudProjectSettingsPatch, type CloudProject
 import { AgentAvatar } from "./AgentAvatar";
 import type { ProjectSettingsSaveState, ProjectSettingsSection as SettingsSection } from "./ProjectSettingsForm";
 import { ProjectSettingsEditor, type ProjectAgentPickerProps, type ProjectSettingsDraft } from "./ProjectSettingsEditor";
+import { OrchestratorFollowUpsSettings } from "./projectbots/OrchestratorFollowUpsSettings";
 import { OrchestratorReposSettings } from "./projectbots/OrchestratorReposSettings";
 import { AgentSelectMenuItem } from "./settings/AgentSelectMenuItem";
 import { SettingsOptionMenu } from "./settings/SettingsOptionMenu";
@@ -143,6 +144,7 @@ function CloudSettingsAdapter({ project, section, onSaveState, asOrchestrator }:
 		]}
 		workspaceRepos={workspace ? projectRepositoryUrls(project).map((url) => ({ name: repoDirName(url), relativePath: repoDirName(url), repo: url })) : undefined}
 		generalExtra={extra} orchestratorExtra={extra}
+		followUps={asOrchestrator ? <OrchestratorFollowUpsSettings projectId={project.id} target={{ cloudOrgId: project.orgId }} sessions={row?.sessions} /> : undefined}
 		repositories={!asOrchestrator ? undefined : row
 			? <OrchestratorReposSettings workspace={row} name={project.identity?.name ?? project.displayName} color={project.identity?.color} target={{ cloudOrgId: project.orgId }} />
 			: projectList.isLoading

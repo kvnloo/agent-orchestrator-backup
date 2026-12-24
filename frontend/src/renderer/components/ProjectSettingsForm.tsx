@@ -28,6 +28,7 @@ import { buildIntake } from "./IntakeFields";
 import { ReviewerSelect, reviewerTrustWarning } from "./ReviewerSelect";
 import { ProjectSettingsEditor, type ProjectAgentPickerProps, type ProjectSettingsDraft } from "./ProjectSettingsEditor";
 import { CloudProjectSettingsAdapter } from "./CloudProjectSettingsForm";
+import { OrchestratorFollowUpsSettings } from "./projectbots/OrchestratorFollowUpsSettings";
 import { OrchestratorReposSettings } from "./projectbots/OrchestratorReposSettings";
 import { SettingsRow } from "./settings/SettingsRow";
 import { Button } from "./ui/button";
@@ -344,6 +345,7 @@ function SettingsBody({ project, projectId, hostId, hostConnected, onSaved, sect
 		modelScope={() => ""} defaultReviewer={(draft) => WORKER_DEFAULT_REVIEWERS[draft.workerAgent] ?? "claude-code"}
 		reviewerWarning={reviewerTrustWarning} intakeWarning={otherIntake.length ? t("settings.project.intakeElsewhere", { computers: otherIntake.join(", ") }) : undefined} save={save} saveUnchanged onSaveState={onSaveState}
 		modelHostId={hostId}
+		followUps={asOrchestrator ? <OrchestratorFollowUpsSettings projectId={projectId} target={hostId ? { hostId } : {}} sessions={workspace?.sessions} /> : undefined}
 		repositories={asOrchestrator && workspace ? <OrchestratorReposSettings workspace={workspace} name={project.identity?.name ?? project.name} color={project.identity?.color} target={hostId ? { hostId } : {}} /> : undefined}
 		generalExtra={workspace && importableProject(workspace) ? <SettingsSection title={t("sessionImport.settingsTitle")} grouped>
 			<SettingsRow label={t("sessionImport.settingsLabel")} description={t("sessionImport.settingsDescription")}>
