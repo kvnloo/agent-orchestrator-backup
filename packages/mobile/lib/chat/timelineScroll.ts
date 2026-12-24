@@ -207,6 +207,9 @@ export type SendAnchor = {
 	closesKeyboard?: boolean;
 };
 
+/** How long a returned send's early copy is drawn while the conversation does not show it under its key. */
+export const OPTIMISTIC_SETTLED_MS = 10_000;
+
 /** Whether `item` is what a send after `after` put in the conversation: the person's message, or their steer. */
 export function isSentItem(item: ConversationItem, after: number): boolean {
 	if (item.sequence <= after) return false;

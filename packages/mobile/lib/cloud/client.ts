@@ -285,6 +285,7 @@ export function createCloudClient(options: CloudClientOptions) {
 
 	return {
 		baseUrl,
+		newKey: options.newKey,
 
 		// ---- Account
 		getMe: (signal?: AbortSignal) => json<CloudMe>("GET", "/me", { signal }),
