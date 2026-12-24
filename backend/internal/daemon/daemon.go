@@ -1210,6 +1210,7 @@ func Run(buildVersion string, taskStatus controllers.TaskStatusFunc) (retErr err
 		Releases:                  store,
 		PrivateNPMPrefixes:        privateNPMPrefixes,
 		PrivateInstallerHomes:     privateInstallerHomes,
+		ClaudeChatUpdateRequired:  claudecodeagent.ChatUpdateRequired,
 	})
 	steps.done(stepSessionSetup)
 	if err := systemInstall.Recover(ctx); err != nil {

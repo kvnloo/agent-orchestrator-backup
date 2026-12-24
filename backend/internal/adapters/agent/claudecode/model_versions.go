@@ -255,6 +255,15 @@ func ChatUnsupportedReason(ctx context.Context, binary string) string {
 	if !ok {
 		return ""
 	}
+	if minimum := ChatUpdateRequired(installed); minimum != "" {
+		return VersionTooOldMessage(installed, minimum)
+	}
+	return ""
+}
+
+// ChatUpdateRequired returns the oldest Claude Code that runs Chat when
+// installed is older, or "" when it is new enough or not a readable version.
+func ChatUpdateRequired(installed string) string {
 	current, ok := parseCLIVersion(installed)
 	if !ok {
 		return ""
@@ -262,7 +271,7 @@ func ChatUnsupportedReason(ctx context.Context, binary string) string {
 	if minimum, _ := parseCLIVersion(minimumChatVersion); !current.less(minimum) {
 		return ""
 	}
-	return VersionTooOldMessage(installed, minimumChatVersion)
+	return minimumChatVersion
 }
 
 // VersionTooOldMessage is the user-facing explanation and remedy.
