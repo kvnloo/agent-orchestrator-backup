@@ -49,6 +49,17 @@ export function cacheAgentReadiness(queryClient: QueryClient, next: AgentReadine
 	);
 }
 
+const AGENT_CHECK_POLL_MS = 2_000;
+const UNFINISHED_INSTALL_CHECKS = new Set(["not_checked", "checking", "install_check_timeout", "install_check_failed"]);
+const UNFINISHED_AUTH_CHECKS = new Set(["not_checked", "checking"]);
+
+function awaitsAgentCheck({ installation, authentication }: AgentReadinessSnapshot): boolean {
+	if (installation.state === "installed") {
+		return authentication.state === "unknown" && UNFINISHED_AUTH_CHECKS.has(authentication.reasonCode);
+	}
+	return installation.state === "unknown" && UNFINISHED_INSTALL_CHECKS.has(installation.reasonCode);
+}
+
 export const agentReadinessQueryOptions = {
 	queryKey: agentReadinessQueryKey,
 	queryFn: fetchAgentReadiness,
@@ -154,6 +165,7 @@ export function useAgentReadinessQuery(enabled = true, hostId?: string) {
 		queryKey: agentReadinessQueryKeyForHost(hostId),
 		queryFn: () => fetchAgentReadiness(hostId),
 		enabled,
+		refetchInterval: ({ state }) => state.data?.agents?.some(awaitsAgentCheck) ? AGENT_CHECK_POLL_MS : false,
 	});
 }
 

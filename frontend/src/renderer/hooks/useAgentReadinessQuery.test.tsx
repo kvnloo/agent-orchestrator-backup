@@ -57,6 +57,31 @@ describe("agent readiness query", () => {
 		expect(postMock).not.toHaveBeenCalled();
 	});
 
+	it("reads again until the daemon has finished checking every agent, then stops", async () => {
+		vi.useFakeTimers();
+		const ready = agentReadiness("opencode", "opencode");
+		const checkingInstall = agentReadiness("opencode", "opencode", { installation: "unknown", authentication: "unknown", freshness: "checking" });
+		checkingInstall.installation.reasonCode = "checking";
+		const checkingAuth = agentReadiness("opencode", "opencode", { authentication: "unknown", freshness: "checking" });
+		checkingAuth.authentication.reasonCode = "checking";
+		for (const agent of [checkingInstall, checkingAuth]) getMock.mockResolvedValueOnce({ data: { agents: [agent] } });
+		getMock.mockResolvedValue({ data: { agents: [ready] } });
+		const { result, unmount } = renderHook(() => useAgentReadinessQuery(), { wrapper: wrapper(new QueryClient()) });
+		try {
+			await act(() => vi.advanceTimersByTimeAsync(1_000));
+			expect(result.current.data?.agents).toEqual([checkingInstall]);
+			await act(() => vi.advanceTimersByTimeAsync(2_000));
+			expect(result.current.data?.agents).toEqual([checkingAuth]);
+			await act(() => vi.advanceTimersByTimeAsync(2_000));
+			expect(result.current.data?.agents).toEqual([ready]);
+			await act(() => vi.advanceTimersByTimeAsync(60_000));
+			expect(getMock).toHaveBeenCalledTimes(3);
+		} finally {
+			unmount();
+			vi.useRealTimers();
+		}
+	});
+
 	it("ensures normalized relevant harness ids and updates the display copy", async () => {
 		const queryClient = new QueryClient();
 		renderHook(
