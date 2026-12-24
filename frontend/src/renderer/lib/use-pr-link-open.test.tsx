@@ -95,6 +95,15 @@ describe("usePullRequestLinkOpen", () => {
 		expect(navigateToSession).toHaveBeenCalledWith("proj", "s2", undefined);
 	});
 
+	it("opens the bot’s worker even when another session lists the same PR first", () => {
+		const bot = session("bot", [], { kind: "orchestrator" });
+		const worker = session("worker", [other]);
+		const open = renderOpen(bot, [session("elsewhere", [other])], [], [], [worker]);
+		expect(open?.(other)).toBe(true);
+		expect(prTabs("bot").sidebar?.url).toBe(other);
+		expect(navigateToSession).not.toHaveBeenCalled();
+	});
+
 	it("offers nothing for a Cloud chat", () => {
 		const current = session("s1", [own], { cloud: { orgId: "org" } as WorkspaceSession["cloud"] });
 		expect(renderOpen(current, [current])).toBeUndefined();
