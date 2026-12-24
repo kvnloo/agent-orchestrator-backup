@@ -1224,8 +1224,6 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	useEffect(() => {
 		if (switchNoticeShown) uiUsage.errorShown("composer_send_failed", "inline", "composer", AGENT_SWITCH_FAILED);
 	}, [switchNoticeShown, switchError]);
-	// Once a request is refused for the limit, the notice above the composer takes over;
-	// once another agent is picked, the chat is already on its way off this one.
 	const warnNearLimit = Boolean(currentHarness && agentSwitch && !displayedSwitch && !renderSnapshot?.turns.at(-1)?.usageLimit);
 	const composerNotice = useMemo(
 		() => (
@@ -1234,6 +1232,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 				{warnNearLimit && currentHarness ? (
 					<UsageLimitApproaching
 						harness={currentHarness}
+						model={liveModel}
 						account={accountSwitch.account}
 						hostId={hostId}
 						onPick={(harness) => choosePendingSwitch({ harness })}
@@ -1298,6 +1297,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 			accountSwitch.account,
 			warnNearLimit,
 			currentHarness,
+			liveModel,
 			choosePendingSwitch,
 			t,
 		],
