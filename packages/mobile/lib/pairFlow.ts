@@ -2,7 +2,7 @@ import { configForEndpoint } from "./connect";
 import type { ServerConfig } from "./config";
 import { isPairingSecret, type PairDeviceResult } from "./deviceToken";
 import type { Endpoint } from "./endpoints";
-import type { Host } from "./hosts";
+import type { Host, HostMetadata, HostNaming } from "./hosts";
 import { machineAppearance, type MachineAppearance } from "./machineAppearance";
 import { isLegacyPairingCode, parsePairingCode } from "./pairingCode";
 import type { RaceOutcome } from "./race";
@@ -48,7 +48,7 @@ export type PairDeps = {
 	chooseName: (suggested: string, appearance: MachineAppearance, hostId: string) => Promise<MachineNameChoice | null>;
 	/** The saved pairing for a machine, if this phone has one. */
 	findHost: (id: string) => Promise<SavedHost | null>;
-	saveHost: (host: Host) => Promise<void>;
+	saveHost: (host: Host, naming?: (saved: HostMetadata | undefined) => HostNaming) => Promise<void>;
 	setActiveHost: (id: string) => Promise<void>;
 };
 
@@ -124,6 +124,7 @@ export async function pairFromCode(raw: string, deps: PairDeps, options: PairOpt
 	let appearance = saved?.appearance;
 	let accountLabel = saved?.accountLabel;
 	let nameUnsentTo = saved?.nameUnsentTo;
+	const nameSaved = name !== "";
 	if (!name) {
 		const suggested = offer.name || outcome.endpoint.host;
 		const chosen = await deps.chooseName(suggested, appearance ?? machineAppearance({ id: hostId, name: suggested }), hostId);
@@ -153,7 +154,13 @@ export async function pairFromCode(raw: string, deps: PairDeps, options: PairOpt
 		...(fallbackToken ? { fallbackToken } : {}),
 		lastConnected: Date.now(),
 	};
-	await deps.saveHost(host);
+	// A sync may rename the saved machine, or send its name, after the read above.
+	await (nameSaved && hostId
+		? deps.saveHost(host, (now) => {
+			const { name, accountLabel, nameUnsentTo } = now ?? host;
+			return { name, accountLabel, nameUnsentTo };
+		})
+		: deps.saveHost(host));
 	await deps.setActiveHost(host.id);
 
 	return {

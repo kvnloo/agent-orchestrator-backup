@@ -270,6 +270,23 @@ it("keeps a rename the account did not take and sends it on a later sync", async
 	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
 });
 
+it("sends a rename saved while a sync was already running as soon as that sync ends", async () => {
+	const item = { ...host("h_00000000-0000-0000-0000-000000000020"), label: "MacBook" };
+	const directory = directoryOf(item);
+	await syncAccountHosts(account);
+	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop", nameUnsentTo: account.id }];
+	let sharing: Promise<void> | undefined;
+	saved.beforeSave = () => {
+		saved.beforeSave = undefined;
+		saved.hosts = [{ ...saved.hosts[0]!, name: "Office laptop", nameUnsentTo: account.id }];
+		sharing = shareHostName();
+	};
+	await syncAccountHosts(account);
+	await sharing;
+	expect(directory.puts.map((put) => put.label)).toEqual(["Travel laptop", "Office laptop"]);
+	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
+});
+
 it.each(["user-a", undefined])("keeps a rename and a connection edit made while a sync saves an earlier name (account machine: %s)", async (accountUserId) => {
 	const item = { ...host("h_00000000-0000-0000-0000-000000000018"), label: "MacBook" };
 	const typed: Endpoint = { kind: "lan", host: "192.168.1.43", port: 3011, secure: false };
@@ -315,6 +332,11 @@ it("never sends another account a name it did not get from this phone", async ()
 	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
 
 	saved.hosts = [{ ...machine, accountLabel: undefined }];
+	await syncAccountHosts(account);
+	expect(saved.hosts[0]).toMatchObject({ name: "Desk", nameUnsentTo: "user-b" });
+
+	saved.hosts = [machine];
+	directory.listed = [{ ...item, label: "Desk" }];
 	await syncAccountHosts(account);
 	expect(saved.hosts[0]).toMatchObject({ name: "Desk", nameUnsentTo: "user-b" });
 	expect(directory.puts).toEqual([]);

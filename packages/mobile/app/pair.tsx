@@ -25,7 +25,7 @@ import { registerForPush } from "../lib/push";
 import { isLegacyPairingCode, parsePairingCode } from "../lib/pairingCode";
 import { findHost, saveHost, setActiveHost, type Host } from "../lib/hosts";
 import { loadAccount } from "../lib/account";
-import { syncAccountHosts, unignoreAccountHost } from "../lib/accountHosts";
+import { shareHostName, unignoreAccountHost } from "../lib/accountHosts";
 import { probeEndpoint } from "../lib/connectRuntime";
 import { raceEndpoints } from "../lib/race";
 import { createScanGate } from "../lib/scanGate";
@@ -304,7 +304,7 @@ export default function PairScreen() {
 		void loadAccount().then(async (account) => {
 			if (account) {
 				await unignoreAccountHost(account.id, result.host.id);
-				await syncAccountHosts(account);
+				await shareHostName();
 			}
 		}).catch(() => {});
 		mobileTelemetry()?.capture(MOBILE_EVENTS.paired, { method: "qr", from_onboarding: fromOnboarding });

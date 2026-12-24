@@ -62,7 +62,14 @@ export function syncAccountHosts(account: Account): Promise<void> {
 /** Sends a new name, marked for its account when it was saved, now. */
 export async function shareHostName(): Promise<void> {
 	const account = await loadAccount();
-	if (account) await syncAccountHosts(account);
+	if (!account) return;
+	// A sync already running may have read the names before this one was saved.
+	const running = pendingSync;
+	if (running?.accountId === account.id) {
+		await running.promise.catch(() => {});
+		if (running.controller.signal.aborted) return;
+	}
+	await syncAccountHosts(account);
 }
 
 /** The latest rename wins: one waiting on this phone, else one made on the account since the last sync. */
@@ -74,7 +81,8 @@ function syncedName(existing: HostMetadata | undefined, listed: string, accountI
 		return { name: existing.name, accountLabel: label, nameUnsentTo: fitHostLabel(existing.name) === label ? undefined : accountId };
 	}
 	// Without a tracked label, only an account machine's name may be a stale copy.
-	const renamed = existing.accountLabel === undefined ? Boolean(existing.accountUserId) : existing.accountLabel !== label;
+	const renamed = fitHostLabel(existing.name) !== label &&
+		(existing.accountLabel === undefined ? Boolean(existing.accountUserId) : existing.accountLabel !== label);
 	return renamed ? { name: label, accountLabel: label, nameUnsentTo: undefined } : { name: existing.name, accountLabel: label, nameUnsentTo: existing.nameUnsentTo };
 }
 
