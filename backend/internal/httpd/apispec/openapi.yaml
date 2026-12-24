@@ -39942,6 +39942,13 @@ components:
         accountId:
           maxLength: 128
           type: string
+        agentMode:
+          enum:
+          - low
+          - medium
+          - high
+          - ultra
+          type: string
         approvalMode:
           enum:
           - default
@@ -39972,6 +39979,8 @@ components:
         clientRequestId:
           maxLength: 128
           type: string
+        defaultModel:
+          type: boolean
         displayName:
           maxLength: 100
           type: string
@@ -39980,6 +39989,10 @@ components:
         effort:
           maxLength: 32
           type: string
+        effortOverride:
+          type:
+          - "null"
+          - boolean
         fastMode:
           type: boolean
         harness:
@@ -40063,6 +40076,8 @@ components:
           enum:
           - artifact
           type: string
+        review:
+          type: boolean
         senderSessionId:
           type: string
         terminateOnPrMerge:
