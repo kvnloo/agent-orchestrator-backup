@@ -49,15 +49,17 @@ export function cacheAgentReadiness(queryClient: QueryClient, next: AgentReadine
 	);
 }
 
-const AGENT_CHECK_POLL_MS = 2_000;
-const UNFINISHED_INSTALL_CHECKS = new Set(["not_checked", "checking", "install_check_timeout", "install_check_failed"]);
-const UNFINISHED_AUTH_CHECKS = new Set(["not_checked", "checking"]);
+const RUNNING_CHECK_POLL_MS = 2_000;
+const FAILED_CHECK_POLL_MS = 30_000;
+const RUNNING_CHECKS = new Set(["not_checked", "checking"]);
+const FAILED_INSTALL_CHECKS = new Set(["install_check_timeout", "install_check_failed"]);
 
-function awaitsAgentCheck({ installation, authentication }: AgentReadinessSnapshot): boolean {
-	if (installation.state === "installed") {
-		return authentication.state === "unknown" && UNFINISHED_AUTH_CHECKS.has(authentication.reasonCode);
-	}
-	return installation.state === "unknown" && UNFINISHED_INSTALL_CHECKS.has(installation.reasonCode);
+function agentCheckPollMs(agents: AgentReadinessSnapshot[] = []): number | false {
+	const unknownChecks = agents
+		.map(({ installation, authentication }) => installation.state === "installed" ? authentication : installation)
+		.filter(({ state }) => state === "unknown");
+	if (unknownChecks.some(({ reasonCode }) => RUNNING_CHECKS.has(reasonCode))) return RUNNING_CHECK_POLL_MS;
+	return unknownChecks.some(({ reasonCode }) => FAILED_INSTALL_CHECKS.has(reasonCode)) ? FAILED_CHECK_POLL_MS : false;
 }
 
 export const agentReadinessQueryOptions = {
@@ -165,7 +167,7 @@ export function useAgentReadinessQuery(enabled = true, hostId?: string) {
 		queryKey: agentReadinessQueryKeyForHost(hostId),
 		queryFn: () => fetchAgentReadiness(hostId),
 		enabled,
-		refetchInterval: ({ state }) => state.data?.agents?.some(awaitsAgentCheck) ? AGENT_CHECK_POLL_MS : false,
+		refetchInterval: ({ state }) => agentCheckPollMs(state.data?.agents),
 	});
 }
 
