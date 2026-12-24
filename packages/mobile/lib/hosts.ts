@@ -189,11 +189,6 @@ export function updateHostToken(id: string, token: string, fallbackToken?: strin
 	return write;
 }
 
-/** Marks a name chosen on this phone to be sent to the account on its next sync. */
-export async function queueHostName(id: string, accountId: string): Promise<void> {
-	await mutateStored((stored) => stored.map((host) => host.id === id ? { ...host, nameUnsentTo: accountId } : host));
-}
-
 /** Change only the phone-local visual identity for a paired machine. */
 export async function updateHostAppearance(id: string, appearance: MachineAppearance): Promise<void> {
 	await mutateStored((stored) => stored.map((host) => host.id === id ? { ...host, appearance } : host));

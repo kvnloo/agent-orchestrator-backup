@@ -26,7 +26,6 @@ vi.mock("./hosts", () => ({
 		saved.beforeSave?.();
 		saved.hosts = saved.hosts.map((host) => host.id === id ? { ...host, ...change(host) } : host);
 	},
-	queueHostName: async (id: string, accountId: string) => { saved.hosts = saved.hosts.map((host) => host.id === id ? { ...host, nameUnsentTo: accountId } : host); },
 	removeHost: async (id: string) => { saved.hosts = saved.hosts.filter((host) => host.id !== id); },
 }));
 
@@ -245,8 +244,8 @@ it("sends a rename made on the phone to the account once, then follows later acc
 	const item = { ...host("h_00000000-0000-0000-0000-000000000014"), label: "MacBook" };
 	const directory = directoryOf(item);
 	await syncAccountHosts(account);
-	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop" }];
-	await shareHostName(item.hostId);
+	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop", nameUnsentTo: account.id }];
+	await shareHostName();
 	await syncAccountHosts(account);
 	expect(directory.puts).toEqual([{ ...item, label: "Travel laptop" }]);
 	expect(saved.hosts[0]).toMatchObject({ name: "Travel laptop", accountLabel: "Travel laptop" });
@@ -261,9 +260,9 @@ it("keeps a rename the account did not take and sends it on a later sync", async
 	const item = { ...host("h_00000000-0000-0000-0000-000000000017"), label: "MacBook" };
 	const directory = directoryOf(item);
 	await syncAccountHosts(account);
-	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop" }];
+	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop", nameUnsentTo: account.id }];
 	directory.refuse = true;
-	await shareHostName(item.hostId);
+	await shareHostName();
 	expect(saved.hosts[0]).toMatchObject({ name: "Travel laptop", nameUnsentTo: account.id });
 	directory.refuse = false;
 	await syncAccountHosts(account);
@@ -276,12 +275,12 @@ it.each(["user-a", undefined])("keeps a rename and a connection edit made while 
 	const typed: Endpoint = { kind: "lan", host: "192.168.1.43", port: 3011, secure: false };
 	const directory = directoryOf(item);
 	await syncAccountHosts(account);
-	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop", accountUserId }];
+	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop", nameUnsentTo: account.id, accountUserId }];
 	saved.beforeSave = () => {
 		saved.beforeSave = undefined;
 		saved.hosts = [{ ...saved.hosts[0]!, name: "Office laptop", nameUnsentTo: account.id, token: "new-password", endpoints: [typed, ...saved.hosts[0]!.endpoints] }];
 	};
-	await shareHostName(item.hostId);
+	await shareHostName();
 	expect(directory.listed[0]?.label).toBe("Travel laptop");
 	expect(saved.hosts[0]).toMatchObject({ name: "Office laptop", nameUnsentTo: account.id, token: "new-password" });
 	expect(saved.hosts[0]?.endpoints).toContainEqual(typed);
@@ -301,8 +300,8 @@ it("leaves a scanned machine's older name alone until the account renames it, an
 	directory.listed = [{ ...item, label: "Studio" }];
 	await syncAccountHosts(account);
 	expect(saved.hosts[0]).toMatchObject({ name: "Studio", token: "original-password" });
-	saved.hosts = [{ ...saved.hosts[0]!, name: "Desk Mac" }];
-	await shareHostName(item.hostId);
+	saved.hosts = [{ ...saved.hosts[0]!, name: "Desk Mac", nameUnsentTo: account.id }];
+	await shareHostName();
 	expect(directory.puts).toEqual([{ ...item, label: "Desk Mac" }]);
 });
 
@@ -326,8 +325,8 @@ it("keeps a long name whole on the phone and sends the part AO Cloud can store",
 	const directory = directoryOf(item);
 	await syncAccountHosts(account);
 	const long = "日".repeat(30);
-	saved.hosts = [{ ...saved.hosts[0]!, name: long }];
-	await shareHostName(item.hostId);
+	saved.hosts = [{ ...saved.hosts[0]!, name: long, nameUnsentTo: account.id }];
+	await shareHostName();
 	await syncAccountHosts(account);
 	expect(directory.puts.map((put) => put.label)).toEqual(["日".repeat(21)]);
 	expect(saved.hosts[0]?.name).toBe(long);

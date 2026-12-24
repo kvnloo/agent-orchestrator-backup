@@ -71,8 +71,8 @@ export function useManualConnect({ onConnected, onBusyChange, editingHost, editi
 		setFailure(null);
 		const target = { ...cfg, host: address.host, httpPort: address.port, secure: address.secure };
 		try {
+			const accountId = (await loadAccount().catch(() => null))?.id;
 			if (editingHost) {
-				const accountId = machineName.trim() === editingHost.name ? undefined : (await loadAccount().catch(() => null))?.id;
 				const written = (id: string | null) => { if (id === null) throw new MachineSaveError(MACHINE_CHANGED, "host"); };
 				await persistManualHostEdit(editingHost, cfg, machineName, editingEndpointIndex, {
 					probe: (endpoint) => probeEndpoint(endpoint, new AbortController().signal),
@@ -125,7 +125,7 @@ export function useManualConnect({ onConnected, onBusyChange, editingHost, editi
 				identity: async () => hostId,
 				saveHost,
 				setActiveHost,
-			}, machineName, fallbackToken);
+			}, machineName, fallbackToken, accountId);
 			haptics.success();
 			onConnected(hostId ? { ...connection, hostId } : connection);
 		} catch (e) {

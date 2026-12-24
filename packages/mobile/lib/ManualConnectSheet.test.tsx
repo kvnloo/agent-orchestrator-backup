@@ -10,6 +10,7 @@ const fixtures = vi.hoisted(() => ({
 	probeIdentity: vi.fn(async () => "host-new"),
 	probeEndpoint: vi.fn(async () => ({ hostId: "host-1" })),
 	pair: vi.fn(async (): Promise<import("./deviceToken").PairDeviceResult> => ({ kind: "unsupported" })),
+	accountId: "user-a",
 	saveConfig: vi.fn(async () => {}),
 	saveHost: vi.fn(async () => {}),
 	setActiveHost: vi.fn(async () => {}),
@@ -61,7 +62,7 @@ vi.mock("./config", () => ({
 	saveConfig: fixtures.saveConfig,
 }));
 vi.mock("./hosts", () => ({ saveHost: fixtures.saveHost, setActiveHost: fixtures.setActiveHost, saveHeldHost: fixtures.saveHeldHost, renameHeldHost: fixtures.renameHeldHost }));
-vi.mock("./account", () => ({ loadAccount: async () => ({ id: "user-a", email: "person@example.com" }) }));
+vi.mock("./account", () => ({ loadAccount: async () => ({ id: fixtures.accountId, email: "person@example.com" }) }));
 vi.mock("./connectRuntime", () => ({ probeEndpoint: fixtures.probeEndpoint, probeIdentity: fixtures.probeIdentity }));
 vi.mock("./deviceTokenRuntime", () => ({ pairThisDevice: fixtures.pair }));
 vi.mock("./localNetworkStore", () => ({ setLocalNetworkConfirmed: vi.fn(async () => {}) }));
@@ -336,12 +337,22 @@ describe("ManualConnectSheet on iOS", () => {
 		expect(onConnected).toHaveBeenCalledWith(expect.objectContaining({ host: "192.168.1.30", password: "pw", hostId: "host-new" }));
 	});
 
+	it("marks a new pairing's name for the account it was started under", async () => {
+		fixtures.ping.mockImplementationOnce(async () => { fixtures.accountId = "user-b"; return {}; });
+		render();
+		await type("manual-connect-name", "Office PC");
+		await type("manual-connect-host", "192.168.1.30");
+		await act(async () => confirm().props.onPress());
+		fixtures.accountId = "user-a";
+		expect(fixtures.saveHost).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Office PC", nameUnsentTo: "user-a" }));
+	});
+
 	it("hands an edit nothing: the machine was paired before", async () => {
 		const { onConnected } = render({ editingHost: paired });
 		await type("manual-connect-password", "new");
 		await act(async () => confirm().props.onPress());
 		expect(onConnected).toHaveBeenCalledWith();
-		expect(fixtures.saveHeldHost).toHaveBeenLastCalledWith(paired, expect.objectContaining({ token: "new" }), undefined);
+		expect(fixtures.saveHeldHost).toHaveBeenLastCalledWith(paired, expect.objectContaining({ token: "new" }), "user-a");
 		expect(fixtures.saveHost).not.toHaveBeenCalled();
 	});
 

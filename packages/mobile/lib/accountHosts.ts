@@ -5,7 +5,7 @@ import { endpointKindForHost } from "./connectionFields";
 import { forgetPairedHost } from "./disconnect";
 import { noteRequestAnswered } from "./answeredRequests";
 import { endpointBaseUrl, type Endpoint } from "./endpoints";
-import { loadHosts, queueHostName, saveHost, updateHost, type Host, type HostMetadata, type HostNaming } from "./hosts";
+import { loadHosts, saveHost, updateHost, type Host, type HostMetadata, type HostNaming } from "./hosts";
 import { isQuickTunnelHost } from "./staleTunnel";
 import { isAbortError, request } from "./request";
 
@@ -59,12 +59,10 @@ export function syncAccountHosts(account: Account): Promise<void> {
 	return promise;
 }
 
-/** Sends a new name to the account now. Without `hostId` the name was marked when it was saved. */
-export async function shareHostName(hostId?: string): Promise<void> {
+/** Sends a new name, marked for its account when it was saved, now. */
+export async function shareHostName(): Promise<void> {
 	const account = await loadAccount();
-	if (!account) return;
-	if (hostId) await queueHostName(hostId, account.id);
-	await syncAccountHosts(account);
+	if (account) await syncAccountHosts(account);
 }
 
 /** The latest rename wins: one waiting on this phone, else one made on the account since the last sync. */
