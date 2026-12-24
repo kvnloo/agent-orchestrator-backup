@@ -1,6 +1,6 @@
 import { apiErrorException } from "../../lib/api-error-exception";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
 import { useSettings } from "../../hooks/useSettings";
@@ -59,6 +59,7 @@ export function ThisComputerAccess() {
 	const [cloudAccessPending, setCloudAccessPending] = useState<CloudAccessLevel | null>(null);
 	const [cloudAccessError, setCloudAccessError] = useState("");
 	const [draftName, setDraftName] = useState<string | null>(null);
+	const renames = useRef({ latest: "", done: Promise.resolve() });
 
 	const usable = Boolean(cloudBaseUrl && accountId);
 	const status = useQuery({
@@ -163,19 +164,31 @@ export function ThisComputerAccess() {
 
 	const rename = (typed: string) => {
 		const label = typed.trim();
-		if (!current || !record || !label || label === record.label) {
+		const queue = renames.current;
+		if (!current || !record || !label || (!queue.latest && label === record.label)) {
 			setDraftName(null);
 			return;
 		}
+		setDraftName(label);
+		if (label === queue.latest) return;
 		setError("");
+		queue.latest = label;
 		const account = watchSignedInAccount(accountId);
-		void linkThisComputer(cloudBaseUrl, accountId, record.hostId, current.password ?? "", { label, ifListed: true, signal: account.signal })
-			.catch(() => { if (!account.signal.aborted) setError(t("remote.renameThisComputerFailed")); })
-			.finally(async () => {
+		const save = async () => {
+			try {
+				if (queue.latest !== label) return;
+				await linkThisComputer(cloudBaseUrl, accountId, record.hostId, current.password ?? "", { label, ifListed: true, signal: account.signal });
+			} catch {
+				if (!account.signal.aborted && queue.latest === label) setError(t("remote.renameThisComputerFailed"));
+			} finally {
 				account.stop();
 				await queryClient.invalidateQueries({ queryKey: accountHostsKey });
-				setDraftName((draft) => draft === typed ? null : draft);
-			});
+				if (queue.latest === label) queue.latest = "";
+				setDraftName((draft) => draft === label ? null : draft);
+			}
+		};
+		// One at a time, so an earlier name never lands over a later one.
+		queue.done = queue.done.then(save);
 	};
 
 	const changeCloudAccess = (hostId: string, next: CloudAccessLevel) => {

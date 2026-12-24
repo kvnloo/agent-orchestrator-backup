@@ -8,8 +8,6 @@ const fixtures = vi.hoisted(() => ({
 	findHost: vi.fn<(id: string) => Promise<Host | null>>(async () => null),
 	loadHosts: vi.fn<() => Promise<Host[]>>(async () => []),
 	routeKey: undefined as string | undefined,
-	adopted: undefined as Host | undefined,
-	shareHostName: vi.fn(async () => {}),
 	activeHost: vi.fn<() => Promise<Host | null>>(async () => null),
 	save: vi.fn(async (): Promise<{ routeChanged: boolean; appearanceError?: Error }> => ({ routeChanged: false })),
 	reloadConfig: vi.fn(async () => {}),
@@ -70,7 +68,7 @@ vi.mock("@expo/ui/swift-ui/modifiers", async () => {
 	const doubles = await import("./nativeFormTestDoubles");
 	return doubles.modifierDouble(doubles.swiftUIModifierNames);
 });
-vi.mock("./accountHosts", () => ({ shareHostName: fixtures.shareHostName }));
+vi.mock("./accountHosts", () => ({ shareHostName: vi.fn(async () => {}) }));
 vi.mock("./environmentActions", () => ({ saveEnvironmentMachine: fixtures.save }));
 vi.mock("./hosts", () => ({
 	activeHost: fixtures.activeHost,
@@ -79,7 +77,6 @@ vi.mock("./hosts", () => ({
 	// The machine a stand-in route's key names, as lib/hosts resolves it.
 	followHostId: (held: { id: string; unidentifiedKey?: string }, stored: readonly Host[]) =>
 		held.id !== "" ? held.id : stored.find((host) => host.unidentifiedKey === held.unidentifiedKey)?.id ?? null,
-	currentHost: async (held: Host) => fixtures.adopted ?? held,
 }));
 vi.mock("./store", () => ({
 	useApp: () => ({
@@ -130,7 +127,6 @@ beforeEach(() => {
 	fixtures.canGoBack = true;
 	fixtures.routeId = "a";
 	fixtures.routeKey = undefined;
-	fixtures.adopted = undefined;
 	fixtures.loadHosts.mockReset();
 	fixtures.activeHost.mockResolvedValue(a);
 	// Counted per test: a save that fails in one must not count in the next.
@@ -235,9 +231,7 @@ describe("editing a machine", () => {
 		await open();
 		expect(fixtures.findHost).toHaveBeenCalledWith("");
 		await type("environment-name-", "Travel Mac");
-		fixtures.adopted = a;
 		await act(async () => save().props.onPress());
-		expect(fixtures.shareHostName).toHaveBeenLastCalledWith("a");
 		expect(fixtures.save).toHaveBeenCalledWith({ ...a, id: "" }, expect.objectContaining({ machineName: "Travel Mac" }), "ios");
 		expect(fixtures.replace).toHaveBeenCalledWith("/settings/machine/unidentified");
 	});

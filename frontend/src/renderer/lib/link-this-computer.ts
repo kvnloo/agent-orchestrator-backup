@@ -62,7 +62,7 @@ export async function linkThisComputer(
 	}
 	const label = fitHostLabel(options.label ?? listedHost?.label ?? "") || fitHostLabel(rememberedComputerLabel(cloudBaseUrl, accountId, hostId)) || fitHostLabel(await aoBridge.remotes.computerName());
 	options.signal?.throwIfAborted();
-	await saveAccountRemoteHost(cloudBaseUrl, {
+	await saveAccountRemoteHost(cloudBaseUrl, accountId, {
 		hostId: issued.data.hostId,
 		label,
 		url: options.url ?? (options.label ? listedHost?.url : undefined),

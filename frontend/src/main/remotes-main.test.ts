@@ -630,14 +630,14 @@ describe("registerRemotesIpc", () => {
 			file, registry: new RemoteRegistry(async () => { throw new Error("unused"); }), requireAccount: signedIn, getAccountId: async () => account, identity: offline, probe: offline,
 			cloudRequest: async (method, path, options) => {
 				if (method === "GET") return { status: 200, body: JSON.stringify({ hosts: listed }) };
-				puts.push([path, options?.body]);
+				puts.push([path, options?.body, options?.account]);
 				account = switchTo || account;
 				return { status: 204, body: "" };
 			},
 		});
 		await expect(ipc.invoke("remotes:rename", url, ` ${"日".repeat(30)} `)).resolves.toBe(true);
 		const label = "日".repeat(21);
-		expect(puts).toEqual([["/api/cloud/v1/me/hosts/h_workbox", { label, url: "https://moved.example", token: "b".repeat(64) }]]);
+		expect(puts).toEqual([["/api/cloud/v1/me/hosts/h_workbox", { label, url: "https://moved.example", token: "b".repeat(64) }, TEST_ACCOUNT]]);
 		expect(JSON.parse(await readFile(file, "utf8")).remotes).toEqual([expect.objectContaining({ label, url, password: "pairing-password" })]);
 		expect(offline).not.toHaveBeenCalled();
 		listed = [];

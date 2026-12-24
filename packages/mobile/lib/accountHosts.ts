@@ -5,7 +5,7 @@ import { endpointKindForHost } from "./connectionFields";
 import { forgetPairedHost } from "./disconnect";
 import { noteRequestAnswered } from "./answeredRequests";
 import { endpointBaseUrl, type Endpoint } from "./endpoints";
-import { loadHosts, queueHostName, saveHost, type Host, type HostMetadata, type HostNaming } from "./hosts";
+import { loadHosts, queueHostName, saveHost, updateHost, type Host, type HostMetadata, type HostNaming } from "./hosts";
 import { isQuickTunnelHost } from "./staleTunnel";
 import { isAbortError, request } from "./request";
 
@@ -59,7 +59,8 @@ export function syncAccountHosts(account: Account): Promise<void> {
 	return promise;
 }
 
-export async function shareHostName(hostId: string): Promise<void> {
+/** Sends a new name to the account now. Without `hostId` the name was marked when it was saved. */
+export async function shareHostName(hostId?: string): Promise<void> {
 	const account = await loadAccount();
 	if (!account) return;
 	if (hostId) await queueHostName(hostId, account.id);
@@ -192,9 +193,11 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 				// fixed address goes beside the pairing's tunnel, not in its place:
 				// a listing the machine no longer updates, after a new password or
 				// a link to another account, keeps a fixed address nothing serves.
-				const endpoints = [address, ...existing.endpoints.filter((candidate) =>
+				const endpointsOf = (saved: HostMetadata) => [address, ...saved.endpoints.filter((candidate) =>
 					address.kind === "tunnel" && isQuickTunnelHost(address.host) ? candidate.kind !== "tunnel" : JSON.stringify(candidate) !== JSON.stringify(address))];
-				if (!nameCurrent || JSON.stringify(endpoints) !== JSON.stringify(existing.endpoints)) await saveHost({ ...existing, endpoints }, namingOf);
+				if (!nameCurrent || JSON.stringify(endpointsOf(existing)) !== JSON.stringify(existing.endpoints)) {
+					await updateHost(item.hostId, (saved) => ({ ...namingOf(saved), endpoints: endpointsOf(saved) }));
+				}
 				return;
 			}
 			// Connecting saves the machine's advertised routes beside the listed
@@ -202,12 +205,15 @@ async function performSync(account: Account, signal: AbortSignal, current: () =>
 			// to the listed address alone restarted the connection on every sync.
 			const routesCurrent = !!existing && existing.accountUserId === account.id && existing.token === item.token &&
 				existing.endpoints.some((candidate) => JSON.stringify(candidate) === JSON.stringify(address));
-			if (routesCurrent && nameCurrent) return;
+			if (routesCurrent) {
+				if (!nameCurrent) await updateHost(item.hostId, namingOf);
+				return;
+			}
 			await saveHost({
 				// The icon is a phone preference and survives rotated credentials and routes.
 				id: item.hostId, ...naming, platform: existing?.platform ?? "unknown",
 				appearance: existing?.appearance,
-				endpoints: routesCurrent ? existing.endpoints : [address], token: item.token,
+				endpoints: [address], token: item.token,
 				lastConnected: existing?.lastConnected ?? 0,
 				accountUserId: account.id,
 			} satisfies Host, namingOf);

@@ -167,6 +167,17 @@ export async function saveHost(host: Host, naming?: (saved: HostMetadata | undef
 	pairSavedChatMachines(savedConversationMachines(host));
 }
 
+/** Changes a saved machine's record as it is now, leaving its credentials and its other fields alone. */
+export async function updateHost(id: string, change: (saved: HostMetadata) => Partial<HostMetadata>): Promise<void> {
+	let moved = false;
+	await mutateStored((stored) => stored.map((host) => {
+		if (host.id !== id) return host;
+		const next = { ...host, ...change(host) };
+		moved = JSON.stringify(next.endpoints) !== JSON.stringify(host.endpoints);
+		return next;
+	}), () => { if (moved) endpointRevisions.set(id, hostEndpointRevision(id) + 1); });
+}
+
 /** Queued with the other credential writes: an edit rolling back its own
  * credentials can't restore an older token over this one. */
 export function updateHostToken(id: string, token: string, fallbackToken?: string): Promise<void> {
@@ -426,9 +437,11 @@ async function changeHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, change
 /**
  * Saves an edit of a machine read as `held` over the record it is now: one read
  * before it adopted an id lands on the adopted record, and one replaced by
- * another machine saved without an id changes nothing. The id it saved, or null.
+ * another machine saved without an id changes nothing. A name the edit left
+ * alone stays as saved now; a new one is marked for `accountId`. The id it
+ * saved, or null.
  */
-export async function saveHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, edited: Host): Promise<string | null> {
+export async function saveHeldHost(held: Pick<Host, "id" | "name" | "unidentifiedKey">, edited: Host, accountId?: string): Promise<string | null> {
 	const { token, fallbackToken, ...fields } = edited;
 	let id: string | null = null;
 	let previous: [string | undefined, string | undefined] | undefined;
@@ -446,7 +459,10 @@ export async function saveHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, e
 		];
 		await writeSecret(tokenKey(found), token);
 		await writeSecret(fallbackTokenKey(found), fallbackToken);
-		return stored.map((host) => host.id === found ? { ...fields, id: host.id, unidentifiedKey: host.unidentifiedKey, accountLabel: host.accountLabel, nameUnsentTo: host.nameUnsentTo } : host);
+		return stored.map((host) => host.id === found ? {
+			...fields, id: host.id, unidentifiedKey: host.unidentifiedKey, accountLabel: host.accountLabel,
+			...(edited.name === held.name ? { name: host.name, nameUnsentTo: host.nameUnsentTo } : { nameUnsentTo: accountId ?? host.nameUnsentTo }),
+		} : host);
 	}, undefined, async () => {
 		if (id === null || !previous) return;
 		await writeSecret(tokenKey(id), previous[0]);
@@ -458,11 +474,11 @@ export async function saveHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, e
 	return id;
 }
 
-/** renameHost for a machine read as `held` (see saveHeldHost). */
-export async function renameHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, name: string): Promise<string | null> {
+/** renameHost for a machine read as `held` (see saveHeldHost), marked in the same write to be sent to `accountId`. */
+export async function renameHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, name: string, accountId?: string): Promise<string | null> {
 	const trimmed = name.trim();
 	if (!trimmed) throw new AoError("HOST_NAME_EMPTY", "Machine name cannot be empty");
-	return changeHeldHost(held, (host) => ({ ...host, name: trimmed }));
+	return changeHeldHost(held, (host) => ({ ...host, name: trimmed, nameUnsentTo: accountId ?? host.nameUnsentTo }));
 }
 
 /** updateHostAppearance for a machine read as `held` (see saveHeldHost). */

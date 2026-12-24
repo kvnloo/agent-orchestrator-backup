@@ -444,13 +444,14 @@ it("renames this computer on the account, leaving its address, and keeps the nam
 	await waitFor(() => expect(fake.cloud.hosts.get(fake.HOST_ID)?.label).toBe("Renamed on a phone"));
 });
 
-it("keeps a name being typed while an earlier one saves, and drops a rename once another account signs in", async () => {
+it("saves names committed during a save in order, keeps one being typed, and drops a rename once another account signs in", async () => {
 	fake.post("/api/v1/mobile/enable");
 	Object.assign(fake.daemon, { linked: true, owner: "user_01JAO", tunnelHost: fake.FIXED });
 	fake.cloud.hosts.set(fake.HOST_ID, { label: "Dhruv’s Mac mini", url: `https://${fake.FIXED}:443`, token: fake.TOKEN });
 	let finishSave = () => {};
+	let puts = 0;
 	cloudBridge().request = async (input) => {
-		if (input.method === "PUT") await new Promise<void>((resolve) => { finishSave = resolve; });
+		if (input.method === "PUT") await new Promise<void>((resolve) => { puts++; finishSave = resolve; });
 		return fake.cloudRequest(input);
 	};
 	renderAccess();
@@ -463,16 +464,23 @@ it("keeps a name being typed while an earlier one saves, and drops a rename once
 	};
 	fireEvent.keyDown(await typeName("Studio"), { key: "Enter" });
 	await waitFor(() => expect(fake.tokenRequests).toHaveLength(1));
+	fireEvent.keyDown(await typeName("Garage"), { key: "Enter" });
+	fireEvent.keyDown(await typeName("Den"), { key: "Enter" });
 	const input = await typeName("Attic");
+	expect(fake.tokenRequests).toHaveLength(1);
 	finishSave();
-	expect(await screen.findByText("Reachable from anywhere as Studio.")).toBeVisible();
+	await waitFor(() => expect(fake.tokenRequests).toHaveLength(2));
+	expect(fake.cloud.hosts.get(fake.HOST_ID)?.label).toBe("Studio");
+	await waitFor(() => expect(puts).toBe(2));
+	finishSave();
+	expect(await screen.findByText("Reachable from anywhere as Den.")).toBeVisible();
 	expect(input).toHaveValue("Attic");
 
 	fake.account.abort();
 	fireEvent.keyDown(input, { key: "Enter" });
 	expect(await screen.findByRole("button", { name: "Edit Name" })).toBeVisible();
-	await waitFor(() => expect(screen.getByRole("button", { name: "Edit Name" })).toHaveTextContent("Studio"));
-	expect(fake.tokenRequests).toHaveLength(1);
+	await waitFor(() => expect(screen.getByRole("button", { name: "Edit Name" })).toHaveTextContent("Den"));
+	expect(fake.tokenRequests).toHaveLength(2);
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 

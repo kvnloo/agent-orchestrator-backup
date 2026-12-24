@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Host, HostNaming } from "./hosts";
+import type { Host, HostMetadata, HostNaming } from "./hosts";
 
 const saved = vi.hoisted(() => ({ hosts: [] as Host[], ignored: new Map<string, string>(), account: { id: "user-a", email: "person@example.com" } as { id: string; email: string } | null, unpaired: [] as string[], previous: null as { id: string; email: string } | null, beforeHostRead: undefined as (() => Promise<void>) | undefined, beforeSave: undefined as (() => void) | undefined }));
 vi.mock("@react-native-async-storage/async-storage", () => ({ default: {
@@ -21,6 +21,10 @@ vi.mock("./hosts", () => ({
 	saveHost: async (host: Host, naming?: (saved: Host | undefined) => HostNaming) => {
 		saved.beforeSave?.();
 		saved.hosts = [{ ...host, ...naming?.(saved.hosts.find((old) => old.id === host.id)) }, ...saved.hosts.filter((old) => old.id !== host.id)];
+	},
+	updateHost: async (id: string, change: (saved: HostMetadata) => Partial<HostMetadata>) => {
+		saved.beforeSave?.();
+		saved.hosts = saved.hosts.map((host) => host.id === id ? { ...host, ...change(host) } : host);
 	},
 	queueHostName: async (id: string, accountId: string) => { saved.hosts = saved.hosts.map((host) => host.id === id ? { ...host, nameUnsentTo: accountId } : host); },
 	removeHost: async (id: string) => { saved.hosts = saved.hosts.filter((host) => host.id !== id); },
@@ -267,18 +271,20 @@ it("keeps a rename the account did not take and sends it on a later sync", async
 	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
 });
 
-it.each(["user-a", undefined])("keeps a rename made while a sync saves an earlier one (account machine: %s)", async (accountUserId) => {
+it.each(["user-a", undefined])("keeps a rename and a connection edit made while a sync saves an earlier name (account machine: %s)", async (accountUserId) => {
 	const item = { ...host("h_00000000-0000-0000-0000-000000000018"), label: "MacBook" };
+	const typed: Endpoint = { kind: "lan", host: "192.168.1.43", port: 3011, secure: false };
 	const directory = directoryOf(item);
 	await syncAccountHosts(account);
 	saved.hosts = [{ ...saved.hosts[0]!, name: "Travel laptop", accountUserId }];
 	saved.beforeSave = () => {
 		saved.beforeSave = undefined;
-		saved.hosts = [{ ...saved.hosts[0]!, name: "Office laptop", nameUnsentTo: account.id }];
+		saved.hosts = [{ ...saved.hosts[0]!, name: "Office laptop", nameUnsentTo: account.id, token: "new-password", endpoints: [typed, ...saved.hosts[0]!.endpoints] }];
 	};
 	await shareHostName(item.hostId);
 	expect(directory.listed[0]?.label).toBe("Travel laptop");
-	expect(saved.hosts[0]).toMatchObject({ name: "Office laptop", nameUnsentTo: account.id });
+	expect(saved.hosts[0]).toMatchObject({ name: "Office laptop", nameUnsentTo: account.id, token: "new-password" });
+	expect(saved.hosts[0]?.endpoints).toContainEqual(typed);
 	await syncAccountHosts(account);
 	expect(directory.listed[0]?.label).toBe("Office laptop");
 	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
