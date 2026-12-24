@@ -189,13 +189,6 @@ export function updateHostToken(id: string, token: string, fallbackToken?: strin
 	return write;
 }
 
-/** Rename a pairing without rewriting its credential or discovered endpoints. */
-export async function renameHost(id: string, name: string): Promise<void> {
-	const trimmed = name.trim();
-	if (!trimmed) throw new AoError("HOST_NAME_EMPTY", "Machine name cannot be empty");
-	await mutateStored((stored) => stored.map((host) => host.id === id ? { ...host, name: trimmed } : host));
-}
-
 /** Marks a name chosen on this phone to be sent to the account on its next sync. */
 export async function queueHostName(id: string, accountId: string): Promise<void> {
 	await mutateStored((stored) => stored.map((host) => host.id === id ? { ...host, nameUnsentTo: accountId } : host));
@@ -474,7 +467,7 @@ export async function saveHeldHost(held: Pick<Host, "id" | "name" | "unidentifie
 	return id;
 }
 
-/** renameHost for a machine read as `held` (see saveHeldHost), marked in the same write to be sent to `accountId`. */
+/** Renames a machine read as `held` (see saveHeldHost), leaving its credential and endpoints; marked in the same write to be sent to `accountId`. */
 export async function renameHeldHost(held: Pick<Host, "id" | "unidentifiedKey">, name: string, accountId?: string): Promise<string | null> {
 	const trimmed = name.trim();
 	if (!trimmed) throw new AoError("HOST_NAME_EMPTY", "Machine name cannot be empty");

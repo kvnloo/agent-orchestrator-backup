@@ -13,7 +13,8 @@ const fixtures = vi.hoisted(() => ({
 	saveConfig: vi.fn(async () => {}),
 	saveHost: vi.fn(async () => {}),
 	setActiveHost: vi.fn(async () => {}),
-	renameHost: vi.fn(async () => {}),
+	saveHeldHost: vi.fn(async (): Promise<string | null> => "host-1"),
+	renameHeldHost: vi.fn(async (): Promise<string | null> => "host-1"),
 	openSettings: vi.fn(async () => {}),
 	announce: vi.fn(),
 	haptics: { success: vi.fn(), warning: vi.fn(), tap: vi.fn(), select: vi.fn() },
@@ -59,7 +60,8 @@ vi.mock("./config", () => ({
 	DEFAULT_CONFIG: { host: "", httpPort: "3011", muxPort: "14801", secure: false, password: "" },
 	saveConfig: fixtures.saveConfig,
 }));
-vi.mock("./hosts", () => ({ saveHost: fixtures.saveHost, setActiveHost: fixtures.setActiveHost, renameHost: fixtures.renameHost }));
+vi.mock("./hosts", () => ({ saveHost: fixtures.saveHost, setActiveHost: fixtures.setActiveHost, saveHeldHost: fixtures.saveHeldHost, renameHeldHost: fixtures.renameHeldHost }));
+vi.mock("./account", () => ({ loadAccount: async () => ({ id: "user-a", email: "person@example.com" }) }));
 vi.mock("./connectRuntime", () => ({ probeEndpoint: fixtures.probeEndpoint, probeIdentity: fixtures.probeIdentity }));
 vi.mock("./deviceTokenRuntime", () => ({ pairThisDevice: fixtures.pair }));
 vi.mock("./localNetworkStore", () => ({ setLocalNetworkConfirmed: vi.fn(async () => {}) }));
@@ -90,7 +92,7 @@ let renderer: ReactTestRenderer | undefined;
 
 beforeEach(() => {
 	fixtures.platform.OS = "ios";
-	for (const mock of [fixtures.ping, fixtures.probeIdentity, fixtures.probeEndpoint, fixtures.saveConfig, fixtures.saveHost, fixtures.setActiveHost, fixtures.renameHost, fixtures.announce]) mock.mockClear();
+	for (const mock of [fixtures.ping, fixtures.probeIdentity, fixtures.probeEndpoint, fixtures.saveConfig, fixtures.saveHost, fixtures.setActiveHost, fixtures.saveHeldHost, fixtures.renameHeldHost, fixtures.announce]) mock.mockClear();
 	fixtures.ping.mockImplementation(async () => ({}));
 	fixtures.probeEndpoint.mockImplementation(async () => ({ hostId: "host-1" }));
 });
@@ -339,6 +341,19 @@ describe("ManualConnectSheet on iOS", () => {
 		await type("manual-connect-password", "new");
 		await act(async () => confirm().props.onPress());
 		expect(onConnected).toHaveBeenCalledWith();
+		expect(fixtures.saveHeldHost).toHaveBeenLastCalledWith(paired, expect.objectContaining({ token: "new" }), undefined);
+		expect(fixtures.saveHost).not.toHaveBeenCalled();
+	});
+
+	it("marks an edited name for the account, and says when the machine is no longer saved", async () => {
+		fixtures.saveHeldHost.mockResolvedValueOnce(null);
+		const { onConnected } = render({ editingHost: paired });
+		await type("manual-connect-name", "Desk Mac");
+		await type("manual-connect-password", "new");
+		await act(async () => confirm().props.onPress());
+		expect(fixtures.saveHeldHost).toHaveBeenLastCalledWith(paired, expect.objectContaining({ name: "Desk Mac" }), "user-a");
+		expect(onConnected).not.toHaveBeenCalled();
+		expect(connectionFooterText()).toBe("This machine changed since its page opened. Go back and open it again.");
 	});
 
 	// Each step waits out its own 12 s bound on an address that never answers:

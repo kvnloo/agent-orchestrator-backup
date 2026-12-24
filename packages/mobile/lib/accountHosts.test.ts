@@ -306,6 +306,21 @@ it("leaves a scanned machine's older name alone until the account renames it, an
 	expect(directory.puts).toEqual([{ ...item, label: "Desk Mac" }]);
 });
 
+it("never sends another account a name it did not get from this phone", async () => {
+	const item = { ...host("h_00000000-0000-0000-0000-000000000019"), label: "Work Mac" };
+	const directory = directoryOf(item);
+	const machine = { id: item.hostId, name: "Desk", accountLabel: "Studio", nameUnsentTo: "user-b", platform: "darwin", token: "original-password", lastConnected: 0, endpoints: [] };
+	saved.hosts = [machine];
+	await syncAccountHosts(account);
+	expect(saved.hosts[0]).toMatchObject({ name: "Work Mac", accountLabel: "Work Mac" });
+	expect(saved.hosts[0]?.nameUnsentTo).toBeUndefined();
+
+	saved.hosts = [{ ...machine, accountLabel: undefined }];
+	await syncAccountHosts(account);
+	expect(saved.hosts[0]).toMatchObject({ name: "Desk", nameUnsentTo: "user-b" });
+	expect(directory.puts).toEqual([]);
+});
+
 it("keeps a long name whole on the phone and sends the part AO Cloud can store", async () => {
 	const item = { ...host("h_00000000-0000-0000-0000-000000000019"), label: "MacBook" };
 	const directory = directoryOf(item);

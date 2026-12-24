@@ -77,7 +77,7 @@ function syncedName(existing: HostMetadata | undefined, listed: string, accountI
 	}
 	// Without a tracked label, only an account machine's name may be a stale copy.
 	const renamed = existing.accountLabel === undefined ? Boolean(existing.accountUserId) : existing.accountLabel !== label;
-	return { name: renamed ? label : existing.name, accountLabel: label };
+	return renamed ? { name: label, accountLabel: label, nameUnsentTo: undefined } : { name: existing.name, accountLabel: label, nameUnsentTo: existing.nameUnsentTo };
 }
 
 async function syncFetch(url: string, init: RequestInit, timeoutMs: number, signal: AbortSignal): Promise<{ ok: boolean; status: number; body: unknown }> {
