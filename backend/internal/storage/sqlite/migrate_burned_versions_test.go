@@ -380,6 +380,7 @@ var shippedMigrations = map[int64]string{
 	20261223150657288: "20261223150657288_session_search_stamp_indexes.sql",
 	20261224060000000: "20261224060000000_allow_freebuff_harness.sql",
 	20261224100449762: "20261224100449762_switch_continue_outcomes.sql",
+	20261224144628000: "20261224144628000_limit_agent_fallback_changed_at.sql",
 }
 
 // burnedVersion reports version numbers that must never be (re)used: they
