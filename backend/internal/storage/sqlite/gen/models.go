@@ -1078,6 +1078,7 @@ type SessionInterfaceTransitionMessage struct {
 	ClientMessageID string
 	SenderSessionID string
 	AuthoredByUser  bool
+	SenderName      string
 }
 
 type SessionNumFloor struct {
