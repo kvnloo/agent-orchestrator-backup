@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { ConversationItem } from "./types";
 import { createSentRoomLift } from "./sentRoomLift";
-import { atTail, beforeOlderRowsMounted, followsAfterRest, nearsOlderHistory, OLDER_LANDING_STALE_MS, openingRow, personSettles, releaseAfterLanding, RESUME_SLOP, TAIL_SLOP, visibleContentAnchor } from "./timelineScroll";
+import { atTail, beforeOlderRowsMounted, followsAfterRest, matchesSend, nearsOlderHistory, OLDER_LANDING_STALE_MS, openingRow, personSettles, releaseAfterLanding, RESUME_SLOP, TAIL_SLOP, visibleContentAnchor } from "./timelineScroll";
 
 const metrics = (offset: number) => ({ contentOffset: { x: 0, y: offset }, contentSize: { width: 390, height: 3000 }, layoutMeasurement: { width: 390, height: 800 } });
 
@@ -256,5 +257,15 @@ describe("the room the keyboard covers", () => {
 		stop();
 		room.setBlank(300);
 		expect(heard).toEqual([380]);
+	});
+});
+
+describe("matchesSend", () => {
+	it("tells a send without a key by its text, so another device's message does not stand for it", () => {
+		const anchor = { conversationId: "c", after: 4, at: 0, kind: "send" as const, sentText: "fix it " };
+		const message = (text: string, sequence = 5) => ({ kind: "message", role: "user", origin: "human", id: "m", sequence, text }) as ConversationItem;
+		expect(matchesSend(message("something else"), anchor)).toBe(false);
+		expect(matchesSend(message("fix it", 4), anchor)).toBe(false);
+		expect(matchesSend(message("fix it"), anchor)).toBe(true);
 	});
 });
