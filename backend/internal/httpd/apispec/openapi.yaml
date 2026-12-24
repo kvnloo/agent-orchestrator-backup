@@ -41556,7 +41556,6 @@ components:
             them; an empty list turns the switch off.
           items:
             type: string
-          maxItems: 8
           type: array
       required:
       - agents
