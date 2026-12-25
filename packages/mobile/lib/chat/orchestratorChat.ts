@@ -11,7 +11,8 @@
 import { botReplyOf } from "./botMentions";
 import { activityStepLabel } from "../../../shared/chat/activity-summary";
 import { workingPhrase, type WorkingPhrase } from "../../../shared/orchestrator/working-phrase";
-import type { ControllerState, ConversationActivity, ConversationItem, ConversationTurn } from "./types";
+import type { OrchestratorChat } from "./orchestratorChatContext";
+import type { ControllerState, ConversationActivity, ConversationItem, ConversationSnapshot, ConversationTurn } from "./types";
 
 export const ORCHESTRATOR_MESSAGE_EVENT = "orchestrator_message";
 
@@ -221,6 +222,12 @@ export function orchestratorV2Items(items: readonly ConversationItem[], turns: r
 		return [{ kind: "message", id: item.id, turnId: item.turnId, sequence: item.sequence, revision: item.revision, role: "assistant", origin: "provider", text: "", streaming: false, createdAt: item.createdAt }];
 	});
 	return list.length === shown.length ? shown : list;
+}
+
+/** A chat's items as its timeline shows them, given what the chat screen says of its orchestrator. */
+export function orchestratorChatItems(items: ConversationItem[], snapshot: Pick<ConversationSnapshot, "items" | "turns">, chat: Pick<OrchestratorChat, "v2" | "hidesWakes" | "hadOrchestrator">): ConversationItem[] {
+	const tailV2 = chat.v2 || Boolean(chat.hidesWakes);
+	return tailV2 || chat.hadOrchestrator ? orchestratorV2Items(items, snapshot.turns, tailV2, snapshot.items) : items;
 }
 
 /** A turn that is only the orchestrator's message: drawn as that message, without the turn's status and actions. */
