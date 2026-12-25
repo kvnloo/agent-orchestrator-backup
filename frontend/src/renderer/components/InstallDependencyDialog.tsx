@@ -139,6 +139,9 @@ export function useInstallRunner(onSucceeded: () => void, telemetry?: () => Inst
 			})();
 		}, POLL_INTERVAL_MS);
 	};
+	const pollFnRef = useRef(poll);
+	pollFnRef.current = poll;
+	const startingRef = useRef(false);
 
 	// GET doubles as a safe install-plan preview. In particular, Linux returns
 	// Unsupported plus the exact sudo command, so the renderer can show manual
@@ -152,6 +155,11 @@ export function useInstallRunner(onSucceeded: () => void, telemetry?: () => Inst
 			});
 			if (error || !data) return;
 			setPreviews((current) => ({ ...current, [nextTarget]: data as InstallJobWithNotice }));
+			if (isActiveInstallJob(data) && !startingRef.current && pollRef.current === null) {
+				setTarget(nextTarget);
+				setJob(data as InstallJobWithNotice);
+				pollFnRef.current(nextTarget);
+			}
 		} catch {
 			// The requirements gate remains usable if plan inspection fails. The
 			// POST action will still surface its own concrete error when selected.
@@ -160,7 +168,6 @@ export function useInstallRunner(onSucceeded: () => void, telemetry?: () => Inst
 		}
 	}, [hostId]);
 
-	const startingRef = useRef(false);
 	const start = async (nextTarget: InstallTarget) => {
 		// One install request at a time: a second click before the daemon answers does nothing.
 		if (startingRef.current) return;
