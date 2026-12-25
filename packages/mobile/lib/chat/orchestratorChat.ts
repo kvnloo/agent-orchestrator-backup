@@ -224,9 +224,16 @@ export function orchestratorV2Items(items: readonly ConversationItem[], turns: r
 	return list.length === shown.length ? shown : list;
 }
 
+const WAKE_KEY = /^Wake key: wk_/m;
+
+/** Something only V2 writes is loaded: a V1/V2 line, a wake, a [digest] reply or a message to the user. */
+function hasV2Items(items: readonly ConversationItem[]): boolean {
+	return items.some((item) => orchestratorEraMarker(item) !== undefined || isOrchestratorMessage(item) || isDigestReply(item) || (isDaemonLead(item) && item.kind === "message" && WAKE_KEY.test(item.text)));
+}
+
 /** A chat's items as its timeline shows them, given what the chat screen says of its orchestrator. */
-export function orchestratorChatItems(items: ConversationItem[], snapshot: Pick<ConversationSnapshot, "items" | "turns">, chat: Pick<OrchestratorChat, "v2" | "hidesWakes" | "hadOrchestrator">): ConversationItem[] {
-	const tailV2 = chat.v2 || Boolean(chat.hidesWakes);
+export function orchestratorChatItems(items: ConversationItem[], snapshot: Pick<ConversationSnapshot, "items" | "turns">, chat: Pick<OrchestratorChat, "v2" | "hidesWakes" | "boundaryPending" | "hadOrchestrator">): ConversationItem[] {
+	const tailV2 = chat.v2 || Boolean(chat.hidesWakes && (!chat.boundaryPending || hasV2Items(snapshot.items)));
 	return tailV2 || chat.hadOrchestrator ? orchestratorV2Items(items, snapshot.turns, tailV2, snapshot.items) : items;
 }
 

@@ -896,23 +896,28 @@ export function ChatSessionScreen({ session: boardSession, justMade = false }: {
 	const linked = linkHealth === "ok" || linkHealth === "slow";
 	const markable = hidesWakes && !orchestratorLink?.identity?.chatUnsupported && !justMade && !terminated && linked && !isCloudHost(currentHostId) ? orchestratorLink?.projectId : undefined;
 	const marked = useRef("");
+	const [boundaryKnownFor, setBoundaryKnownFor] = useState("");
 	useEffect(() => {
 		if (!config || !markable || marked.current === session.id) return;
 		marked.current = session.id;
-		ensureOrchestratorChat(config, markable).catch(() => { marked.current = ""; });
-	}, [config, markable, session.id]);
+		ensureOrchestratorChat(config, markable)
+			.then(() => refreshConversation())
+			.then(() => setBoundaryKnownFor(session.id))
+			.catch(() => { marked.current = ""; });
+	}, [config, markable, refreshConversation, session.id]);
 	const waitsOnAgents = useWaitsOnAgents(orchestratorFace && orchestratorLink, conversation.snapshot);
 	const orchestratorChat = useMemo(() => ({
 		on: orchestratorOn || hidesWakes,
 		v2: Boolean(orchestratorLink) && orchestratorV2,
 		hidesWakes,
+		boundaryPending: boundaryKnownFor !== session.id,
 		tint: faceLook ? botBubbleHex(faceLook, scheme) : undefined,
 		face: faceName !== undefined && faceLook && faceCharacter ? { name: faceName, look: faceLook, character: faceCharacter } : undefined,
 		hadOrchestrator: orchestratorOn && !orchestratorV2 && Boolean(orchestratorLink?.identity),
 		settingUp,
 		waitsOnAgents,
 		lookOf: (projectId: string) => bots?.find((bot) => bot.projectId === projectId)?.look,
-	}), [orchestratorLink, orchestratorOn, orchestratorV2, hidesWakes, faceName, faceLook, faceCharacter, scheme, settingUp, waitsOnAgents, bots]);
+	}), [orchestratorLink, orchestratorOn, orchestratorV2, hidesWakes, boundaryKnownFor, session.id, faceName, faceLook, faceCharacter, scheme, settingUp, waitsOnAgents, bots]);
 	// The composer's view of the conversation: unchanged while a reply streams,
 	// so the composer does not re-render with every word (see composerSnapshot).
 	const sentTurnId = startupView?.openingTurnId ?? wakingTurnId(conversation.snapshot, wakingId);

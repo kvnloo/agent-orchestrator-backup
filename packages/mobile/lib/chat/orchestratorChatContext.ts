@@ -8,6 +8,8 @@ export type OrchestratorChat = {
 	v2: boolean;
 	/** The orchestrator's machine runs V2, whatever the experiment says: wake turns and [digest] replies are hidden. */
 	hidesWakes?: boolean;
+	/** The machine has not yet said where the chat's V2 stretch starts. */
+	boundaryPending?: boolean;
 	/** The person's bubble colour in its chat (the orchestrator's, darkened for white text), when it has one. */
 	tint?: string;
 	/**
