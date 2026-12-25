@@ -102,21 +102,23 @@ const TableBlock = memo(function TableBlock({ firstRow, numeric, rows, widths }:
  * A CSV or TSV file's rendered view: the first row is the header, and clicking
  * a header sorts by that column (ascending, descending, then file order).
  */
-export function TableFileView({ content, path }: { content: string; path: string }) {
+export function TableFileView({ content, cut = false, path }: { content: string; cut?: boolean; path: string }) {
 	const { t } = useTranslation();
 	const [sort, setSort] = useState<TableSort | null>(null);
 	const screenReader = useScreenReader();
 	// Numeric columns right-align so their digits line up.
-	const { header, rows, numeric } = useMemo(() => delimitedTable(content, path), [content, path]);
-	const widths = useMemo(() => screenReader ? null : columnWidths(header, rows), [header, rows, screenReader]);
-	const blocks = useMemo(() => rowBlocks(sortTableRows(rows, numeric, sort, collator.compare)), [numeric, rows, sort]);
+	const parsed = useMemo(() => delimitedTable(content, path, cut), [content, cut, path]);
+	const parsedWidths = useMemo(() => screenReader ? null : columnWidths(parsed.header, parsed.rows), [parsed, screenReader]);
+	const blocks = useMemo(() => rowBlocks(sortTableRows(parsed.rows, parsed.numeric, sort, collator.compare)), [parsed, sort]);
+	const table = useMemo(() => ({ ...parsed, blocks, widths: parsedWidths }), [blocks, parsed, parsedWidths]);
 	// The first block paints at once; the rest render in steps that leave the window responsive.
-	const drawn = useDeferredValue(blocks, blocks.slice(0, 1));
+	const drawn = useDeferredValue(table, blocks.length > 1 ? { ...table, blocks: blocks.slice(0, 1) } : table);
+	const { header, numeric, rows, widths } = drawn;
 
-	if (header.length === 0) return <PanelMessage>{t("files.emptyTable")}</PanelMessage>;
+	if (parsed.header.length === 0) return <PanelMessage>{t("files.emptyTable")}</PanelMessage>;
 	const toggleSort = (column: number) => setSort((current) => nextTableSort(current, column));
 	return (
-		<div className={cn("p-3", widths && "@container")} data-selection-feedback="" data-file-drawing={drawn === blocks ? undefined : ""} data-table-sorted={sort ? "" : undefined}>
+		<div className={cn("p-3", widths && "@container")} data-selection-feedback="" data-file-drawing={drawn === table ? undefined : ""} data-table-sorted={sort ? "" : undefined}>
 			<Table aria-rowcount={rows.length + 1} className={cn("text-xs", widths && "block")} role="table" style={widths?.table}>
 				<TableHeader className={widths ? "block" : undefined} role="rowgroup">
 					<TableRow aria-rowindex={1} className={cn(widths && ROW_LAYOUT, "hover:bg-transparent")} role="row">
@@ -137,7 +139,7 @@ export function TableFileView({ content, path }: { content: string; path: string
 						})}
 					</TableRow>
 				</TableHeader>
-				{drawn.map((block, index) => <TableBlock firstRow={index * BLOCK_ROWS + 2} key={index} numeric={numeric} rows={block} widths={widths} />)}
+				{drawn.blocks.map((block, index) => <TableBlock firstRow={index * BLOCK_ROWS + 2} key={index} numeric={numeric} rows={block} widths={widths} />)}
 			</Table>
 		</div>
 	);
