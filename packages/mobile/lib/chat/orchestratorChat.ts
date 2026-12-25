@@ -226,14 +226,25 @@ export function orchestratorV2Items(items: readonly ConversationItem[], turns: r
 
 const WAKE_KEY = /^Wake key: wk_/m;
 
-/** Something only V2 writes is loaded: a V1/V2 line, a wake, a [digest] reply or a message to the user. */
-function hasV2Items(items: readonly ConversationItem[]): boolean {
-	return items.some((item) => orchestratorEraMarker(item) !== undefined || isOrchestratorMessage(item) || isDigestReply(item) || (isDaemonLead(item) && item.kind === "message" && WAKE_KEY.test(item.text)));
+/**
+ * Where V2 is known to have started before the machine marks it: the turn of the
+ * first item only V2 writes (a wake, a [digest] reply, a message to the user).
+ * A V1/V2 line already says it for the whole list.
+ */
+function knownV2Start(items: readonly ConversationItem[]): number {
+	if (items.some((item) => orchestratorEraMarker(item) !== undefined)) return 0;
+	const first = items.find((item) => isOrchestratorMessage(item) || isDigestReply(item) || (isDaemonLead(item) && item.kind === "message" && WAKE_KEY.test(item.text)));
+	if (!first) return items.length;
+	return items.findIndex((item) => item === first || (first.turnId !== undefined && item.turnId === first.turnId));
 }
 
 /** A chat's items as its timeline shows them, given what the chat screen says of its orchestrator. */
 export function orchestratorChatItems(items: ConversationItem[], snapshot: Pick<ConversationSnapshot, "items" | "turns">, chat: Pick<OrchestratorChat, "v2" | "hidesWakes" | "boundaryPending" | "hadOrchestrator">): ConversationItem[] {
-	const tailV2 = chat.v2 || Boolean(chat.hidesWakes && (!chat.boundaryPending || hasV2Items(snapshot.items)));
+	if (!chat.v2 && chat.hidesWakes && chat.boundaryPending) {
+		const start = knownV2Start(items);
+		return start === items.length ? items : [...items.slice(0, start), ...orchestratorV2Items(items.slice(start), snapshot.turns, true, snapshot.items)];
+	}
+	const tailV2 = chat.v2 || Boolean(chat.hidesWakes);
 	return tailV2 || chat.hadOrchestrator ? orchestratorV2Items(items, snapshot.turns, tailV2, snapshot.items) : items;
 }
 

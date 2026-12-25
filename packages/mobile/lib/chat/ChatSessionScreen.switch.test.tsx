@@ -771,8 +771,8 @@ describe("An orchestrator's wakes on its chat screen", () => {
 		said("wake", "t3", "user", "automation", wake), said("reply", "t3", "assistant", "provider", "PR 12 needs you."),
 		{ kind: "activity", id: "tell", turnId: "t3", activityKind: "system", summary: "PR 12 needs you.", detail: { event: "orchestrator_message", orchestratorMessage: { kind: "tell", text: "PR 12 needs you." } } },
 	].map((item, sequence) => ({ ...item, sequence }));
-	const open = async (session = project) => {
-		fixtures.conversation = { ...fixtures.conversation, snapshot: { ...fixtures.conversation.snapshot, items, turns: ["t1", "t2", "t3"].map((id) => ({ id, state: "completed" })) } };
+	const open = async (session = project, list: { id: string }[] = items) => {
+		fixtures.conversation = { ...fixtures.conversation, snapshot: { ...fixtures.conversation.snapshot, items: list, turns: ["t0", "t1", "t2", "t3"].map((id) => ({ id, state: "completed" })) } };
 		await act(async () => { renderer = create(<ChatSessionScreen session={session} />); });
 		const { shown, chat } = find("ChatTimeline")[0].props;
 		return { shown: shown.map((item: { id: string }) => item.id), chat };
@@ -795,24 +795,30 @@ describe("An orchestrator's wakes on its chat screen", () => {
 
 	it("keep a V1 history whole until the computer marks where V2 starts", async () => {
 		fixtures.orchestratorMode = "v2";
-		const mark = Promise.withResolvers<{ state: string }>();
-		fixtures.ensureChat.mockReturnValueOnce(mark.promise);
+		vi.useFakeTimers();
+		fixtures.ensureChat.mockResolvedValueOnce({ state: "waiting" }).mockRejectedValueOnce(new Error("offline"));
 		const history = [said("report", "t1", "user", "automation", "Worker finished"), said("summary", "t1", "assistant", "provider", "The worker is done.")].map((item, sequence) => ({ ...item, sequence }));
 		const chat = (list: unknown[]) => ({ ...fixtures.conversation, snapshot: { ...fixtures.conversation.snapshot, items: list, turns: [{ id: "t1", state: "completed" }] } });
 		const shown = () => find("ChatTimeline")[0].props.shown.map((item: { id: string }) => item.id);
 		fixtures.conversation = chat(history);
 		await act(async () => { renderer = create(<ChatSessionScreen session={project} />); });
 		expect(shown()).toEqual(["report", "summary"]);
+		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+		expect(fixtures.ensureChat).toHaveBeenCalledTimes(2);
+		expect(shown()).toEqual(["report", "summary"]);
 		fixtures.conversation = chat([...history, { kind: "activity", id: "line", sequence: 2, activityKind: "system", detail: { event: "orchestrator.v2" } }]);
-		await act(async () => { mark.resolve({ state: "ready" }); });
-		await act(async () => { renderer!.update(<ChatSessionScreen session={{ ...project }} />); });
+		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+		expect(find("ChatTimeline")[0].props.chat.boundaryPending).toBe(false);
 		expect(shown()).toEqual(["report", "summary", "line"]);
+		await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+		expect(fixtures.ensureChat).toHaveBeenCalledTimes(3);
 	});
 
-	it("are hidden before the computer answers", async () => {
+	it("are hidden before the computer answers, and the V1 turns above them are not", async () => {
 		fixtures.orchestratorMode = "v2";
 		fixtures.ensureChat.mockReturnValueOnce(new Promise(() => {}));
-		expect((await open()).shown).toEqual(["ask", "answer", "tell"]);
+		const history = [said("report", "t0", "user", "automation", "Worker finished"), said("summary", "t0", "assistant", "provider", "The worker is done.")];
+		expect((await open(project, [...history, ...items])).shown).toEqual(["report", "summary", "ask", "answer", "tell"]);
 	});
 
 	it("leave a worker's chat on a V2 computer as it is", async () => {
