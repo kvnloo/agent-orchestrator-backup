@@ -21,6 +21,12 @@ const KEYS = [
 	"tray.more",
 	"tray.show",
 	"tray.quit",
+	"quitConfirm.title",
+	"quitConfirm.stopsWork",
+	"quitConfirm.unknown",
+	"quitConfirm.quit",
+	"confirm.cancel",
+	"backgroundTasks.title",
 	"zone.merge",
 	"zone.action",
 	// Not tray text: the main process names the first-run browser profile.
