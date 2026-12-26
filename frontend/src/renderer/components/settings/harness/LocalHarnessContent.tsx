@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, CircleArrowUp, LoaderCircle, TriangleAlert } from "@/components/app-icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -223,18 +223,25 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 			queryKey: ["agent-model-revalidation", hostId ?? LOCAL_HOST, agentId, "settings-open"],
 			staleTime: 0,
 			retry: false,
-			queryFn: async () => {
+			queryFn: async ({ signal }) => {
 				await queryClient.prefetchQuery(options);
-				const catalog = await refreshAgentModels(agentId, "", hostId, true);
-				if (catalog) queryClient.setQueryData(options.queryKey, catalog);
+				signal.throwIfAborted();
+				const snapshot = queryClient.getQueryData(options.queryKey);
+				const current = () => !signal.aborted && mountedRef.current && selectedAgentRef.current === agentId
+					&& queryClient.getQueryData(options.queryKey) === snapshot;
+				try {
+					const catalog = await refreshAgentModels(agentId, "", hostId, true);
+					if (catalog && current()) queryClient.setQueryData(options.queryKey, catalog);
+				} catch (error) {
+					if (!current() || !snapshot || isCancelledError(error) || (error instanceof Error && error.name === "AbortError")) return false;
+					queryClient.setQueryData(options.queryKey, {
+						...snapshot,
+						refreshError: error instanceof Error ? error.message : t("settings.harness.models.loadFailed"),
+					});
+				}
 				return true;
 			},
-		}).catch((error: unknown) => {
-			queryClient.setQueryData<components["schemas"]["AgentModelsResponse"]>(options.queryKey, (cached) => cached ? {
-				...cached,
-				refreshError: error instanceof Error ? error.message : t("settings.harness.models.loadFailed"),
-			} : cached);
-		});
+		}).catch(() => undefined);
 	};
 	useEffect(() => {
 		const agentId = modelsRefreshPending.current;
@@ -378,6 +385,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		const detail = detailRef.current;
 		if (!detail) return;
 		focusPrimaryActionRef.current = false;
+		if (detail.querySelector("[data-settings-inline-edit] :focus")) return;
 		// No scrollIntoView: the open page always fills the dialog, whose body does not
 		// scroll, and scrolling it anyway shifts the page up with no way back.
 		const primaryAction = detail.querySelector<HTMLElement>("[data-harness-primary-action]:not(:disabled)");
@@ -668,43 +676,39 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 
 	startAuthRef.current = startAuth;
 
-	const checkAuth = useCallback(async (
-		agentId: AgentId,
-		{ fresh = false }: { fresh?: boolean } = {},
-	): Promise<AgentAuthProbeResult | undefined> => {
-		const existing = authChecksInFlight.current.get(agentId);
-		if (existing && !fresh) return existing;
+	const checkAuth = useCallback(async (agentId: AgentId, purpose: "login" | "display" = "display") => {
+		const checks = authChecksInFlight.current;
+		const existing = checks.get(agentId);
 		setCheckingAuth((current) => current.includes(agentId) ? current : [...current, agentId]);
-		const check = (async () => {
-			if (existing) await existing;
-			try {
-				const result = await probeAgentAuth(agentId, hostId);
-				// The probe also makes the daemon rediscover this agent's model
-				// catalogs; drop the renderer's copies so a stale login error in
-				// an open composer or picker clears without a manual refresh.
-				void invalidateAgentModelCatalogs(queryClient, agentId, hostId);
-				const readiness = await ensureAgentReadiness([agentId], "display", hostId);
-				cacheAgentReadiness(queryClient, readiness, hostId);
-				setAuthCheckErrors((current) => ({ ...current, [agentId]: undefined }));
-				return result;
-			} catch (error) {
-				const reason = error instanceof AgentCheckError ? error.message : "Authentication verification request could not complete. Check the selected host connection and try again.";
-				setAuthCheckErrors((current) => ({ ...current, [agentId]: `${new Date().toISOString()} · ${reason}` }));
-				return undefined;
-			}
-		})();
-		authChecksInFlight.current.set(agentId, check);
-		const finishCheck = () => {
-			if (authChecksInFlight.current.get(agentId) === check) {
-				authChecksInFlight.current.delete(agentId);
-				setCheckingAuth((current) => current.filter((id) => id !== agentId));
-			}
+		const failed = (error: unknown) => {
+			if (checks.get(agentId) !== probe) return;
+			const reason = error instanceof AgentCheckError ? error.message : "Authentication verification request could not complete. Check the selected host connection and try again.";
+			setAuthCheckErrors((current) => ({ ...current, [agentId]: `${new Date().toISOString()} · ${reason}` }));
+			return undefined;
 		};
-		void check.then(finishCheck, finishCheck);
-		return check;
+		const probe: Promise<AgentAuthProbeResult | undefined> = (async () => {
+			if (existing) await existing;
+			return probeAgentAuth(agentId, hostId);
+		})().catch(failed);
+		checks.set(agentId, probe);
+		const display = probe.then(async (result) => {
+			if (!result || checks.get(agentId) !== probe) return undefined;
+			void invalidateAgentModelCatalogs(queryClient, agentId, hostId);
+			const readiness = await ensureAgentReadiness([agentId], "display", hostId);
+			if (checks.get(agentId) !== probe) return undefined;
+			cacheAgentReadiness(queryClient, readiness, hostId);
+			setAuthCheckErrors((current) => ({ ...current, [agentId]: undefined }));
+			return result;
+		}).catch(failed).finally(() => {
+			if (checks.get(agentId) !== probe) return;
+			checks.delete(agentId);
+			setCheckingAuth((current) => current.filter((id) => id !== agentId));
+		});
+		const result = await probe;
+		return purpose === "login" && result?.agent.authStatus === "authorized" ? result : display;
 	}, [hostId, queryClient]);
 
-	checkAuthRef.current = (agentId) => checkAuth(agentId, { fresh: true });
+	checkAuthRef.current = checkAuth;
 
 	// Reads the accounts again, so the CLI login's row shows a sign-in that just
 	// changed, and returns whether the CLI is logged in by any method, an API
@@ -721,6 +725,8 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 	// The computer's own login for this agent, as the saved-accounts list names it:
 	// a chat waiting on another account is not fixed by the CLI's login.
 	const cliAccountId = useCallback(async (agentId: AgentId): Promise<string | undefined> => {
+		const waiting = useUiStore.getState().loginReturn;
+		if (waiting?.agentId !== agentId || (!waiting.accountPending && !waiting.accountId)) return undefined;
 		const provider = hostId ? null : agentAccountProviderFor(agentId);
 		if (!provider) return undefined;
 		const accounts = queryClient.getQueryData<Awaited<ReturnType<typeof fetchAgentAccounts>>>(agentAccountsQueryKeyFor())
@@ -757,12 +763,12 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 			}
 			return authWorkflowSucceeded(workflow, candidate?.agent?.authStatus);
 		};
-		let result = await checkAuth(workflow.agentId, { fresh: true });
+		let result = await checkAuth(workflow.agentId, signingIn ? "login" : "display");
 		let done = await completed(result);
 		for (let attempt = 1; attempt < attempts && !done; attempt++) {
 			await new Promise((resolve) => window.setTimeout(resolve, AUTH_VERIFY_RETRY_MS));
 			if (authWorkflowRef.current?.terminal.handleId !== workflow.terminal.handleId) return;
-			result = await checkAuth(workflow.agentId, { fresh: true });
+			result = await checkAuth(workflow.agentId, signingIn ? "login" : "display");
 			done = await completed(result);
 		}
 		if (authWorkflowRef.current?.terminal.handleId !== workflow.terminal.handleId) return;
@@ -865,7 +871,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		try {
 			await closeAuthTerminal(workflow.terminal.handleId, hostId);
 			void queryClient.invalidateQueries({ queryKey: shellKey });
-			await checkAuth(workflow.agentId, { fresh: true });
+			await checkAuth(workflow.agentId);
 			if (authWorkflowRef.current?.terminal.handleId === workflow.terminal.handleId) {
 				authWorkflowRef.current = null;
 				setAuthWorkflow(null);
@@ -897,7 +903,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 				await closeAuthTerminal(handleId, hostId);
 				setAuthWorkflow((current) => current?.terminal.handleId === handleId ? { ...current, phase: "timed_out", reason: t("settings.harness.authTimedOut") } : current);
 				void queryClient.invalidateQueries({ queryKey: shellKey });
-				await checkAuth(authWorkflow.agentId, { fresh: true });
+				await checkAuth(authWorkflow.agentId);
 			} catch (error) {
 				setAuthWorkflow((current) => current?.terminal.handleId === handleId ? { ...current, phase: "cleanup_failed", reason: error instanceof Error ? error.message : t("settings.harness.authFailed") } : current);
 			}
@@ -980,14 +986,15 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 				onVerify={async (methodId) => {
 					if (methodId.startsWith("env_")) {
 						// A saved key proves local configuration, never provider acceptance.
-						await checkAuth(agentId, { fresh: true }).catch(() => undefined);
+						await checkAuth(agentId);
 						return "configured";
 					}
 					for (let attempt = 0; attempt < AUTH_VERIFY_ATTEMPTS; attempt++) {
 						if (attempt) await new Promise((resolve) => window.setTimeout(resolve, AUTH_VERIFY_RETRY_MS));
 						if (!mountedRef.current || uiLoginAgentRef.current !== agentId) return false;
-						const result = await checkAuth(agentId, { fresh: true });
+						const result = await checkAuth(agentId, "login");
 						const cliLoggedIn = await refreshCliLogin(agentId);
+						if (!mountedRef.current || uiLoginAgentRef.current !== agentId) return false;
 						if (cliLoginOnOwnRow(agentId) ? cliLoggedIn === true : result?.agent?.authStatus === "authorized") {
 							// A chat turn that sent the user here to log in gets them back.
 							useUiStore.getState().completeLoginReturn(agentId, hostId, await cliAccountId(agentId));
@@ -1068,9 +1075,10 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 	return (
 		<>
 			{installers.error || authPlans.error || agents.error || jobs.error ? (
-				<div className="flex items-center gap-2 rounded-md border border-error/30 bg-error/10 px-3 py-2 text-xs text-error">
+				<div role="alert" className="flex items-center gap-2 rounded-md border border-error/30 bg-error/10 px-3 py-2 text-xs text-error">
 					<TriangleAlert className="size-icon-md" aria-hidden="true" />
-					{jobs.error instanceof Error ? jobs.error.message : t("settings.harness.loadFailed")}
+					{jobs.error instanceof Error ? jobs.error.message : authPlans.isError && !agents.error && !installers.error ? t("settings.harness.loginUnknown") : t("settings.harness.loadFailed")}
+					{authPlans.isError && <Button type="button" size="sm" variant="ghost" disabled={authPlans.isFetching} onClick={() => void authPlans.refetch()}>{t("settings.harness.retry")}</Button>}
 				</div>
 			) : null}
 
