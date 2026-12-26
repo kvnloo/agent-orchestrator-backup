@@ -173,7 +173,7 @@ function LocalSessionAccountSummary({ session, hostId }: { session: WorkspaceSes
  * the same shape, so the composer's account chip and the inspector's row show
  * and move a Cloud session's account as they do a local one's. Only the
  * session's creator sees it: the accounts are theirs, and only they may move it. */
-export function useCloudSessionAccountSwitch(session: WorkspaceSession) {
+export function useCloudSessionAccountSwitch(session: WorkspaceSession, readBindingForCatalog = false) {
 	const { t } = useTranslation();
 	const { agentAccounts } = useCloudOffering();
 	const meUserId = useCloudMeUserId(Boolean(session.cloud));
@@ -185,7 +185,7 @@ export function useCloudSessionAccountSwitch(session: WorkspaceSession) {
 	// The binding belongs to the session, not to the person looking at it. Read
 	// it for shared sessions too; only the owner gets the account list and switch UI.
 	const accountProvider = CLOUD_ACCOUNT_SWITCH_HARNESSES.includes(session.provider ?? "");
-	const readBinding = accountProvider && (agentAccounts || session.cloud?.shared === true);
+	const readBinding = accountProvider && (shown || session.cloud?.shared === true || (readBindingForCatalog && agentAccounts));
 	const current = useCloudSessionAgentAccount(readBinding ? orgId : undefined, readBinding ? session.id : undefined);
 	const actions = useCloudAgentAccountActions();
 	const { transition } = useSessionInterfaceTransitionStatus(shown ? session.id : undefined, orgId ? { orgId } : undefined);
