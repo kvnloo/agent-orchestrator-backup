@@ -16,9 +16,8 @@ const (
 	installPowerShellURL   = "https://raw.githubusercontent.com/OrchestratorInc/agent-orchestrator/main/scripts/install.ps1"
 	selfHostedScriptURL    = "https://raw.githubusercontent.com/OrchestratorInc/agent-orchestrator/main/scripts/setup-self-hosted.sh"
 	updatePowerShellScript = `$ErrorActionPreference = "Stop"
-$script = Invoke-RestMethod -Uri $args[0] -UseBasicParsing
-$rest = if ($args.Count -gt 1) { $args[1..($args.Count - 1)] } else { @() }
-& ([scriptblock]::Create($script)) @rest`
+$script = Invoke-RestMethod -Uri $installerUrl -UseBasicParsing
+& ([scriptblock]::Create($script)) @installerArgs`
 	updateScript = `script="$(curl --proto =https --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --max-time 120 "$1")" || exit
 # With --retry, curl on macOS 27 exits 0 after a failed download.
 [ -n "$script" ] || exit 1
@@ -50,10 +49,11 @@ func newUpdateCommand(ctx *commandContext) *cobra.Command {
 			}
 			if updateGOOS == "windows" {
 				// install.sh is a POSIX script; Windows has no sh to run it with.
-				args := []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", updatePowerShellScript, "ao-update", installPowerShellURL}
+				installerArgs := []string{}
 				if strings.Contains(string(version), "-nightly.") {
-					args = append(args, "-Nightly")
+					installerArgs = append(installerArgs, "-Nightly")
 				}
+				args := []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", powerShellCommand(updatePowerShellScript, installPowerShellURL, installerArgs)}
 				return ctx.deps.RunInteractiveCommand(cmd.Context(), "powershell.exe", "", args, ctx.deps.In, cmd.OutOrStdout(), cmd.ErrOrStderr())
 			}
 			args := []string{"-c", updateScript, "ao-update", installScriptURL, "sh"}
@@ -66,6 +66,14 @@ func newUpdateCommand(ctx *commandContext) *cobra.Command {
 			return ctx.deps.RunInteractiveCommand(cmd.Context(), "sh", "", args, ctx.deps.In, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
+}
+
+func powerShellCommand(body, installerURL string, installerArgs []string) string {
+	quotedArgs := make([]string, 0, len(installerArgs))
+	for _, arg := range installerArgs {
+		quotedArgs = append(quotedArgs, "'"+strings.ReplaceAll(arg, "'", "''")+"'")
+	}
+	return "& { param([string]$installerUrl, [string[]]$installerArgs)\n" + body + "\n} '" + strings.ReplaceAll(installerURL, "'", "''") + "' @(" + strings.Join(quotedArgs, ",") + ")"
 }
 
 func selfHostedServiceInstalled() bool {

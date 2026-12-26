@@ -153,10 +153,10 @@ func TestUpdateUsesThePowerShellInstallerOnWindows(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, version string
-		want          []string
+		installerArgs []string
 	}{
-		{"stable", "0.16.2", []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", updatePowerShellScript, "ao-update", installPowerShellURL}},
-		{"nightly", "0.16.2-nightly.202612110641", []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", updatePowerShellScript, "ao-update", installPowerShellURL, "-Nightly"}},
+		{"stable", "0.16.2", nil},
+		{"nightly", "0.16.2-nightly.202612110641", []string{"-Nightly"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var gotName string
@@ -179,9 +179,24 @@ func TestUpdateUsesThePowerShellInstallerOnWindows(t *testing.T) {
 			if gotName != "powershell.exe" {
 				t.Fatalf("ran %q, want powershell.exe", gotName)
 			}
-			if !slices.Equal(gotArgs, tc.want) {
-				t.Fatalf("args = %q, want %q", gotArgs, tc.want)
+			want := []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", powerShellCommand(updatePowerShellScript, installPowerShellURL, tc.installerArgs)}
+			if !slices.Equal(gotArgs, want) {
+				t.Fatalf("args = %q, want %q", gotArgs, want)
 			}
 		})
+	}
+}
+
+func TestPowerShellCommandBindsParametersOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires Windows PowerShell")
+	}
+	command := powerShellCommand(`Write-Output ($installerUrl + "|" + ($installerArgs -join ","))`, "https://example.invalid/install.ps1", []string{"-Nightly"})
+	output, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command).CombinedOutput()
+	if err != nil {
+		t.Fatalf("PowerShell command failed: %v\n%s", err, output)
+	}
+	if strings.TrimSpace(string(output)) != "https://example.invalid/install.ps1|-Nightly" {
+		t.Fatalf("PowerShell bound unexpected parameters: %q", output)
 	}
 }

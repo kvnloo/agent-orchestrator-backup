@@ -2372,6 +2372,41 @@ func TestServiceSchedulerInstallStatusUninstall(t *testing.T) {
 	}
 }
 
+func TestServiceSchedulerUnknownLocalizedStatusDoesNotTrustPID(t *testing.T) {
+	setConfigEnv(t)
+	setServiceHome(t)
+	old := serviceGOOS
+	serviceGOOS = "windows"
+	t.Cleanup(func() { serviceGOOS = old })
+
+	var calls []serviceCall
+	registered := map[string]bool{}
+	deps := serviceSchedulerDeps(&calls, registered, nil)
+	ctx := &commandContext{deps: deps.withDefaults()}
+	spec, err := ctx.currentServiceSpec(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registered[spec.Name] = true
+	if err := os.MkdirAll(filepath.Dir(scheduledTaskPIDFile(spec)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(scheduledTaskPIDFile(spec), []byte("999999"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inner := deps.CommandOutput
+	deps.CommandOutput = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "schtasks" && args[0] == "/query" && !slices.Contains(args, "/xml") {
+			return []byte("Estado: En ejecución\r\n"), nil
+		}
+		return inner(ctx, name, args...)
+	}
+	ctx.deps = deps.withDefaults()
+	if running, _, err := ctx.serviceState(context.Background(), spec); err == nil || running {
+		t.Fatalf("serviceState = (%v, %v), want unknown status error", running, err)
+	}
+}
+
 func TestServiceSchedulerLeavesForeignTaskAlone(t *testing.T) {
 	setConfigEnv(t)
 	setServiceHome(t)

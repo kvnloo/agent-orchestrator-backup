@@ -1276,7 +1276,7 @@ func (c *commandContext) serviceState(ctx context.Context, spec serviceSpec) (ru
 				return false, strings.TrimSpace(v) == "Ready", nil
 			}
 		}
-		return c.servicePID(ctx, spec) > 0, true, nil
+		return false, false, fmt.Errorf("schtasks /query /tn %s: unrecognized status output %q", spec.Name, strings.TrimSpace(string(out)))
 	}
 	return false, false, nil
 }

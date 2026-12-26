@@ -205,8 +205,18 @@ try {
 	$next = Join-Path $HostRoot ".current.new"
 	if (Get-Item -LiteralPath $next -Force -ErrorAction SilentlyContinue) { [System.IO.Directory]::Delete($next) }
 	New-Item -ItemType Junction -Path $next -Target $release | Out-Null
-	if (Get-Item -LiteralPath $Current -Force -ErrorAction SilentlyContinue) { [System.IO.Directory]::Delete($Current) }
-	Move-Item -LiteralPath $next -Destination $Current
+	$previous = Get-Item -LiteralPath $Current -Force -ErrorAction SilentlyContinue
+	$previousTarget = if ($previous) { if ($previous.PSObject.Properties["LinkTarget"]) { $previous.LinkTarget } else { $previous.Target } } else { $null }
+	if ($previous) { [System.IO.Directory]::Delete($Current) }
+	try {
+		Move-Item -LiteralPath $next -Destination $Current
+	}
+	catch {
+		if ($previousTarget -and -not (Get-Item -LiteralPath $Current -Force -ErrorAction SilentlyContinue)) {
+			New-Item -ItemType Junction -Path $Current -Target $previousTarget | Out-Null
+		}
+		throw
+	}
 
 	New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 	# cmd expands %NAME% inside the launcher, and the OEM code page is what it reads.
