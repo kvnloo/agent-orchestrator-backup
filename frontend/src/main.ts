@@ -154,7 +154,7 @@ import { OPEN_SESSION_DEEP_LINK_CHANNEL, normalizeProjectDeepLink, normalizeSess
 import { createTrayController, type TrayController } from "./main/tray";
 import { createTrayLifecycle, isTrayEnabled } from "./main/tray-lifecycle";
 import { createDesktopQuitController, hideWindowsForQuit } from "./main/desktop-quit";
-import { requestDesktopShutdown } from "./main/desktop-shutdown";
+import { readQuitRisk, requestDesktopShutdown } from "./main/desktop-shutdown";
 import { createDesktopAttention, type DesktopAttention } from "./main/desktop-attention";
 import { createQuitConfirmController } from "./main/quit-confirm";
 import { notificationHeldOut, type NotificationShowResult } from "./shared/notification-holdout";
@@ -606,28 +606,36 @@ const desktopQuit = createDesktopQuitController({
 	hidden: () => void quitTelemetry.finish("hidden_to_tray"),
 	hideCanceled: () => void quitTelemetry.finish("cancelled"),
 });
-// macOS app menu Quit. ⌘Q asks the shell to confirm; with no visible window
-// there is nowhere to show the dialog, so the shortcut quits directly.
+let quitConfirmReady = false;
+let queuedQuitConfirm: QuitConfirmRequest | undefined;
 const quitConfirm = createQuitConfirmController({
 	canConfirm: () => {
-		// The exit feedback dialog replaces "Quit AO?" for this quit, including a
-		// second ⌘Q while it is open.
 		if (exitFeedbackWouldShow()) return false;
+		if (!(process.platform === "darwin" && trayController) && !chatDraftRisks.includes("unsaved-files")) return false;
 		const shell = getShellWebContents();
 		return Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized() && shell && !shell.isDestroyed());
 	},
-	requestConfirm: () => {
+	requestConfirm: (work) => {
+		if (systemSessionEnding || shouldPreserveAgentsOnQuit() || browserQuitRequested) return;
 		quitTelemetry.confirmShown();
+		const request = { keepsRunning: !work && process.platform === "darwin" && trayController !== null, work };
+		if (work) focusMainWindow();
 		const shell = getShellWebContents();
+		if (work && (!shell || !quitConfirmReady)) {
+			queuedQuitConfirm = request;
+			return;
+		}
 		shell?.focus();
-		// Mirrors desktopQuit.handleBeforeQuit: with the tray up, quitting only
-		// closes the window, and the dialog says so.
-		const request: QuitConfirmRequest = {
-			keepsRunning: process.platform === "darwin" && trayController !== null && !browserQuitRequested && !isUpdateRestartRequested(),
-		};
 		shell?.send(QUIT_CONFIRM_REQUEST_CHANNEL, request);
 	},
 	quit: () => app.quit(),
+	cancelStop: () => {
+		chatDraftQuitConfirmed = false;
+		chatDraftWindowCloseConfirmed = false;
+		desktopQuit.cancelQuit();
+		exitFeedbackGate.reset();
+		void quitTelemetry.finish("cancelled");
+	},
 });
 // First-day exit feedback (docs/telemetry.md, "Exit feedback prompt"). The
 // facts are kept ready while the app runs; a quit only reads memory.
@@ -1501,11 +1509,13 @@ async function createWindowInternal(): Promise<void> {
 	shellWebContents.once("destroyed", () => {
 		trustedShellWebContents.delete(shellWebContents.id);
 		shellLaunchStarts.delete(shellWebContents.id);
-		quitConfirm.reset();
 		applyAppMenuAvailability({});
 	});
 	// A reload drops any open quit dialog, so the next ⌘Q should ask again.
-	shellWebContents.on("did-start-loading", () => quitConfirm.reset());
+	shellWebContents.on("did-navigate", () => {
+		if (quitConfirmReady) quitConfirm.reset();
+		quitConfirmReady = false;
+	});
 	// did-navigate is main-frame only, so an artifact iframe loading cannot clear this.
 	// The reloaded renderer reports availability again.
 	shellWebContents.on("did-navigate", () => applyAppMenuAvailability({}));
@@ -1625,7 +1635,7 @@ async function createWindowInternal(): Promise<void> {
 			browserQuitRequested,
 		});
 		if (
-			quitTeardownActive ||
+			systemSessionEnding || quitTeardownActive ||
 			(chatDraftRisks.length > 0 &&
 				(chatDraftQuitConfirmed ||
 					chatDraftWindowCloseConfirmed ||
@@ -1668,7 +1678,7 @@ async function createWindowInternal(): Promise<void> {
 		}
 		const preventClose = shouldPreventUnsafeChatDraftClose(
 			chatDraftRisks,
-			quitTeardownActive || chatDraftQuitConfirmed || chatDraftWindowCloseConfirmed,
+			systemSessionEnding || quitTeardownActive || chatDraftQuitConfirmed || chatDraftWindowCloseConfirmed,
 			(options) => dialog.showMessageBoxSync(options),
 			chatDraftDialog,
 		);
@@ -1931,6 +1941,9 @@ async function createWindowInternal(): Promise<void> {
 
 	mainWindow.on("closed", () => {
 		lifecycleLog("main_window_closed");
+		quitConfirmReady = false;
+		queuedQuitConfirm = undefined;
+		quitConfirm.reset();
 		// The snapshot window is a BaseWindow too: left open it would count as the app's last window,
 		// and the requests still queued must not open another one.
 		artifactSnapshotStore.cancel();
@@ -3576,17 +3589,23 @@ function shouldPreserveAgentsOnQuit(): boolean {
 	return preserveAgentsOnQuit || isUpdateRestartRequested();
 }
 
-async function shutdownDaemonForDesktopQuit(): Promise<void> {
-	const accepted = await requestDesktopShutdown({
+function desktopDaemonForQuit() {
+	return {
 		keepAlive: keepDaemonAlive(process.env),
 		appRunId,
 		status: daemonStatus,
-		preserveAgents: shouldPreserveAgentsOnQuit,
 		readRunInfo: async () => {
 			const handshakePath = runFilePath();
 			if (!handshakePath) throw new Error("Daemon ownership record is unavailable");
 			return parseRunFile(await readFile(handshakePath, "utf8"));
 		},
+	};
+}
+
+async function shutdownDaemonForDesktopQuit(): Promise<void> {
+	const accepted = await requestDesktopShutdown({
+		...desktopDaemonForQuit(),
+		preserveAgents: shouldPreserveAgentsOnQuit,
 		requestShutdown: (port, body) => fetch(`http://127.0.0.1:${port}/shutdown`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -4099,11 +4118,20 @@ ipcMain.on(SET_APP_MENU_AVAILABILITY_CHANNEL, (event, availability: unknown) => 
 	applyAppMenuAvailability(coerceAppMenuAvailability(availability));
 });
 
-ipcMain.on(QUIT_CONFIRM_RESULT_CHANNEL, (event, confirmed: unknown) => {
+ipcMain.on(QUIT_CONFIRM_REQUEST_CHANNEL, (event) => {
+	if (event.sender !== getShellWebContents()) return;
+	quitConfirmReady = true;
+	if (queuedQuitConfirm) {
+		event.sender.send(QUIT_CONFIRM_REQUEST_CHANNEL, queuedQuitConfirm);
+		queuedQuitConfirm = undefined;
+	}
+});
+
+ipcMain.on(QUIT_CONFIRM_RESULT_CHANNEL, (event, confirmed: unknown, requestId?: number) => {
 	if (event.sender !== getShellWebContents() || typeof confirmed !== "boolean") return;
 	quitTelemetry.confirmAnswer(confirmed ? "quit" : "cancel");
 	if (!confirmed) void quitTelemetry.finish("cancelled");
-	quitConfirm.resolve(confirmed);
+	quitConfirm.resolve(confirmed, requestId);
 });
 
 ipcMain.on(SET_TERMINAL_FOCUSED_CHANNEL, (event, focused: unknown, handlesFontSize: unknown) => {
@@ -6120,7 +6148,7 @@ app.on("before-quit", (event) => {
 	// update restart, a shutdown or a forced quit was bypassed before this. An
 	// unsafe chat draft asks first, so a cancelled quit never spends the prompt;
 	// once confirmed, the re-entered quit reaches the gate.
-	const chatDraftConfirmPending = !quitTeardownActive && chatDraftRisks.length > 0 && !chatDraftQuitConfirmed;
+	const chatDraftConfirmPending = !systemSessionEnding && !quitTeardownActive && chatDraftRisks.length > 0 && !chatDraftQuitConfirmed;
 	if (!chatDraftConfirmPending && exitFeedbackGate.intercept(() => app.quit())) {
 		event.preventDefault();
 		return;
@@ -6130,7 +6158,7 @@ app.on("before-quit", (event) => {
 		exitFeedbackGate.reset();
 		return;
 	}
-	if (!quitTeardownActive && chatDraftRisks.length > 0 && !chatDraftQuitConfirmed) {
+	if (chatDraftConfirmPending) {
 		event.preventDefault();
 		if (confirmUnsafeChatDraftLeave(
 			chatDraftRisks,
@@ -6144,8 +6172,19 @@ app.on("before-quit", (event) => {
 			preserveAgentsOnQuit = false;
 			clearUpdateRestartRequest();
 			desktopQuit.cancelQuit();
+			quitConfirm.reset();
 			exitFeedbackGate.reset();
 		}
+		return;
+	}
+	if (
+		!quitTeardownActive &&
+		!systemSessionEnding &&
+		!shouldPreserveAgentsOnQuit() &&
+		daemonStatus.state === "ready" &&
+		quitConfirm.interceptStop(() => readQuitRisk(desktopDaemonForQuit(), fetch))
+	) {
+		event.preventDefault();
 		return;
 	}
 	if (mainWindow && !mainWindow.isDestroyed()) {
