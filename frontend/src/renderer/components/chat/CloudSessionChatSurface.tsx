@@ -10,7 +10,7 @@ import { useCloudSubagents, useCloudSubagentStarts } from "../../hooks/useCloudS
 import { SubagentSourceContext } from "../../hooks/subagent-source";
 import { useCloudMeUserId } from "../../hooks/useCloudMeUserId";
 import { useCachedQueryData } from "../../hooks/useCloudScriptRuns";
-import { invalidateCloudModelCatalogs, unavailableCloudModels } from "../../hooks/useCloudModelCatalog";
+import { invalidateCloudModelCatalogs, unavailableCloudModels, useCloudModelCatalog } from "../../hooks/useCloudModelCatalog";
 import { useCloudOffering } from "../../hooks/useCloudOffering";
 import { MENTIONS_FEATURE, QUEUED_DELETE_FEATURE, QUEUED_EDIT_FEATURE, QUEUED_STEER_ATTACHMENTS_FEATURE, QUEUED_STEER_FEATURE, TURN_CONTINUE_FEATURE } from "../../lib/cloud-offering";
 import { useCloudChatControls } from "./useCloudChatControls";
@@ -40,7 +40,7 @@ import { appI18n } from "../../i18n";
 import { SendsDirectly } from "./chatBubble";
 import { CLOUD_AGENT_PROVIDERS, isCloudHarnessConnected } from "../../lib/cloud-agents";
 import { providerConnectionsQueryKey, useProviderConnections } from "../../hooks/useProviderConnections";
-import type { CloudCpAgentProvider, CloudCpClientEvent, CloudCpSessionChatSettings } from "../../lib/cloud-cp";
+import type { CloudCpClientEvent, CloudCpSessionChatSettings } from "../../lib/cloud-cp";
 import { cloudChatStartingInPlace, cloudSessionFacts, cloudStartupProblem, isWorkspaceFailure, resumeCloudSession, type CloudStartupProblem } from "../../lib/cloud-lifecycle";
 import { PLAN_REFUSAL_CODES } from "../../lib/cloud-cp/client";
 import { FREE_CLOUD_USED_CODE } from "../../lib/cloud-free";
@@ -2765,16 +2765,12 @@ export function CloudSessionChatSurface({
 	// plane's catalog for the agent: what a worker on the same CLI and
 	// credential last reported, or what the pinned CLI release runs. It needs
 	// no worker, so a waking session shows its models at once.
-	const catalogAgent = (CLOUD_AGENT_PROVIDERS as readonly string[]).includes(session.provider);
-	const catalogQuery = useQuery({
-		queryKey: ["cloud-agent-models", baseUrl, userId, cloud?.orgId ?? "", session.provider],
-		enabled: Boolean(cloud && ready && catalogAgent && session.isTerminated !== true &&
-			(!modelsQuery.data || session.provider === "agy")),
-		staleTime: 5 * 60_000,
-		refetchOnWindowFocus: false,
-		refetchOnReconnect: false,
-		retry: false,
-		queryFn: ({ signal }) => client.listUserAgentModels(cloud!.orgId, session.provider as CloudCpAgentProvider, { signal }),
+	const { query: catalogQuery, loading: catalogLoading } = useCloudModelCatalog({
+		orgId: cloud?.orgId,
+		agent: session.provider,
+		enabled: Boolean(cloud && ready && session.isTerminated !== true &&
+			(!modelsQuery.data || session.provider === "agy" ||
+				(settings.model && !cloudCatalogOffers(modelsQuery.data.models, settings.model)))),
 	});
 	// A turn sent without a pick runs the session's own model: the last one its
 	// messages were sent with, else the agent's default (lastChosenChatSettings).
@@ -2788,8 +2784,7 @@ export function CloudSessionChatSurface({
 	const lastChosen = useMemo(() => lastChosenChatSettings(eventsQuery.data), [eventsQuery.data]);
 	// With no model named, the default is the control plane's catalog's, once it
 	// has answered (or failed): the device's own may differ.
-	const catalogDefaultUnknown = !modelsQuery.data &&
-		(!eventsQuery.data || (!lastChosen && catalogQuery.isPending && catalogQuery.fetchStatus !== "idle"));
+	const catalogDefaultUnknown = !modelsQuery.data && (!eventsQuery.data || (!lastChosen && catalogLoading));
 	// Named from the session's own list, as New Task names Cloud's catalog: Claude's
 	// "haiku" is the model its description names, which this worker's CLI runs.
 	const agyFallbackCatalog = session.provider === "agy" && modelsQuery.data && !modelsQuery.data.accountListed && (catalogQuery.data?.models.length ?? 0) > 0;
@@ -2804,8 +2799,7 @@ export function CloudSessionChatSurface({
 	const pendingModel = pendingSettings?.model;
 	const pendingEffort = pendingSettings?.reasoningEffort;
 	const eventsSettled = eventsQuery.isSuccess || eventsQuery.isError;
-	const awaitingAgyCatalog = session.provider === "agy" && Boolean(modelsQuery.data && !modelsQuery.data.accountListed) &&
-		catalogQuery.isPending && catalogQuery.fetchStatus !== "idle";
+	const awaitingAgyCatalog = session.provider === "agy" && Boolean(modelsQuery.data && !modelsQuery.data.accountListed) && catalogLoading;
 	// The agent's own model is never "unavailable": it is what the session runs.
 	const unavailablePick = modelsQuery.data && !awaitingAgyCatalog && listedModels.length > 0 && settings.model &&
 		settings.model !== modelsQuery.data.model && !cloudCatalogOffers(listedModels, settings.model) ? settings.model : undefined;
