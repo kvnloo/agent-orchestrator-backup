@@ -152,6 +152,8 @@ export interface AgentSwitchProps {
 	/** Which agents settings "Manage agents" opens: a Cloud session's are the Cloud ones. */
 	harnessView?: "local" | "cloud";
 	account?: AccountChoice;
+	/** The live Cloud session's model list is being refreshed for its committed account. */
+	modelsRefreshing?: boolean;
 }
 
 export interface AccountChoice {
@@ -615,8 +617,8 @@ export function AgentModelPicker({
 	const pendingCompactKind = autoCompactKind(pending?.harness, pending?.model, terminal);
 	// Only while there is nothing to show yet: a reload after a pick keeps the rows in place.
 	const waiting = loading && !pending && source.efforts.length === 0 && source.fast === undefined && source.thinking === undefined;
-	const modelsLoadingRow = open && settable && !waiting && !modelsProblem && !hasModels
-		&& ((!pending && loadingModels) || shownCatalogQuery.isPending || isRefreshingCatalog(shownCatalog));
+	const modelsLoadingRow = open && settable && !modelsProblem && !hasModels
+		&& (agentSwitch.modelsRefreshing || (!waiting && ((!pending && loadingModels) || shownCatalogQuery.isPending || isRefreshingCatalog(shownCatalog))));
 	// The bottom row names the account in use, even when it is the only one or is no longer listed.
 	const showAccount = Boolean(agentSwitch.account && !pending && (agentSwitch.account.value || agentSwitch.account.options.length > 1));
 	// With two or more accounts the chip's logo carries a dot in the color of the account in use.
@@ -758,6 +760,7 @@ export function AgentModelPicker({
 			<OptionMenuTrigger variant="ghost"
 				ref={management.triggerRef}
 				disabled={disabled && agentSwitch.disabled}
+				aria-busy={agentSwitch.modelsRefreshing || undefined}
 				onPointerEnter={warmCatalogs}
 				onFocus={warmCatalogs}
 				aria-label={terminal
@@ -952,7 +955,7 @@ export function AgentModelPicker({
 							{modelsLoadingRow ? (
 								<OptionMenuItem disabled className="gap-2 text-xs text-muted-foreground">
 									<Loader2 aria-hidden="true" className="size-icon-xs animate-spin" />
-									{t("settings.models.loading")}
+									{agentSwitch.modelsRefreshing ? t("settings.models.refreshing") : t("settings.models.loading")}
 								</OptionMenuItem>
 							) : null}
 							{modelsProblem ? (

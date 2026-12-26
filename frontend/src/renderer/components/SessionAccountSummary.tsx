@@ -182,7 +182,11 @@ export function useCloudSessionAccountSwitch(session: WorkspaceSession) {
 		CLOUD_ACCOUNT_SWITCH_HARNESSES.includes(session.provider ?? "") &&
 		meUserId && session.cloud?.createdByUserId === meUserId);
 	const accounts = useCloudAgentAccounts(shown);
-	const current = useCloudSessionAgentAccount(shown ? orgId : undefined, shown ? session.id : undefined);
+	// The binding belongs to the session, not to the person looking at it. Read
+	// it for shared sessions too; only the owner gets the account list and switch UI.
+	const accountProvider = CLOUD_ACCOUNT_SWITCH_HARNESSES.includes(session.provider ?? "");
+	const readBinding = accountProvider && (agentAccounts || session.cloud?.shared === true);
+	const current = useCloudSessionAgentAccount(readBinding ? orgId : undefined, readBinding ? session.id : undefined);
 	const actions = useCloudAgentAccountActions();
 	const { transition } = useSessionInterfaceTransitionStatus(shown ? session.id : undefined, orgId ? { orgId } : undefined);
 	const owner = JSON.stringify([orgId, session.id]);
@@ -222,6 +226,10 @@ export function useCloudSessionAccountSwitch(session: WorkspaceSession) {
 		() => (accounts.data ?? []).filter((account) => account.agent === session.provider),
 		[accounts.data, session.provider],
 	);
+	const boundAccountId = current.data?.accountId;
+	const effectiveAccount = boundAccountId
+		? providerAccounts.find((account) => account.id === boundAccountId)
+		: providerAccounts.find((account) => account.isDefault);
 	const letters = useMemo(
 		() => accountLetters(providerAccounts.map((account) => ({ id: account.id, name: account.name || undefined, email: account.email || undefined, provider: account.agent }))),
 		[providerAccounts],
@@ -305,7 +313,16 @@ export function useCloudSessionAccountSwitch(session: WorkspaceSession) {
 		[owner],
 	);
 	const loading = shown && (accounts.isLoading || current.isLoading);
-	return { shown, loading, choice, label, moving, status, dialog, error: message, clearError };
+	return {
+		shown, loading, choice, label, moving, status, dialog, error: message, clearError,
+		// `boundAt` identifies a session rebind; the account's updatedAt is its
+		// credential revision. An unbound session follows the agent default.
+		boundAccountId,
+		catalogAccountId: effectiveAccount?.id ?? boundAccountId ?? "default",
+		accountRevision: effectiveAccount?.updatedAt ?? current.data?.boundAt ?? (boundAccountId ? "" : "default"),
+		bindingRevision: current.data?.boundAt ?? "",
+		accountBindingReady: !readBinding || current.isError || (current.isSuccess && (!shown || accounts.isSuccess)),
+	};
 }
 
 function CloudSessionAccountSummary({ session }: { session: WorkspaceSession }) {
