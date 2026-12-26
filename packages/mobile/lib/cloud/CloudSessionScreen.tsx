@@ -380,7 +380,7 @@ export function CloudSessionScreen({ sessionId, orgId: routeOrgId, justMade = fa
 	const readSwitchedSession = useCallback(async () => {
 		await Promise.all([refreshConversation(), refreshSessions()]);
 	}, [refreshConversation, refreshSessions]);
-	const interfaceSwitch = useInterfaceTransitionWith(interfaceBackend, sessionId, readSwitchedSession);
+	const interfaceSwitch = useInterfaceTransitionWith(interfaceBackend, sessionId);
 	const switchTarget = tui ? "tui" as const : "chat" as const;
 	const switchTo = tui ? "chat" as const : "tui" as const;
 	// The same route switches the session's agent (a transition naming a
@@ -393,7 +393,7 @@ export function CloudSessionScreen({ sessionId, orgId: routeOrgId, justMade = fa
 	const switchActive = mobileInterfaceTransitionIsActive(transition);
 	const copy = switchCopy(switchTo, transition);
 	const switchLocked = (switchActive && copy.accountMove) || Boolean(agentSwitchRunning);
-	// Holds the card until this screen shows the new interface (Cloud drops a finished switch from its status).
+	// One session read for either a durable terminal phase or a switch that disappears.
 	const handoff = useCloudSwitchHandoff(anyTransition, switchTarget, readSwitchedSession, conversation.sessionReads);
 	const chatBusy = Boolean(snapshot?.turns.some((turn) => turn.state === "running" || turn.state === "queued"));
 	// From the tap until Cloud answers with the switch, the card is already up.
