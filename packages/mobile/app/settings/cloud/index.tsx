@@ -2,7 +2,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import { AgentLogo } from "../../../lib/AgentLogo";
-import { agentConnection, agentConnectionState, CLOUD_AGENT_LABELS, CLOUD_AGENTS, credentialTypeLabel, type CloudAgent } from "../../../lib/cloud/agents";
+import { agentConnection, agentConnectionState, CLOUD_AGENT_LABELS, CLOUD_AGENTS, credentialTypeLabel } from "../../../lib/cloud/agents";
 import type { CloudClient } from "../../../lib/cloud/client";
 import { CloudSignIn } from "../../../lib/cloud/components";
 import { useCloud } from "../../../lib/cloud/CloudProvider";
@@ -10,8 +10,9 @@ import { CloudError, cloudErrorMessage } from "../../../lib/cloud/errors";
 import { installGitHubApp } from "../../../lib/cloud/githubInstall";
 import { useCreditOverflow } from "../../../lib/cloud/credits";
 import { canManageCredits, cloudAgentsOffered, cloudCredits, cloudPlanView, CREDITS_DESKTOP_NOTE, creditsLabel, FREE_HOUR_USED_NOTE, freePlanSummary, PLAN_DESKTOP_NOTE, planLimitReached } from "../../../lib/cloud/plan";
+import { describeAgentStatus } from "../../../lib/cloud/settingsStatus";
 import { useCloudPlan, type CloudPlanState } from "../../../lib/cloud/planStore";
-import type { CloudGitHubInstallation, CloudOffering, CloudProviderConnection } from "../../../lib/cloud/types";
+import type { CloudGitHubInstallation, CloudOffering } from "../../../lib/cloud/types";
 import { haptics } from "../../../lib/haptics";
 import { SettingsButtonRow, SettingsForm, SettingsMeterRow, SettingsSection, SettingsStatusRow, SettingsToggleRow, SettingsValueRow, type SettingsTone } from "../../../lib/SettingsForm";
 import { Spinner } from "../../../lib/Spinner";
@@ -24,23 +25,6 @@ export { RouteErrorBoundary as ErrorBoundary } from "../../../lib/RouteErrorBoun
 
 /** An agent's logo stands in the glyph column, so its name lines up with the other rows' titles. */
 const AGENT_LOGO_SIZE = rowIconWidth;
-
-/** A coding agent's line under its name. */
-function agentStatus(connections: readonly CloudProviderConnection[], loaded: boolean, failed: boolean, agent: CloudAgent): { label: string; tone: SettingsTone } {
-	if (!loaded) return failed ? { label: "Couldn't check", tone: "bad" } : { label: "Checking…", tone: "default" };
-	switch (agentConnectionState(connections, agent)) {
-		case "connected": {
-			const how = credentialTypeLabel(agentConnection(connections, agent));
-			return { label: how ? `Connected · ${how}` : "Connected", tone: "good" };
-		}
-		case "invalid":
-			return { label: "Sign in again", tone: "bad" };
-		case "pending":
-			return { label: "Checking…", tone: "default" };
-		default:
-			return { label: "Not connected", tone: "default" };
-	}
-}
 
 /** The person's role in the organization, as a word: "owner" reads "Owner". */
 function roleLabel(role: string | undefined): string | undefined {
@@ -159,7 +143,7 @@ export default function CloudSettingsScreen() {
 	const t = useTheme();
 	const router = useRouter();
 	const glassInset = useGlassBarInset();
-	const { status, org, error, client, connections, connectionsLoaded, refresh, refreshConnections } = useCloud();
+	const { status, org, error, client, connections, connectionsLoaded, connectionsError, refresh, refreshConnections } = useCloud();
 	const github = useGitHubAccess(client, org?.id);
 	const plan = useCloudPlan(client, org?.id);
 	const creditOverflow = useCreditOverflow(client, org?.id);
@@ -213,16 +197,18 @@ export default function CloudSettingsScreen() {
 
 				{/* Agents' sign-ins, GitHub and new projects only matter where the plan runs cloud agents. */}
 				{agentsOffered ? (
-					<SettingsSection title="Coding agents" footer={!connectionsLoaded && error ? error : undefined}>
+					<SettingsSection title="Coding agents" footer={connectionsError ?? undefined}>
 						{CLOUD_AGENTS.map((agent) => {
-							const line = agentStatus(connections, connectionsLoaded, Boolean(error), agent);
+							const state = connectionsLoaded ? agentConnectionState(connections, agent) : null;
+							const line = describeAgentStatus(state, connectionsError);
+							const how = state === "connected" ? credentialTypeLabel(agentConnection(connections, agent)) : undefined;
 							return (
 								<SettingsStatusRow
 									key={agent}
 									icon="terminal"
 									leading={<AgentLogo harness={agent} size={AGENT_LOGO_SIZE} />}
 									label={CLOUD_AGENT_LABELS[agent]}
-									status={line.label}
+									status={how ? `${line.value} · ${how}` : line.value}
 									tone={line.tone}
 									onPress={() => router.push({ pathname: "/settings/cloud/agent/[agent]", params: { agent } })}
 									testID={`cloud-settings-agent-${agent}`}
