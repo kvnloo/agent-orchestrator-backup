@@ -352,17 +352,21 @@ export function CloudProvider({ children }: { children: ReactNode }) {
 		}
 	}, [client, fail, readProjects]);
 
+	const connectionRead = useRef(0);
 	const refreshConnections = useCallback(async () => {
 		const own = generation.current;
 		if (!orgRef.current) return;
+		const read = ++connectionRead.current;
+		const current = () => own === generation.current && read === connectionRead.current;
 		try {
 			const { providerConnections } = await client.listProviderConnections();
-			if (own !== generation.current) return;
+			if (!current()) return;
 			setConnections(providerConnections ?? []);
 			setConnectionsLoaded(true);
 			setConnectionsError(null);
 		} catch (cause) {
-			if (own === generation.current) setConnectionsError(cloudErrorMessage(cause));
+			if (!current()) return;
+			setConnectionsError(cloudErrorMessage(cause));
 			fail(cause, own);
 		}
 	}, [client, fail]);
@@ -433,21 +437,8 @@ export function CloudProvider({ children }: { children: ReactNode }) {
 			// Another organization than the one shown (a 403 re-resolved it):
 			// what was loaded for the old one goes, and its loads still out are dropped.
 			if (orgRef.current && orgRef.current.id !== nextOrg.id) {
-				own = ++generation.current;
-				forgetCloudAccountCaches();
-				upsertedProjects.current.clear();
-				projectsRef.current = null;
-				projectsReadFor.current.clear();
-				live.current = { projects: false, sessions: false };
-				setProjects([]);
-				setProjectsLoaded(false);
-				setSessions([]);
-				setSessionsLoaded(false);
-				setNotificationsUnread(0);
-				sharedRef.current = null;
-				sharedReading.current = null;
-				setShared(null);
-				setSharedError(null);
+				reset();
+				own = generation.current;
 			}
 			meRef.current = nextMe;
 			setMe(nextMe);
@@ -464,7 +455,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
 			setError(cloudErrorMessage(cause));
 			setStatus("error");
 		}
-	}, [client, refreshConnections, refreshNotifications, refreshPeople, refreshProjects, refreshSessions, refreshShared, syncCloudPush]);
+	}, [client, refreshConnections, refreshNotifications, refreshPeople, refreshProjects, refreshSessions, refreshShared, reset, syncCloudPush]);
 	resolveRef.current = resolve;
 
 	// The account's last board, shown while sign-in and the first reads are
@@ -540,11 +531,12 @@ export function CloudProvider({ children }: { children: ReactNode }) {
 
 	useEffect(() => {
 		let mounted = true;
+		const initial = generation.current;
 		void loadAccountState().then((value) => {
-			if (!mounted) return;
+			if (!mounted || initial !== generation.current) return;
 			if (value.kind === "expired") adopt(null, value.account);
 			else adopt(value.kind === "signed-in" || value.kind === "refreshing" ? value.account : null);
-		}).catch(() => { if (mounted) adopt(null); });
+		}).catch(() => { if (mounted && initial === generation.current) adopt(null); });
 		const off = onAccountChange((value, change) => {
 			if (!mounted) return;
 			adopt(value, change?.expired ? adopted.current ?? undefined : undefined);
@@ -581,15 +573,18 @@ export function CloudProvider({ children }: { children: ReactNode }) {
 			timer = setInterval(tick, watchers > 0 ? LIVE_POLL_MS : IDLE_POLL_MS);
 		};
 		start();
+		let away = !shouldPoll(AppState.currentState);
 		const sub = AppState.addEventListener("change", (next) => {
-			if (!shouldPoll(next)) return;
+			if (!shouldPoll(next)) { away = true; return; }
+			if (away) void refreshConnections();
+			away = false;
 			tick();
 			// Projects change rarely, so they are read on return and not on the timer.
 			if (next === "active") void refreshProjects();
 			start();
 		});
 		return () => { if (timer) clearInterval(timer); sub.remove(); };
-	}, [refreshNotifications, refreshPeople, refreshProjects, refreshSessions, refreshShared, status, watchers]);
+	}, [refreshConnections, refreshNotifications, refreshPeople, refreshProjects, refreshSessions, refreshShared, status, watchers]);
 
 	const refreshSessionsRef = useRef(refreshSessions);
 	refreshSessionsRef.current = refreshSessions;
