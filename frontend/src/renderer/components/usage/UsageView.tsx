@@ -1,7 +1,6 @@
-import { ChevronLeft, ChevronRight, Gauge, RefreshCw } from "lucide-react";
-import { Filter } from "@/components/app-icons";
+import { ChevronLeft, ChevronRight, Filter, Gauge, RefreshCw } from "@/components/app-icons";
 import { ScrollArea } from "radix-ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, useIsFetching, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAgentAccountActions, useAgentAccounts } from "../../hooks/useAgentAccounts";
@@ -15,7 +14,6 @@ import { useWorkspaceQuery } from "../../hooks/useWorkspaceQuery";
 import { formatRange } from "../../lib/usage-format";
 import type { UsageUnit } from "../../lib/usage-report";
 import { cn } from "../../lib/utils";
-import { useUiStore } from "../../stores/ui-store";
 import { CLOUD_PROJECT_KIND, STANDALONE_WORKSPACE_ID } from "../../types/workspace";
 import { SettingsOptionMenu } from "../settings/SettingsOptionMenu";
 import { EmptyState } from "../EmptyState";
@@ -47,25 +45,22 @@ const LOCAL_VIEWS: UsageTab[] = ["limits", "spend"];
 export type UsageScope = "local" | "cloud";
 const SCOPES: UsageScope[] = ["local", "cloud"];
 const ALL_PROJECTS = "all";
+const DEFAULT_DAYS = 7;
 const PERIODS = [
 	{ days: 1, label: "usage.period.day" },
 	{ days: 7, label: "usage.period.week" },
 	{ days: 30, label: "usage.period.month" },
 	{ days: 90, label: "usage.period.quarter" },
 ] as const;
-const DEFAULT_DAYS = 7;
 
 export function UsageView({ initialScope, initialView = "limits" }: { initialScope?: UsageScope; initialView?: UsageTab } = {}) {
 	const { t, i18n } = useTranslation();
 	const [tab, setTab] = useState<UsageTab>(initialView);
 	const [selectedScope, setScope] = useState<UsageScope>(initialScope ?? (initialView === "aoCloud" ? "cloud" : "local"));
-	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const [unit, setUnit] = useState<UsageUnit>("cost");
 	const [days, setDays] = useState(DEFAULT_DAYS);
 	const [offset, setOffset] = useState(0);
 	const [projectFilter, setProjectFilter] = useState(ALL_PROJECTS);
-	// A refresh in flight: a vendor read (Codex limits) can outlast every query's fetch.
-	const [refreshPending, setRefreshPending] = useState(false);
 	const now = useNow(30_000);
 	const queryClient = useQueryClient();
 	// Cloud has the views Local has, Spend (token usage) and Limits (the plan
@@ -98,10 +93,10 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 	const filterProjects = useMemo(() => projects.filter((project) => project.id !== STANDALONE_WORKSPACE_ID), [projects]);
 	const localSpend = !isCloud && view === "spend";
 	const report = useUsageReport(days, offset, projectFilter === ALL_PROJECTS ? undefined : projectFilter, localSpend);
-	const accounts = useAgentAccounts(!isCloud && view === "limits");
+	const localLimits = !isCloud && view === "limits";
+	const accounts = useAgentAccounts(localLimits);
 	const accountActions = useAgentAccountActions();
-	const isLimits = !isCloud && view === "limits";
-	const cursorSignedIn = useCursorSignedIn(isLimits);
+	const cursorSignedIn = useCursorSignedIn(localLimits);
 	const showPeriod = view === "spend";
 	const periodChosen = days !== DEFAULT_DAYS || offset !== 0;
 	// AO Cloud's subscription logins and their plan limits: Cloud's Limits view.
@@ -109,66 +104,57 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 	const cloudLimits = useCloudAgentAccountLimits(cloudLimitsView);
 	const cloudActions = useCloudAgentAccountActions();
 
-	const refresh = async () => {
-		if (isCloud) {
-			setRefreshPending(true);
-			try {
-				if (cloudSpend) await cloudUsage.refetch();
-				else if (cloudLimitsView) await cloudActions.refreshLimits();
-				else if (cloudPlan) {
-					await Promise.all([
-						queryClient.invalidateQueries({ queryKey: cloudBillingQueryKey }),
-						queryClient.invalidateQueries({ queryKey: cloudDailyUsageQueryKey }),
-					]);
-				}
-			} catch (error) {
-				showGlobalToast(t("usage.limits.refreshFailed"), error instanceof Error ? error.message : undefined, "error");
-			} finally {
-				setRefreshPending(false);
-			}
-			return;
-		}
-		if (!isLimits) {
-			await report.refetch();
-			return;
-		}
-		setRefreshPending(true);
-		try {
-			await accountActions.refresh();
-		} catch (error) {
-			showGlobalToast(t("usage.limits.refreshFailed"), error instanceof Error ? error.message : undefined, "error");
-		} finally {
-			setRefreshPending(false);
+	const localRefresh = useMutation({ mutationFn: async () => { await accountActions.refresh(); } });
+	const cloudRefresh = useMutation({ mutationFn: cloudActions.refreshLimits });
+	const billingFetching = useIsFetching({ queryKey: cloudBillingQueryKey });
+	const dailyFetching = useIsFetching({ queryKey: cloudDailyUsageQueryKey });
+	const limitRefresh = isCloud ? cloudRefresh : localRefresh;
+	const spend = isCloud ? cloudUsage : report;
+	const refresh = () => {
+		if (cloudPlan) {
+			void queryClient.invalidateQueries({ queryKey: cloudBillingQueryKey }, { cancelRefetch: false });
+			void queryClient.invalidateQueries({ queryKey: cloudDailyUsageQueryKey }, { cancelRefetch: false });
+		} else if (showPeriod) {
+			void spend.refetch({ cancelRefetch: false });
+		} else {
+			limitRefresh.mutate();
 		}
 	};
-	const refreshing = refreshPending || (isCloud ? (cloudSpend && cloudUsage.isFetching) || (cloudLimitsView && (cloudLimits.isFetching || cloudAccounts.isFetching)) : isLimits ? accounts.isFetching : report.isFetching);
+	const limitsFetching = isCloud ? cloudLimits.isFetching || cloudAccounts.isFetching : accounts.isFetching;
+	const refreshing = cloudPlan ? billingFetching + dailyFetching > 0 : showPeriod ? spend.isFetching : limitRefresh.isPending || limitsFetching;
 	const loading = <UsageSkeleton view={view === "limits" ? "limits" : "spend"} />;
-	const failed = (error: Error) => <p role="alert" className="py-16 text-center text-sm text-destructive">{error.message}</p>;
+	const failed = (error: Error) => <p role="alert" className="py-16 text-center text-sm text-destructive wrap-anywhere">{error.message}</p>;
 	const staleError = (error: Error | null) => (error ? <p role="alert" className="mb-4 text-xs text-destructive">{error.message}</p> : null);
 	const rangeSource = isCloud ? cloudUsage.data?.report : report.data;
 	const range = rangeSource ? formatRange(rangeSource.since, rangeSource.until, i18n.language) : null;
-	const cloudLimitsError = cloudLimitsView ? cloudAccounts.error ?? cloudLimits.error : null;
-	const cloudCursorAccounts = (cloudAccounts.data ?? []).filter((account) => account.agent === "cursor");
-	const cloudLimitsBody = cloudLimits.data === null ? (
-		// The control plane keeps accounts but doesn't report their limits.
-		<>
-			{staleError(cloudLimitsError)}
-			<div className={cn("flex flex-col items-center gap-1 text-center", cloudCursorAccounts.length > 0 ? "py-16" : "flex-1 justify-center pb-empty-offset-y")}>
-				<p className="text-control font-medium text-foreground">{t("usage.cloudLimits.unavailable.title")}</p>
-				<p className="max-w-sm text-xs text-muted-foreground">{t("usage.cloudLimits.unavailable.body")}</p>
-			</div>
-			{cloudCursorAccounts.length > 0 ? <CloudUsageLimits accounts={cloudCursorAccounts} limits={[]} now={now} /> : null}
-		</>
-	) : cloudAccounts.data ? (
-		<>
-			{staleError(cloudLimitsError)}
-			<CloudUsageLimits accounts={cloudAccounts.data} illustration={!cloudLimitsError} limits={cloudLimits.data ?? []} now={now} />
-		</>
-	) : cloudAccounts.error ? (
-		failed(cloudAccounts.error)
-	) : (
-		loading
-	);
+	const readings = isCloud ? cloudLimits : accounts;
+	const refreshError = readings.dataUpdatedAt > limitRefresh.submittedAt || isCancelledError(limitRefresh.error) ? null : limitRefresh.error;
+	const limitsError = (isCloud ? cloudAccounts.error : null) ?? readings.error ?? refreshError;
+	const limitsBody = () => {
+		if (isCloud && cloudLimits.data === null) {
+			const cursorAccounts = cloudAccounts.data?.filter((account) => account.agent === "cursor") ?? [];
+			return (
+				<>
+					{staleError(limitsError)}
+					<div className={cn("flex flex-col items-center gap-1 text-center", cursorAccounts.length > 0 ? "py-16" : "flex-1 justify-center pb-empty-offset-y")}>
+						<p className="text-control font-medium text-foreground">{t("usage.cloudLimits.unavailable.title")}</p>
+						<p className="max-w-sm text-xs text-muted-foreground">{t("usage.cloudLimits.unavailable.body")}</p>
+					</div>
+					{cursorAccounts.length > 0 ? <CloudUsageLimits accounts={cursorAccounts} limits={[]} now={now} /> : null}
+				</>
+			);
+		}
+		const content = isCloud
+			? cloudAccounts.data && cloudLimits.data && <CloudUsageLimits accounts={cloudAccounts.data} limits={cloudLimits.data} now={now} refreshFailed={Boolean(limitsError)} />
+			: (accounts.data || (cursorSignedIn && limitsError)) && <UsageLimits accounts={accounts.data ?? []} cursorSignedIn={cursorSignedIn} now={now} refreshFailed={Boolean(limitsError)} />;
+		if (!content) return limitsError ? failed(limitsError) : loading;
+		return (
+			<>
+				{limitsError ? <p role="alert" className="mb-4 text-control text-destructive wrap-anywhere">{t("usage.limits.refreshFailed")} · {limitsError.message}</p> : null}
+				{content}
+			</>
+		);
+	};
 	const selectedProjectName = projectFilter === ALL_PROJECTS ? null : projectNames.get(projectFilter) ?? projectFilter;
 
 	return (
@@ -176,7 +162,7 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 			<PageTopbar lead={<PageTopbarTitle as="h1" icon={<Gauge className="size-icon-sm" aria-hidden="true" />}>{t("usage.title")}</PageTopbarTitle>} />
 			<div className="shrink-0">
 				<div className="mx-auto w-full max-w-6xl px-6 pt-3">
-					<div className="flex min-h-control-md items-center gap-2">
+					<div className="flex min-h-control-md flex-wrap items-center gap-2">
 						<div role="group" aria-label={t("usage.views")} className="flex min-w-0 items-center gap-1">
 							{views.map((value) => (
 								<Button key={value} type="button" size="sm" variant="ghost" aria-pressed={view === value} onClick={() => { setTab(value); setScope(scope); }}>
@@ -235,7 +221,7 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 							) : null}
 							<Tooltip>
 								<TooltipTrigger asChild>
-									<Button type="button" variant="quiet" size="icon-sm" aria-label={t("usage.refresh")} loading={refreshing} onClick={() => void refresh()}>
+									<Button type="button" variant="quiet" size="icon-sm" aria-label={t("usage.refresh")} loading={refreshing} onClick={refresh}>
 										<RefreshCw aria-hidden="true" className="size-icon-sm" />
 									</Button>
 								</TooltipTrigger>
@@ -270,37 +256,15 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 					<ScrollArea.Viewport className="h-full w-full overscroll-contain focus-visible:outline-none [&>div]:flex! [&>div]:min-h-full [&>div]:flex-col">
 						<div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 pt-5 pb-6">
 							<UsageNudge className="mb-5" />
-							{isCloud ? (
-								<>
-									{cloudPlan ? <CloudPlanUsage now={now} /> : cloudLimitsView ? cloudLimitsBody : cloudUsage.data ? (
-										<>
-											{staleError(cloudUsage.error)}
-											<div className={cn("transition-opacity", cloudUsage.isPlaceholderData && "opacity-60", cloudUsage.data.report.rows.length === 0 && "flex flex-1 flex-col")}>
-												<CloudTokenUsage illustration={!periodChosen && !cloudUsage.error} usage={cloudUsage.data} unit={unit} onUnitChange={setUnit} />
-											</div>
-										</>
-									) : cloudUsage.error ? (
-										failed(cloudUsage.error)
-									) : (
-										loading
-									)}
-								</>
-							) : isLimits ? (
-								accounts.data ? (
+							{view === "limits" ? limitsBody() : cloudPlan ? <CloudPlanUsage now={now} /> : cloudSpend ? (
+								cloudUsage.data ? (
 									<>
-										{staleError(accounts.error)}
-										<UsageLimits accounts={accounts.data} cursorSignedIn={cursorSignedIn} illustration={!accounts.error} now={now} />
+										{staleError(cloudUsage.error)}
+										<div className={cn("transition-opacity", cloudUsage.isPlaceholderData && "opacity-60", cloudUsage.data.report.rows.length === 0 && "flex flex-1 flex-col")}>
+											<CloudTokenUsage illustration={!periodChosen && !cloudUsage.error} usage={cloudUsage.data} unit={unit} onUnitChange={setUnit} />
+										</div>
 									</>
-								) : accounts.isLoading ? (
-									loading
-								) : accounts.error ? (
-									<>
-										{failed(accounts.error)}
-										{cursorSignedIn ? <UsageLimits accounts={[]} cursorSignedIn now={now} /> : null}
-									</>
-								) : (
-									<UsageLimits accounts={[]} cursorSignedIn={cursorSignedIn} now={now} />
-								)
+								) : cloudUsage.error ? failed(cloudUsage.error) : loading
 							) : report.data && report.data.rows.length > 0 ? (
 								<>
 									{staleError(report.error)}
