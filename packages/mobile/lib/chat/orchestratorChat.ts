@@ -153,8 +153,7 @@ function isYours(item: ConversationItem): boolean {
  * own turns (without the prompts AO delivered on their side) and, of each turn
  * AO opened, only its tell or digest. Elsewhere the chat is unchanged.
  */
-export function orchestratorV2Items(items: readonly ConversationItem[], turns: readonly ConversationTurn[], tailV2 = true, steps: readonly ConversationItem[] = items): ConversationItem[] {
-	const eras = orchestratorEras(items, tailV2);
+export function orchestratorV2Items(items: readonly ConversationItem[], turns: readonly ConversationTurn[], tailV2 = true, steps: readonly ConversationItem[] = items, eras: readonly boolean[] = orchestratorEras(items, tailV2)): ConversationItem[] {
 	const turnById = new Map(turns.map((turn) => [turn.id, turn]));
 	// Read before anything is dropped: a hidden prompt would make a wake read as the user's.
 	const daemonTurns = new Set<string>();
@@ -224,28 +223,33 @@ export function orchestratorV2Items(items: readonly ConversationItem[], turns: r
 	return list.length === shown.length ? shown : list;
 }
 
-const WAKE_KEY = /^Wake key: wk_/m;
+/** What only V2 writes: a wake, subagents' results, a [digest] reply or a message to the user. */
+function isV2Only(item: ConversationItem): boolean {
+	if (isOrchestratorMessage(item) || isDigestReply(item)) return true;
+	return item.kind === "message" && isDaemonLead(item) && (/^What's new:|^Why you woke: /.test(item.text) || isSubagentResults(item));
+}
 
 /**
- * Where V2 is known to have started before the machine marks it: the turn of the
- * first item only V2 writes (a wake, a [digest] reply, a message to the user).
- * A V1/V2 line already says it for the whole list.
+ * The stretches of a V2 machine's orchestrator not shown as one. Its "v2" line can
+ * be missing, late or on a page not loaded, so a turn only V2 can have written
+ * starts a stretch too. With neither, nothing is known to be V2's.
  */
-function knownV2Start(items: readonly ConversationItem[]): number {
-	if (items.some((item) => orchestratorEraMarker(item) !== undefined)) return 0;
-	const first = items.find((item) => isOrchestratorMessage(item) || isDigestReply(item) || (isDaemonLead(item) && item.kind === "message" && WAKE_KEY.test(item.text)));
-	if (!first) return items.length;
-	return items.findIndex((item) => item === first || (first.turnId !== undefined && item.turnId === first.turnId));
+function provenEras(items: readonly ConversationItem[]): boolean[] {
+	const proven = new Set(items.filter(isV2Only).map((item) => item.turnId ?? item.id));
+	let v2 = orchestratorEras(items, false)[0] ?? false;
+	return items.map((item) => {
+		const line = orchestratorEraMarker(item);
+		if (line) v2 = line === "v2";
+		// Once per turn: one that runs across a "v1" line does not undo it.
+		else if (proven.delete(item.turnId ?? item.id)) v2 = true;
+		return v2;
+	});
 }
 
 /** A chat's items as its timeline shows them, given what the chat screen says of its orchestrator. */
-export function orchestratorChatItems(items: ConversationItem[], snapshot: Pick<ConversationSnapshot, "items" | "turns">, chat: Pick<OrchestratorChat, "v2" | "hidesWakes" | "boundaryPending" | "hadOrchestrator">): ConversationItem[] {
-	if (!chat.v2 && chat.hidesWakes && chat.boundaryPending) {
-		const start = knownV2Start(items);
-		return start === items.length ? items : [...items.slice(0, start), ...orchestratorV2Items(items.slice(start), snapshot.turns, true, snapshot.items)];
-	}
-	const tailV2 = chat.v2 || Boolean(chat.hidesWakes);
-	return tailV2 || chat.hadOrchestrator ? orchestratorV2Items(items, snapshot.turns, tailV2, snapshot.items) : items;
+export function orchestratorChatItems(items: ConversationItem[], snapshot: Pick<ConversationSnapshot, "items" | "turns">, chat: Pick<OrchestratorChat, "v2" | "hidesWakes" | "hadOrchestrator">): ConversationItem[] {
+	if (chat.v2 || chat.hadOrchestrator) return orchestratorV2Items(items, snapshot.turns, chat.v2, snapshot.items);
+	return chat.hidesWakes ? orchestratorV2Items(items, snapshot.turns, true, snapshot.items, provenEras(items)) : items;
 }
 
 /** A turn that is only the orchestrator's message: drawn as that message, without the turn's status and actions. */

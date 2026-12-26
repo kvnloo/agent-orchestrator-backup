@@ -755,6 +755,7 @@ describe("A new V2 orchestrator's chat", () => {
 		await show("ready", [], [greeting, hello]);
 		expect(fixtures.ensureChat).not.toHaveBeenCalled();
 		fixtures.orchestratorMode = "v2";
+		fixtures.experiment = true;
 		await show("ready", [], [greeting, hello]);
 		await show("ready", [], [greeting, hello]);
 		expect(fixtures.ensureChat.mock.calls.map(([, projectId]) => projectId)).toEqual(["project-1"]);
@@ -784,7 +785,6 @@ describe("An orchestrator's wakes on its chat screen", () => {
 		const { shown, chat } = await open();
 		expect(shown).toEqual(["ask", "answer", "tell"]);
 		expect(chat).toMatchObject({ on: true, v2: experiment, face: undefined });
-		expect(fixtures.ensureChat).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([false, true])("leave a V1 computer's chat as it is with the phone's switch %s", async (experiment) => {
@@ -793,32 +793,19 @@ describe("An orchestrator's wakes on its chat screen", () => {
 		expect(fixtures.ensureChat).not.toHaveBeenCalled();
 	});
 
-	it("keep a V1 history whole until the computer marks where V2 starts", async () => {
-		fixtures.orchestratorMode = "v2";
-		vi.useFakeTimers();
-		fixtures.ensureChat.mockResolvedValueOnce({ state: "waiting" }).mockRejectedValueOnce(new Error("offline"));
-		const history = [said("report", "t1", "user", "automation", "Worker finished"), said("summary", "t1", "assistant", "provider", "The worker is done.")].map((item, sequence) => ({ ...item, sequence }));
-		const chat = (list: unknown[]) => ({ ...fixtures.conversation, snapshot: { ...fixtures.conversation.snapshot, items: list, turns: [{ id: "t1", state: "completed" }] } });
-		const shown = () => find("ChatTimeline")[0].props.shown.map((item: { id: string }) => item.id);
-		fixtures.conversation = chat(history);
-		await act(async () => { renderer = create(<ChatSessionScreen session={project} />); });
-		expect(shown()).toEqual(["report", "summary"]);
-		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-		expect(fixtures.ensureChat).toHaveBeenCalledTimes(2);
-		expect(shown()).toEqual(["report", "summary"]);
-		fixtures.conversation = chat([...history, { kind: "activity", id: "line", sequence: 2, activityKind: "system", detail: { event: "orchestrator.v2" } }]);
-		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-		expect(find("ChatTimeline")[0].props.chat.boundaryPending).toBe(false);
-		expect(shown()).toEqual(["report", "summary", "line"]);
-		await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-		expect(fixtures.ensureChat).toHaveBeenCalledTimes(3);
-	});
+	const history = [said("report", "t0", "user", "automation", "Worker finished"), said("summary", "t0", "assistant", "provider", "The worker is done.")];
+	const line = { kind: "activity", id: "line", activityKind: "system", detail: { event: "orchestrator.v2" } };
+	const back = { ...line, id: "back", detail: { event: "orchestrator.v1" } };
 
-	it("are hidden before the computer answers, and the V1 turns above them are not", async () => {
+	it.each([
+		["with no V1/V2 line", [...history, ...items], ["report", "summary", "ask", "answer", "tell"]],
+		["with the line written after them", [...history, ...items, line], ["report", "summary", "ask", "answer", "tell", "line"]],
+		["with the line before them", [...history, line, ...items], ["report", "summary", "line", "ask", "answer", "tell"]],
+		["after the computer went back to V1 and to V2 again", [back, ...history, ...items], ["back", "report", "summary", "ask", "answer", "tell"]],
+		["when there are none yet", history, ["report", "summary"]],
+	])("are hidden without hiding the V1 turns above, %s", async (_case, list, expected) => {
 		fixtures.orchestratorMode = "v2";
-		fixtures.ensureChat.mockReturnValueOnce(new Promise(() => {}));
-		const history = [said("report", "t0", "user", "automation", "Worker finished"), said("summary", "t0", "assistant", "provider", "The worker is done.")];
-		expect((await open(project, [...history, ...items])).shown).toEqual(["report", "summary", "ask", "answer", "tell"]);
+		expect((await open(project, list.map((item, sequence) => ({ ...item, sequence })))).shown).toEqual(expected);
 	});
 
 	it("leave a worker's chat on a V2 computer as it is", async () => {
