@@ -327,7 +327,7 @@ type sessionLifecycle interface {
 	RestoreAll(ctx context.Context) error
 	WaitBackgroundWorkers(ctx context.Context) error
 	WaitAgentSwitchWorkers(ctx context.Context) error
-	StopAgentsForQuit(ctx context.Context) error
+	StopAgentsForQuit(ctx context.Context, record func(domain.SessionID)) error
 	Kill(ctx context.Context, id domain.SessionID) (bool, error)
 	KillMerged(ctx context.Context, id domain.SessionID, owner domain.SessionControllerOwner) (bool, error)
 	HoldsArchive(ctx context.Context, id domain.SessionID) bool
