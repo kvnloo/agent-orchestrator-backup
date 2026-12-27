@@ -43,14 +43,16 @@ func (r *Reviewer) ReviewCommand(ctx context.Context, inv ports.ReviewInvocation
 	if err != nil {
 		return ports.ReviewCommandSpec{}, err
 	}
+	env := map[string]string{}
+	workercline.New().AugmentRuntimeLaunchEnv(env, "", "", "")
 	if strings.TrimSpace(inv.TaskPromptRoot) == "" {
-		return ports.ReviewCommandSpec{Argv: []string{binary}}, nil
+		return ports.ReviewCommandSpec{Argv: []string{binary}, Env: env}, nil
 	}
 	systemPrompt, err := os.ReadFile(inv.SystemPromptFile) //nolint:gosec // AO-owned prompt path
 	if err != nil {
 		return ports.ReviewCommandSpec{}, errors.Errorf("cline reviewer: read system prompt: %w", err)
 	}
-	return ports.ReviewCommandSpec{Argv: []string{binary, "-s", string(systemPrompt)}, InitialMessage: inv.Prompt}, nil
+	return ports.ReviewCommandSpec{Argv: []string{binary, "-s", string(systemPrompt)}, Env: env, InitialMessage: inv.Prompt}, nil
 }
 
 // ReviewRestoreCommand restores a recorded Cline reviewer pane by relaunching
