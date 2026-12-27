@@ -87,31 +87,17 @@ describe("useSessionLinkNavigation", () => {
 			expect(mocks.workspace).not.toHaveBeenCalled();
 	});
 
-	it("opens a terminated session right away and restores it once in the background", async () => {
-		let finish!: (result: { status: "success" }) => void;
-		mocks.restore.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+	it("opens archived history on every link click without restoring the agent", async () => {
 		const { result } = renderHook(() => useSessionLinkNavigation(), { wrapper });
-		act(() => expect(result.current("ao://sessions/project/terminated")).toBe(true));
-		act(() => expect(result.current("ao://sessions/project/terminated")).toBe(true));
+		await act(async () => {
+			expect(result.current("ao://sessions/project/terminated")).toBe(true);
+			expect(result.current("ao://sessions/project/terminated")).toBe(true);
+		});
 		expect(mocks.navigate).toHaveBeenCalledTimes(2);
 		expect(mocks.navigate).toHaveBeenCalledWith("project", "terminated");
-		await act(async () => {});
-		expect(mocks.restore).toHaveBeenCalledTimes(1);
-		expect(mocks.restore).toHaveBeenCalledWith("terminated", undefined);
-		expect(queryClient.isMutating({ mutationKey: ["resume-agent", "local", "terminated"] })).toBe(1);
-		await act(async () => finish({ status: "success" }));
-		expect(queryClient.isMutating()).toBe(0);
+		expect(mocks.restore).not.toHaveBeenCalled();
+		expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
 		expect(useUiStore.getState().globalToasts).toEqual([]);
-	});
-
-	it("shows why a terminated session could not restore", async () => {
-		mocks.restore.mockResolvedValue({ status: "not_resumable", message: "No saved session is available." });
-		const { result } = renderHook(() => useSessionLinkNavigation(), { wrapper });
-		await act(async () => { result.current("ao://sessions/project/terminated"); });
-		expect(mocks.navigate).toHaveBeenCalledWith("project", "terminated");
-		expect(useUiStore.getState().globalToasts).toEqual([
-			expect.objectContaining({ title: "No saved session is available.", tone: "error", dedupeKey: "session-link:project:terminated" }),
-		]);
 	});
 
 	it("navigates to the session and requests the artifact open, even after termination", () => {

@@ -1,7 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from "react";
-import { useRestoreSession } from "../hooks/useRestoreSession";
 import { cloudProjectsQueryKey, sharedCloudWorkspacesQueryKey, useCloudProjectsQuery, useCloudSessionsQuery, remoteWorkspaceQueryKey, toCloudWorkspace, useWorkspaceQuery, workspaceQueryOptions } from "../hooks/useWorkspaceQuery";
 import { useCloudCp } from "../hooks/useCloudCp";
 import { useCloudOrg } from "../hooks/useCloudOrg";
@@ -75,8 +74,6 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 	const navigateToSession = useNavigateToSession();
 	const showGlobalToast = useUiStore((state) => state.showGlobalToast);
 	const requestWorkspaceFileOpen = useUiStore((state) => state.requestWorkspaceFileOpen);
-	const restoreSession = useRestoreSession();
-	const queryClient = useQueryClient();
 	const openAppLink = useAppLinkNavigation(remoteHostId);
 	const openInPanel = useContext(OpenSessionInPanel);
 	return useCallback((url: string, options?: SessionOpenOptions) => {
@@ -123,29 +120,12 @@ export function useSessionLinkNavigation(sourceHostId?: string, sourceKind?: "cl
 			return false;
 		}
 		fallback?.cancel();
-		const mutationKey = ["resume-agent", remoteHostId ?? "local", resolved.sessionId];
-		if (resolved.isTerminated && !artifact && queryClient.isMutating({ mutationKey }) === 0) {
-			void queryClient.getMutationCache().build(queryClient, {
-				mutationKey,
-				mutationFn: async () => {
-					const result = await restoreSession(resolved.sessionId, remoteHostId);
-					if (result.status !== "success") throw new Error(result.message);
-				},
-			}).execute(undefined).catch((error: unknown) => {
-				showGlobalToast(error instanceof Error ? error.message : "Unable to restore session", undefined, {
-					tone: "error",
-					placement: "top-center",
-					dismissible: true,
-					dedupeKey: `session-link:${remoteHostId ? `${remoteHostId}:` : ""}${resolved.projectId}:${resolved.sessionId}`,
-				});
-			});
-		}
 		if (artifact) requestWorkspaceFileOpen(resolved.sessionId, artifact.path, remoteHostId, "artifact");
 		else if (!options?.mainView && openInPanel?.(resolved.sessionId)) return true;
 		if (remoteHostId) navigateToSession(resolved.projectId, resolved.sessionId, remoteHostId);
 		else navigateToSession(resolved.projectId, resolved.sessionId);
 		return true;
-	}, [fallback, navigateToSession, openAppLink, openInPanel, queryClient, remoteHostId, requestWorkspaceFileOpen, restoreSession, showGlobalToast, source, sourceKind]);
+	}, [fallback, navigateToSession, openAppLink, openInPanel, remoteHostId, requestWorkspaceFileOpen, showGlobalToast, source, sourceKind]);
 }
 
 type KnownProjects = { find: (id: string) => AppLinkProject | undefined; complete: boolean };
