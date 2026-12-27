@@ -1,4 +1,4 @@
-import { isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, replaceEqualDeep, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, CircleArrowUp, LoaderCircle, TriangleAlert } from "@/components/app-icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -438,8 +438,8 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
 	}, []);
 
-	const cliLoginOnOwnRow = useCallback((agentId: AgentId) => !hostId && agentAccountProviderFor(agentId) !== null
-		&& followsSavedAccount(queryClient.getQueryData<AgentReadiness>(readinessKey)?.agents.find((agent) => agent.id === agentId)), [hostId, queryClient, readinessKey]);
+	const cliLoginOnOwnRow = useCallback((agentId: AgentId) => agentAccountProviderFor(agentId) !== null
+		&& followsSavedAccount(queryClient.getQueryData<AgentReadiness>(readinessKey)?.agents.find((agent) => agent.id === agentId)), [queryClient, readinessKey]);
 
 	// A "Log in" shortcut elsewhere (the task composer's model error) lands here
 	// and starts the same login flow the row's own button would, exactly once.
@@ -687,7 +687,8 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		const checks = authChecksInFlight.current;
 		const existing = checks.get(agentId);
 		setCheckingAuth((current) => current.includes(agentId) ? current : [...current, agentId]);
-		const before = queryClient.getQueryState(readinessKey);
+		const cachedAgent = () => queryClient.getQueryData<AgentReadiness>(readinessKey)?.agents.find((row) => row.id === agentId);
+		const before = cachedAgent();
 		const current = () => checks.get(agentId) === probe;
 		const failed = (error: unknown) => {
 			if (!current() || !mountedRef.current) return;
@@ -705,7 +706,8 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 			void invalidateAgentModelCatalogs(queryClient, agentId, hostId);
 			const readiness = await ensureAgentReadiness([agentId], "display", hostId);
 			if (!current()) return undefined;
-			if (purpose !== "login" || before === queryClient.getQueryState(readinessKey)) {
+			// A merge may reorder the host list. Only a change to this agent supersedes its display result.
+			if (purpose !== "login" || replaceEqualDeep(before, cachedAgent()) === before) {
 				cacheAgentReadiness(queryClient, readiness, hostId);
 			}
 			if (mountedRef.current) setAuthCheckErrors((current) => ({ ...current, [agentId]: undefined }));
