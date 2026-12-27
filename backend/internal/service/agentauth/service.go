@@ -499,7 +499,9 @@ func (s *Service) startReserved(ctx context.Context, plan Plan) (StartResult, er
 	}
 	if plan.AgentID == "prime-agent" && s.dataDir != "" {
 		// Sign in to the profile sessions run with, not ~/.prime/agent.
-		primeagent.New().AugmentRuntimeEnv(env, s.dataDir)
+		prime := primeagent.New()
+		prime.RetireStaleDaemon(ctx, s.dataDir, env)
+		prime.AugmentRuntimeEnv(env, s.dataDir)
 	}
 	if plan.AgentID == "cursor" {
 		// Without this, a Cursor CLI switched to Grok opens Grok's sign-in.
