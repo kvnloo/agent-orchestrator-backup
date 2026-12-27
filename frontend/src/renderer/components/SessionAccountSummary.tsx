@@ -314,7 +314,7 @@ export function useCloudSessionAccountSwitch(session: WorkspaceSession, readBind
 	);
 	const loading = shown && (accounts.isLoading || current.isLoading);
 	return {
-		shown, loading, choice, label, moving, status, dialog, error: message, clearError,
+		shown, loading, bindingLoading: readBinding && current.isLoading, choice, label, moving, status, dialog, error: message, clearError,
 		// `boundAt` identifies a session rebind; the account's updatedAt is its
 		// credential revision. An unbound session follows the agent default.
 		boundAccountId,
