@@ -12,7 +12,7 @@ import { AccountEditDialog } from "../AccountEditDialog";
 import { takenAccountColors } from "../AccountColorPicker";
 import { AccountBadge } from "../../AccountBadge";
 import { accountLetters, type AccountColor } from "../../../lib/account-identity";
-import { CloudHarnessLoginPanel, type CloudHarness } from "../CloudHarnessLoginPanel";
+import { CloudHarnessLoginPanel, type CloudHarness, type CloudHarnessLoginAccount } from "../CloudHarnessLoginPanel";
 import { useCloudOrg } from "../../../hooks/useCloudOrg";
 import { useNow } from "../../../hooks/useNow";
 import { cn } from "../../../lib/utils";
@@ -34,7 +34,7 @@ export function CloudAgentAccountsPanel({ agent, addFirst = false, endpoint = fa
 	const accounts = useCloudAgentAccounts();
 	const actions = useCloudAgentAccountActions();
 	// "new" adds an account; an account id signs that account in again.
-	const [login, setLogin] = useState<string | null>(null);
+	const [login, setLogin] = useState<CloudHarnessLoginAccount | null>(null);
 	// Adding opens on the custom base URL when its row's Edit asked for it.
 	const [editEndpoint, setEditEndpoint] = useState(false);
 	const { org } = useCloudOrg(endpoint);
@@ -60,7 +60,7 @@ export function CloudAgentAccountsPanel({ agent, addFirst = false, endpoint = fa
 	useEffect(() => {
 		if (!addFirst || addFirstHandled.current || !accounts.isSuccess) return;
 		addFirstHandled.current = true;
-		if (empty) setLogin("new");
+		if (empty) setLogin({ id: "new" });
 	}, [accounts.isSuccess, addFirst, empty]);
 
 	const run = async (key: string, action: () => Promise<unknown>) => {
@@ -74,8 +74,12 @@ export function CloudAgentAccountsPanel({ agent, addFirst = false, endpoint = fa
 			setBusy(null);
 		}
 	};
-	const loginPanel = (id: string) => login === id
-		? <CloudHarnessLoginPanel agent={agent} account={{ id, credentialType: rows.find((row) => row.id === id)?.credentialType }}
+	// Preserve the form's React key and credential type if the post-save list
+	// omits its row. Only the form remains, never the stale account details.
+	const visible = new Map<string, CloudCpAgentAccount | undefined>(rows.map((row) => [row.id, row]));
+	if (login && login.id !== "new" && !visible.has(login.id)) visible.set(login.id, undefined);
+	const loginPanel = (id: string) => login?.id === id
+		? <CloudHarnessLoginPanel agent={agent} account={login}
 			// Only a new sign-in offers it: signing an account in again keeps to that account.
 			endpoint={endpoint && id === "new" ? { initiallyOpen: editEndpoint } : undefined}
 			onClose={() => setLogin(null)} onPendingChange={onLoginPendingChange} />
@@ -87,27 +91,27 @@ export function CloudAgentAccountsPanel({ agent, addFirst = false, endpoint = fa
 			// Refresh and add, as the local Accounts card has them.
 			action={<div className="flex items-center gap-1">
 				<Tooltip><TooltipTrigger asChild><Button loading={busy === "refresh"} type="button" size="icon-sm" variant="ghost" aria-label={t("usage.refresh")} disabled={busy !== null} onClick={() => void run("refresh", showLimits ? actions.refreshLimits : actions.refresh)}><RefreshCw aria-hidden="true" /></Button></TooltipTrigger><TooltipContent>{t("usage.refresh")}</TooltipContent></Tooltip>
-				<Tooltip><TooltipTrigger asChild><Button type="button" size="icon-sm" variant="secondary" aria-label={t("settings.codexAccounts.add")} disabled={busy !== null || login !== null} onClick={() => { setError(""); setEditEndpoint(false); setLogin("new"); }}><Plus aria-hidden="true" /></Button></TooltipTrigger><TooltipContent>{t("settings.codexAccounts.add")}</TooltipContent></Tooltip>
+				<Tooltip><TooltipTrigger asChild><Button type="button" size="icon-sm" variant="secondary" aria-label={t("settings.codexAccounts.add")} disabled={busy !== null || login !== null} onClick={() => { setError(""); setEditEndpoint(false); setLogin({ id: "new" }); }}><Plus aria-hidden="true" /></Button></TooltipTrigger><TooltipContent>{t("settings.codexAccounts.add")}</TooltipContent></Tooltip>
 			</div>}
 		>
 			{error ? <p role="alert" className="px-3 py-2.5 text-xs text-error">{error}</p> : null}
-			{endpoint && org?.id ? <CloudEndpointSavedRow agentId={agent} orgId={org.id} disabled={busy !== null || login !== null} onEdit={() => { setError(""); setEditEndpoint(true); setLogin("new"); }} /> : null}
+			{endpoint && org?.id ? <CloudEndpointSavedRow agentId={agent} orgId={org.id} disabled={busy !== null || login !== null} onEdit={() => { setError(""); setEditEndpoint(true); setLogin({ id: "new" }); }} /> : null}
 			{loginPanel("new")}
 			{accounts.isError ? <p role="alert" className="px-3 py-2.5 text-xs text-error">{accounts.error.message}</p> : null}
 			{accounts.isLoading ? <p className="px-3 py-2.5 text-xs text-muted-foreground">{t("settings.agentAccounts.loading")}</p> : null}
-			{rows.map((account) => <div key={account.id}>
-				<CloudAccountRow
+			{Array.from(visible, ([id, account]) => <div key={id}>
+				{account && <CloudAccountRow
 					account={account}
 					reading={showLimits ? readings.get(account.id) : undefined}
 					now={now}
 					busy={busy !== null || login !== null}
 					letters={rows.length > 1 ? letters.get(account.id) : undefined}
 					onMakeDefault={() => void run(`default:${account.id}`, () => actions.makeDefault(account.id))}
-					onSignInAgain={() => { setError(""); setLogin(account.id); }}
+					onSignInAgain={() => { setError(""); setLogin({ id: account.id, credentialType: account.credentialType }); }}
 					onEdit={() => { setError(""); setEditing(account); }}
 					onRemove={() => { setError(""); setRemoving(account); }}
-				/>
-				{loginPanel(account.id)}
+				/>}
+				{loginPanel(id)}
 			</div>)}
 		</HarnessDetailGroup>
 		{editing ? <AccountEditDialog
