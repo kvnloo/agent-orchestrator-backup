@@ -140,6 +140,7 @@ export function toWorkspaceSession(
 		title: session.terminalTitle ?? session.displayName ?? session.issueId ?? session.id,
 		issueId: session.issueId,
 		provider: toAgentProvider(session.harness),
+		...(toAgentProvider(session.harness) === session.harness ? {} : { agentUnknown: true as const }),
 		roleAgent: session.roleAgent ? toAgentProvider(session.roleAgent) : undefined,
 		reviewerHarness: toReviewerHarnessId(session.reviewerHarness),
 		reviewerConfig: session.reviewerConfig
@@ -275,6 +276,7 @@ export function toLocalWorkspaceSession(
 		title: session.terminalTitle ?? session.displayName ?? session.issueId ?? session.id,
 		issueId: session.issueId,
 		provider: toAgentProvider(session.harness),
+		...(toAgentProvider(session.harness) === session.harness ? {} : { agentUnknown: true as const }),
 		roleAgent: session.roleAgent ? toAgentProvider(session.roleAgent) : undefined,
 		reviewerHarness: toReviewerHarnessId(session.reviewerHarness),
 		reviewerConfig: session.reviewerConfig
@@ -824,6 +826,7 @@ export function toCloudWorkspaceSession(
 		isPinned: session.pinned ?? false,
 		pinnedAt: session.pinnedAt,
 		provider: toAgentProvider(session.harness),
+		...(toAgentProvider(session.harness) === session.harness ? {} : { agentUnknown: true as const }),
 		reviewerHarness: toReviewerHarnessId(session.reviewerHarness),
 		autoReviewEnabled: session.autoReviewEnabled ?? false,
 		kind,
