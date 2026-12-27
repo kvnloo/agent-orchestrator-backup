@@ -219,6 +219,7 @@ export type CloudConversation = {
 	/** The session's owner set its model and settings, and the reader isn't its owner: they show read-only. */
 	settingsLocked: boolean;
 	resumeModel?: string;
+	useSessionSettings?: boolean;
 	/** Why the owner's choice didn't reach the session yet; it is offered again until it does. */
 	settingsShareError?: string;
 	/**
@@ -757,6 +758,7 @@ export function useCloudConversation(input: {
 	const selectedModel = settings.model ?? (session ? cloudSessionModel(session) : undefined);
 	const unavailableModel = useMemo(() => models.find((item) => item.id === selectedModel && item.unavailableReason)?.id, [models, selectedModel]);
 	const showAccountDefault = session?.harness === "agy" && Boolean(unavailableModel);
+	const useSessionSettings = Boolean(choice?.restored && ownSettings.model && session?.agentUsageLimit);
 	const conflictingModel = Boolean(choice?.restored && ownSettings.model && live?.canConfigure && live.chatSettings?.model && live.chatSettings.model !== ownSettings.model);
 	const conversation = useMemo(() => {
 		if (!session || !eventsLoaded || !shown) return null;
@@ -767,9 +769,9 @@ export function useCloudConversation(input: {
 			hiddenTurnIds: shown.hiddenTurnIds,
 			now: steerClock,
 		});
-		if (conflictingModel || (showAccountDefault && settings.model)) result.modelNeedsConfirmation = true;
+		if (useSessionSettings || conflictingModel || (showAccountDefault && settings.model)) result.modelNeedsConfirmation = true;
 		return result;
-	}, [conflictingModel, eventsLoaded, history?.hasOlder, selectedModel, session, settings, shown, steerClock, showAccountDefault, viewerUserId]);
+	}, [conflictingModel, eventsLoaded, history?.hasOlder, selectedModel, session, settings, shown, steerClock, showAccountDefault, useSessionSettings, viewerUserId]);
 
 	// Newest events that show none of the conversation (a paused session's pull
 	// request updates can fill a page and its half hour; comments between people,
@@ -1249,6 +1251,7 @@ export function useCloudConversation(input: {
 		modelsLoading,
 		settings,
 		settingsLocked,
+		useSessionSettings,
 		resumeModel: canConfigure && !unavailableModel && choice?.pickedFor && choice.pickedFor === session?.agentUsageLimit?.turnId && ownSettings.model
 			? models.find((item) => item.id === ownSettings.model)?.displayName ?? ownSettings.model : undefined,
 		...(!settingsLocked && unshared?.key === settingsScope && settingsShareError ? { settingsShareError } : {}),
