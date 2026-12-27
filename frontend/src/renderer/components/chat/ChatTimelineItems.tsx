@@ -5278,7 +5278,7 @@ function ProviderErrorLink({ href }: { href: string }) {
 			title={href}
 			aria-label={href}
 		>
-			<LinkSiteChipContent url={href} />
+			<LinkSiteChipContent url={href} cachedIcon />
 		</AppLink>
 	);
 }
