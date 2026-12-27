@@ -10,7 +10,7 @@ import { cn } from "../../lib/utils";
 import { EmptyState } from "../EmptyState";
 import { formatPlanName } from "../settings/AgentAccountsSection";
 import { CloudCursorLimits } from "./CursorLimits";
-import { LimitAccount, LimitProvider, LimitWindowRow, ReadingAge } from "./UsageLimits";
+import { LIMIT_GRID, LimitAccount, LimitProvider, LimitWindowRow, ReadingAge } from "./UsageLimits";
 
 /**
  * The agents whose plan usage AO Cloud reads, in the local Limits view's order.
@@ -60,20 +60,25 @@ export function CloudUsageLimits({ accounts, limits, now, className, refreshFail
 	return (
 		<section aria-labelledby="usage-cloud-limits" className={cn("flex flex-col gap-6", className)} data-usage-cloud-limits="">
 			<h2 id="usage-cloud-limits" className="text-control font-medium text-foreground">{t("usage.cloudLimits.title")}</h2>
-			{groups.map((group) => (
-				<LimitProvider key={group.agent} cloud harness={group.agent} name={agentLabel(group.agent)} count={group.accounts.length}>
-					{group.accounts.map((account) => (
-						<CloudAccountLimitRows key={account.id} account={account} reading={readings.get(account.id)} refreshFailed={refreshFailed} now={now} />
-					))}
-				</LimitProvider>
-			))}
+			{groups.map((group) => {
+				const single = group.accounts.length === 1 ? group.accounts[0] : undefined;
+				const checkedAt = single && single.validationState !== "invalid" && !refreshFailed ? readings.get(single.id)?.observedAt : undefined;
+				return (
+					<LimitProvider key={group.agent} cloud harness={group.agent} name={agentLabel(group.agent)} count={group.accounts.length} now={now} checkedAt={checkedAt}>
+						{group.accounts.map((account) => (
+							<CloudAccountLimitRows key={account.id} showAge={!checkedAt} account={account} reading={readings.get(account.id)} refreshFailed={refreshFailed} now={now} />
+						))}
+					</LimitProvider>
+				);
+			})}
 			{cursorAccounts.length > 0 ? <CloudCursorLimits accounts={cursorAccounts} /> : null}
 			{groups.length === 0 && accounts.length > cursorAccounts.length ? <p className="text-xs text-muted-foreground">{t("usage.cloudLimits.empty.body")}</p> : null}
 		</section>
 	);
 }
 
-function CloudAccountLimitRows({ account, reading, refreshFailed, now }: {
+function CloudAccountLimitRows({ showAge, account, reading, refreshFailed, now }: {
+	showAge: boolean;
 	account: CloudCpAgentAccount;
 	reading: CloudCpAgentAccountLimits | undefined;
 	refreshFailed?: boolean;
@@ -97,6 +102,7 @@ function CloudAccountLimitRows({ account, reading, refreshFailed, now }: {
 			windows={windows.map((window) => ({ ...window, label: cloudWindowLabel(window, account.agent, t) }))}
 			name={account.email && account.email !== name ? `${name} · ${account.email}` : name}
 			meta={meta}
+			showAge={showAge}
 			observedAt={reading?.observedAt}
 			now={now}
 			cached={Boolean(signedOut || refreshFailed)}
@@ -135,7 +141,11 @@ export function CloudReadingStatusLine({ reading, now, className }: { reading: C
 
 export function CloudLimitWindowRow({ window, observedAt, harness, now }: { window: CloudCpAgentAccountLimitWindow; observedAt?: string; harness: string; now: Date }) {
 	const { t } = useTranslation();
-	return <LimitWindowRow window={{ ...window, label: cloudWindowLabel(window, harness, t) }} observedAt={observedAt} harness={harness} now={now} />;
+	return (
+		<div className={cn(LIMIT_GRID, "gap-y-2")}>
+			<LimitWindowRow cloud window={{ ...window, label: cloudWindowLabel(window, harness, t) }} observedAt={observedAt} harness={harness} now={now} />
+		</div>
+	);
 }
 
 /** The plan's usual windows by their length, so they read the same in every language; any other keeps the label the control plane sent. */
