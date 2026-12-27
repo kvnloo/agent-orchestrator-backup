@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 import { haptics } from "../../lib/haptics";
 import {
@@ -19,9 +19,10 @@ import {
 } from "../../lib/voice/deviceProvider";
 import {
 	desktopEngineReady,
+	getDesktopDictationStatus,
 	saveDictationLanguage,
+	subscribeDesktopDictation,
 	syncSharedDictationLanguage,
-	type RemoteDictationStatus,
 } from "../../lib/voice/dictationSettings";
 
 export { RouteErrorBoundary as ErrorBoundary } from "../../lib/RouteErrorBoundary";
@@ -47,7 +48,7 @@ export default function DictationSettingsScreen() {
 	const { config, paired, currentHostId } = useApp();
 	const [supportedLocales, setSupportedLocales] = useState<string[]>([]);
 	const [sharedLanguage, setSharedLanguage] = useState<string>(() => getSharedDictationLanguage() ?? "system");
-	const [remote, setRemote] = useState<RemoteDictationStatus | null>(null);
+	const remote = useSyncExternalStore(subscribeDesktopDictation, getDesktopDictationStatus);
 	const [saving, setSaving] = useState(false);
 	const savingRef = useRef(false);
 
@@ -59,7 +60,6 @@ export default function DictationSettingsScreen() {
 					if (!active) return;
 					setSupportedLocales(locales);
 					setSharedLanguage(synced.language ?? "system");
-					setRemote(synced.status);
 				},
 			);
 			return () => {
@@ -120,8 +120,7 @@ export default function DictationSettingsScreen() {
 			haptics.select();
 			setSharedLanguage(next);
 			const value = next === "system" ? null : next;
-			const updated = await saveDictationLanguage(config, value, currentHostId);
-			if (updated) setRemote(updated);
+			await saveDictationLanguage(config, value, currentHostId);
 		} catch (error) {
 			Alert.alert("Could not sync language", error instanceof Error ? error.message : "Saved on this phone only.");
 		} finally {
