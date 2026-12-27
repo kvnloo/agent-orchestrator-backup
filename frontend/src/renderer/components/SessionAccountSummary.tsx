@@ -321,7 +321,7 @@ export function useCloudSessionAccountSwitch(session: WorkspaceSession, readBind
 		catalogAccountId: effectiveAccount?.id ?? boundAccountId ?? "default",
 		accountRevision: effectiveAccount?.updatedAt ?? current.data?.boundAt ?? (boundAccountId ? "" : "default"),
 		bindingRevision: current.data?.boundAt ?? "",
-		accountBindingReady: !readBinding || current.isError || (current.isSuccess && (!shown || accounts.isSuccess)),
+		accountBindingReady: !readBinding || current.isError || (current.isSuccess && (!shown || accounts.isSuccess || accounts.isError)),
 	};
 }
 
