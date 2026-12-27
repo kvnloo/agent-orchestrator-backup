@@ -8327,6 +8327,7 @@ export interface components {
             extraUsage?: components["schemas"]["AgentAccountExtraUsage"];
             /** Format: date-time */
             fetchedAt: string;
+            noPlanLimits?: boolean;
             resetCredits?: null | number;
             windows: components["schemas"]["AgentAccountLimitWindow"][];
         };
@@ -8353,7 +8354,7 @@ export interface components {
             /** @enum {string} */
             problemKind?: "slow" | "rate_limited" | "unavailable" | "cli_missing" | "other_login" | "other_org" | "sign_in_expired" | "no_access" | "cli_outdated" | "renewal_pending";
             /** @enum {string} */
-            provider: "claude" | "codex" | "agy" | "opencode" | "grok";
+            provider: "claude" | "codex" | "agy" | "opencode" | "grok" | "perplexity";
             refreshing?: boolean;
             sameLoginAs?: string;
             signedIn: boolean;
@@ -14643,7 +14644,7 @@ export interface components {
             method?: "browser" | "console" | "sso" | "setup_token" | "device_code" | "api_key" | "access_token" | "cloud_project";
             name?: string;
             /** @enum {string} */
-            provider: "claude" | "codex" | "agy" | "opencode" | "grok";
+            provider: "claude" | "codex" | "agy" | "opencode" | "grok" | "perplexity";
             secret?: string;
         };
         StartAgentAccountLoginResponse: {
@@ -14651,7 +14652,7 @@ export interface components {
             authOperationId?: string;
             operationId?: string;
             /** @enum {string} */
-            provider: "claude" | "codex" | "agy" | "opencode" | "grok";
+            provider: "claude" | "codex" | "agy" | "opencode" | "grok" | "perplexity";
             shellTerminal?: components["schemas"]["CodexAccountLoginTerminalResponse"];
         };
         StartAgentAuthResponse: {
@@ -15160,7 +15161,7 @@ export interface components {
             organizationUnknown?: boolean;
             plan?: string;
             /** @enum {string} */
-            provider: "claude" | "codex" | "agy" | "opencode" | "grok";
+            provider: "claude" | "codex" | "agy" | "opencode" | "grok" | "perplexity";
             windows: components["schemas"]["UsageLimitSpan"][];
         };
         UsageLimitPoint: {

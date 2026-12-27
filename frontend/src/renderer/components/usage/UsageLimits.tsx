@@ -91,7 +91,7 @@ function AccountLimitRows({ account, peers, harness, first, now }: { account: Ag
 				) : null}
 			</div>
 			{windows.map((window) => <LimitWindowRow key={window.id} window={window} fetchedAt={account.limits?.fetchedAt} harness={harness} now={now} />)}
-			{windows.length === 0 && !issue ? <p className="col-span-full text-xs text-muted-foreground">{t("usage.limits.noWindows")}</p> : null}
+			{windows.length === 0 && !issue ? <p className="col-span-full text-xs text-muted-foreground">{account.limits?.noPlanLimits ? t("usage.limits.noPlanLimits", { agent: agentAccountProviderNames[account.provider] }) : t("usage.limits.noWindows")}</p> : null}
 		</>
 	);
 }
