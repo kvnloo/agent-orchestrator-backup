@@ -33,6 +33,8 @@ type InstallCommand struct {
 	// (an install directory, a vendor home) cannot redirect it; Env supplies
 	// everything else.
 	Isolated bool
+	// StopGrace is how long a canceled installer may clean up before it is killed.
+	StopGrace time.Duration
 }
 
 // InstallCommandRunner executes an installer with closed stdin and controlled
@@ -51,6 +53,8 @@ type InstallScriptCommand struct {
 	Env         []string
 	// Isolated runs the script with InstallCommand.Isolated.
 	Isolated bool
+	// StopGrace runs the script with InstallCommand.StopGrace.
+	StopGrace time.Duration
 }
 
 // InstallScriptResult records display-safe evidence about a downloaded script.
