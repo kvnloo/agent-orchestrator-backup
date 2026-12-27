@@ -606,7 +606,7 @@ export interface CloudCpProjectListQuery extends CloudCpListQuery {
 
 import type { ChatFileReference, FileAnnotationResolution } from "../../../shared/chat-file-reference";
 import type { AddAgentAccountInput, BillingNudgeSignals, RenameAgentAccountInput, CloudAgentAccount, CloudAgentAccountLimits, CloudAgentAccountLimitWindow, CloudAgentAccountTokenUsage, CloudTokenCounts, CloudTokenUsageByModel, CloudTokenUsageHour, OfferingCloudSuggestions, OfferingNudges, SessionAgentAccount } from "../../../../../packages/cloud-client/src/types";
-import type { SessionForkOptions } from "../../../../../packages/cloud-client/src/types";
+import type { AgentProfile, SessionForkOptions } from "../../../../../packages/cloud-client/src/types";
 import type { CreateCustomModelConnectionInput, CustomModelCheck, CustomModelCheckResult, CustomModelConnection, CustomModelConnectionList, CustomModelProtocol, UpdateCustomModelConnectionInput, VerifyCustomModelInput } from "../../../../../packages/cloud-client/src/types";
 import type { ComputeConnection, ComputeProvider, ComputeProviderField, CreateComputeConnectionInput, SessionCompute, SessionFailureOwner, UpdateComputeConnectionInput } from "../../../../../packages/cloud-client/src/types";
 
@@ -2695,20 +2695,8 @@ export interface CloudCpTerminalTicketResponse {
 // Provider connections (`provider_handlers.go`)
 // ---------------------------------------------------------------------------
 
-/** One coding agent Cloud offers, from GET /orgs/{orgId}/agents. */
-export interface CloudCpAgentProfileEntry {
-	/** Any id the control plane serves; the app keeps those it knows (isCloudAgent). */
-	id: string;
-	label: string;
-	capabilities: string[];
-	availability: {
-		available: boolean;
-		installation: "installed" | "not_installed" | "unknown" | "not_applicable";
-		authentication: "authorized" | "unauthorized" | "unknown" | "not_applicable";
-		organizationPolicy: "not_applicable" | "allowed" | "denied";
-		reason?: string;
-	};
-}
+/** One coding agent Cloud offers, from GET /orgs/{orgId}/agents. Any id may be served; the app keeps those it knows (isCloudAgent). */
+export type CloudCpAgentProfileEntry = AgentProfile;
 
 /** Coding-agent providers the control plane accepts (`validAgentProvider`). */
 export type CloudCpAgentProvider = "claude-code" | "codex" | "cursor" | "opencode" | "agy";
