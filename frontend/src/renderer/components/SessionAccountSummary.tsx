@@ -318,6 +318,7 @@ export function useCloudSessionAccountSwitch(session: WorkspaceSession, readBind
 		// `boundAt` identifies a session rebind; the account's updatedAt is its
 		// credential revision. An unbound session follows the agent default.
 		boundAccountId,
+		modelCatalogRevision: current.data?.modelCatalogRevision,
 		catalogAccountId: effectiveAccount?.id ?? boundAccountId ?? "default",
 		accountRevision: effectiveAccount?.updatedAt ?? current.data?.boundAt ?? (boundAccountId ? "" : "default"),
 		bindingRevision: current.data?.boundAt ?? "",

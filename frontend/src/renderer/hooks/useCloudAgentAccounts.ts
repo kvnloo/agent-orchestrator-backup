@@ -19,6 +19,7 @@ import { sessionInterfaceTransitionQueryKey } from "./useSessionInterfaceTransit
 
 export const cloudAgentAccountsQueryKey = ["cloud-agent-accounts"] as const;
 const sessionAccountKey = (sessionId: string) => [...cloudAgentAccountsQueryKey, "session", sessionId] as const;
+export const cloudSessionAgentAccountQueryKey = sessionAccountKey;
 
 export function useCloudAgentAccounts(enabled = true) {
 	const { client, ready } = useCloudCp(enabled);
