@@ -133,6 +133,8 @@ import { isPlanPausedReason, latestPlanPauseNotice, planHoldsOpenWake, planReset
 
 type EventPayload = {
 	attempt?: unknown;
+	/** session.models.catalog.changed: the opaque revision of this session's active model catalog. */
+	modelCatalogRevision?: unknown;
 	/** The chat's own end for a turn the control plane said had ended (withEndedTurns): its outcome is not read yet. */
 	synthetic?: unknown;
 	/** chat.user_message: the failed turn a retry sends again. */
