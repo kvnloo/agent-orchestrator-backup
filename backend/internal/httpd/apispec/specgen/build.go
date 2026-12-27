@@ -3844,6 +3844,18 @@ func agentOperations() []operation {
 			},
 		},
 		{
+			method: http.MethodPost, path: "/api/v1/agents/{agent}/connect", id: "connectAgent", tag: "agents",
+			summary:    "Open the fixed command that connects this computer for one agent",
+			pathParams: []any{controllers.AgentIDParam{}},
+			resps: []respUnit{
+				{http.StatusCreated, controllers.StartAgentAuthResponse{}},
+				{http.StatusBadRequest, envelope.APIError{}},
+				{http.StatusConflict, envelope.APIError{}},
+				{http.StatusInternalServerError, envelope.APIError{}},
+				{http.StatusNotImplemented, envelope.APIError{}},
+			},
+		},
+		{
 			method: http.MethodGet, path: "/api/v1/agents", id: "listAgents", tag: "agents",
 			summary: "Return cached supported and locally installed agent adapters",
 			resps: []respUnit{
@@ -6332,7 +6344,7 @@ func sessionOperations() []operation {
 		{
 			method: http.MethodDelete, path: "/api/v1/sessions/{sessionId}/move", id: "cancelHostMove", tag: "sessions",
 			summary:    "Stop a move still waiting for its turn, or forget an unfinished move and resume the agent here",
-			pathParams: []any{controllers.SessionIDParam{}},
+			pathParams: []any{controllers.SessionIDParam{}, controllers.CancelHostMoveQuery{}},
 			resps: []respUnit{
 				{http.StatusOK, controllers.CancelTransferResponse{}},
 				{http.StatusNotFound, envelope.APIError{}},
