@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { CloudCpClient, CloudCpClientEvent, CloudCpChatEventsResponse } from "./cloud-cp";
+import { raceAbort } from "./cloud-cp/transport";
 
 /**
  * A Cloud chat reads its history newest first: the newest page, then the half
@@ -36,6 +37,9 @@ export const CLOUD_CHAT_READ_BACK_WAIT_MS = 30_000;
  * history again behind a blank screen.
  */
 export const CHAT_EVENTS_CACHE_MS = 60 * 60_000;
+/** How long a chat's read waits for one page. Each retry waits twice as long, so a slow page still loads. */
+export const CLOUD_CHAT_PAGE_TIMEOUT_MS = 15_000;
+const CLOUD_CHAT_PAGE_TIMEOUT_MAX_MS = 60_000;
 /** Events a read after the newest cached one, or of the recent half hour, takes at most. */
 const CLOUD_CHAT_WIDE_PAGE = 500;
 
@@ -203,7 +207,10 @@ export async function readCloudChatEvents(client: ChatEventsClient, orgId: strin
  */
 export async function loadCloudChatHistory(queryClient: QueryClient, client: ChatEventsClient, orgId: string, sessionId: string): Promise<CloudCpClientEvent[]> {
 	const eventsKey = cloudChatEventsKey(orgId, sessionId);
-	const read = await readCloudChatEvents(client, orgId, sessionId, queryClient.getQueryData<CloudCpClientEvent[]>(eventsKey));
+	const failures = queryClient.getQueryState(eventsKey)?.fetchFailureCount ?? 0;
+	const timeoutMs = Math.min(CLOUD_CHAT_PAGE_TIMEOUT_MS * 2 ** failures, CLOUD_CHAT_PAGE_TIMEOUT_MAX_MS);
+	const timed: ChatEventsClient = { listChatEvents: (...args) => raceAbort(client.listChatEvents(...args), AbortSignal.timeout(timeoutMs)) };
+	const read = await readCloudChatEvents(timed, orgId, sessionId, queryClient.getQueryData<CloudCpClientEvent[]>(eventsKey));
 	const current = queryClient.getQueryData<CloudCpClientEvent[]>(eventsKey) ?? [];
 	if (!read.startOver) return mergeCloudEvents(current, read.events);
 	const historyKey = cloudChatHistoryKey(orgId, sessionId);
