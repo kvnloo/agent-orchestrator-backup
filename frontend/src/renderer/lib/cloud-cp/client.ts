@@ -1612,7 +1612,7 @@ export function createCloudCpClient(options: CloudCpClientOptions): CloudCpClien
 		resetOrgHarnessVersion: (orgId, agent, o) =>
 			requestJson("DELETE", `/orgs/${seg(orgId)}/harness-versions/${seg(agent)}`, { signal: o?.signal }),
 		setOrgHarnessAutoUpdate: (orgId, agent, enabled, o) =>
-			requestJson("PUT", `/orgs/${seg(orgId)}/harness-versions/${seg(agent)}/auto-update`, { body: { enabled }, signal: o?.signal }),
+			requestJson("PUT", `/orgs/${seg(orgId)}/harness-versions/${seg(agent)}/auto-update`, { body: { enabled }, signal: o?.signal, resourceForbidden: true }),
 		listCoderTemplates: (orgId, o) =>
 			requestJson("GET", `/orgs/${seg(orgId)}/sandbox/coder/templates`, { signal: o?.signal }),
 		getCoderTemplateParameters: (orgId, templateId, o) =>
