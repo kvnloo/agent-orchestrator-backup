@@ -31,7 +31,7 @@ import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "@tanstack/react-router";
 import { createPortal } from "react-dom";
-import { Activity, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Activity, memo, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
 	InspectorActivityTimelineView,
 	InspectorPullRequestCardView,
@@ -171,7 +171,7 @@ import {
 	type PRReviewState,
 	type ReviewRunFacts,
 } from "../lib/session-reviews";
-import { isCloudWorkerStarting } from "../lib/cloud-worker-starting";
+import { cloudWorkerStartingDelay, isCloudWorkerNotReady } from "../lib/cloud-worker-starting";
 import type { CloudCpAOReviewRun, CloudCpProjectRepo, CloudCpSession, CloudCpSessionReviewState, CloudCpPullRequestSummary } from "../lib/cloud-cp";
 import { pullRequestDragProps } from "../lib/reference-drag";
 
@@ -3263,11 +3263,13 @@ function CloudReviewsSection({
 		refetchInterval: (query) =>
 			query.state.data?.reviews.some((review) => review.status === "running") ? 2500 : false,
 	});
+	const harnessesKey = ["cloud-session-reviewer-harnesses", baseUrl, orgId, session.id];
 	const harnessesQuery = useQuery({
-		queryKey: ["cloud-session-reviewer-harnesses", baseUrl, orgId, session.id],
+		queryKey: harnessesKey,
 		enabled: ready && session.runtimeConnected !== false,
 		queryFn: () => client.inspectSessionReviewerHarnesses(orgId, session.id),
-		retry: 1,
+		retry: (failures, error) => isCloudWorkerNotReady(error) || failures < 1,
+		retryDelay: (failures, error) => (isCloudWorkerNotReady(error) ? cloudWorkerStartingDelay(failures + 1, error) : 1_000),
 	});
 	// With no reviewer chosen, the worker's agent maps to its default reviewer
 	// the way a local project's does (WORKER_DEFAULT_REVIEWERS).
@@ -3294,6 +3296,8 @@ function CloudReviewsSection({
 				setReviewNotice(t("inspector.reviewAlreadyRanForCommit"));
 			}
 		},
+		// The review can be recorded as failed, or even be running, when the answer is an error.
+		onError: () => queryClient.invalidateQueries({ queryKey: ["cloud-session-reviews", baseUrl, orgId, session.id] }),
 	});
 	const cancelReview = useMutation({
 		mutationFn: () => client.cancelSessionReviews(orgId, session.id),
@@ -3343,9 +3347,7 @@ function CloudReviewsSection({
 	const installReviewerHarness = useMutation({
 		mutationFn: (harness: string) => client.installSessionReviewerHarness(orgId, session.id, harness),
 		onSuccess: async (_status, harness) => {
-			await queryClient.invalidateQueries({
-				queryKey: ["cloud-session-reviewer-harnesses", baseUrl, orgId, session.id],
-			});
+			await queryClient.invalidateQueries({ queryKey: harnessesKey });
 			updateReviewerHarness.mutate(harness);
 		},
 	});
@@ -3369,7 +3371,7 @@ function CloudReviewsSection({
 		(entry) => entry.harness === selectedReviewerHarness,
 	);
 	// A VM that is off cannot be inspected: the review waits for it instead.
-	const vmOff = session.runtimeConnected === false || isCloudWorkerStarting(harnessesQuery.error);
+	const vmOff = session.runtimeConnected === false || isCloudWorkerNotReady(harnessesQuery.failureReason);
 	// The currently running worker proves its own harness binary exists. Keep
 	// review available while the optional inspection request is still loading
 	// (and for older control planes that do not expose it yet).
@@ -3406,6 +3408,15 @@ function CloudReviewsSection({
 	};
 	const reviewState = cloudReviewsToLocal(reviewsQuery.data, effectiveReviewerHarness);
 	const startState = cloudReviewStartState(reviewsQuery.data);
+	const reviewWaits = Boolean(startState);
+	const reviewWaited = useRef(false);
+	const inspectAgain = useEffectEvent(() => {
+		void queryClient.cancelQueries({ queryKey: harnessesKey }).then(() => queryClient.invalidateQueries({ queryKey: harnessesKey }));
+	});
+	useEffect(() => {
+		if (reviewWaited.current && !reviewWaits) inspectAgain();
+		reviewWaited.current = reviewWaits;
+	}, [reviewWaits]);
 	const guest = session.cloud?.shared === true;
 	return (
 		<>
@@ -3582,6 +3593,7 @@ const CLOUD_REVIEW_FAILURE_KEYS = {
 	resume_failed: "inspector.review.failure.resumeFailed",
 	review_start_failed: "inspector.review.failure.reviewStart",
 	session_busy: "inspector.review.failure.sessionBusy",
+	vm_lost: "inspector.review.failure.vmLost",
 } as const;
 
 /** AO Cloud keeps its original run vocabulary; read it as the daemon's states. */
