@@ -820,6 +820,12 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 							: t("settings.harness.loginUnknown"),
 		} : current);
 	}, [checkAuth, cliAccountId, cliLoginOnOwnRow, hostId, queryClient, readinessKey, refreshCliLogin, shellKey, t]);
+	const refreshAfterKeyChange = () => {
+		void invalidateProviderKeys();
+		void ensureAgentReadiness([], "display", hostId)
+			.then((readiness) => cacheAgentReadiness(queryClient, readiness, hostId))
+			.catch(() => undefined);
+	};
 	const finishAuth = useCallback(async (workflow: AuthTerminalWorkflow) => {
 		if (authWorkflowRef.current?.terminal.handleId !== workflow.terminal.handleId || authWorkflowRef.current.phase !== "running") return;
 		await verifyAuthWorkflow(workflow, AUTH_VERIFY_ATTEMPTS);
@@ -964,7 +970,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 				providerKeys={providerKeys.data}
 				providerKeysError={providerKeys.isError ? providerKeys.error.message : undefined}
 				onRetryProviderKeys={() => void providerKeys.refetch()}
-				onProviderKeysChanged={() => void invalidateProviderKeys()}
+				onProviderKeysChanged={refreshAfterKeyChange}
 				onClose={closeUILogin}
 				onTerminal={documentationOnly ? undefined : async () => { closeUILogin(); await startAuth(agentId, "login", true); }}
 				documentationUrl={documentationOnly && authPlan?.documentationUrl ? authPlan.documentationUrl : undefined}
@@ -1005,7 +1011,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 				agentId={agentId}
 				hostId={hostId}
 				providerKeys={providerKeys.data}
-				onProviderKeysChanged={() => void invalidateProviderKeys()}
+				onProviderKeysChanged={refreshAfterKeyChange}
 			/> : undefined}
 			authWorkflowActive={Boolean(authWorkflow) || uiLoginAgent !== null}
 			signedIn={signedInAgent === agentId}
