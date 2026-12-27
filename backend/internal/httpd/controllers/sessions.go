@@ -2813,10 +2813,6 @@ func (c *SessionsController) kill(w http.ResponseWriter, r *http.Request) {
 		envelope.WriteError(w, r, err)
 		return
 	}
-	if result.Missing {
-		envelope.WriteError(w, r, apierr.NotFound("SESSION_NOT_FOUND", "Unknown session"))
-		return
-	}
 	// The session is already archived here, so a failed delete must not fail
 	// the request: the caller would roll back an archive that happened. The
 	// response reports it instead and the files stay on disk.
@@ -2840,7 +2836,7 @@ func (c *SessionsController) kill(w http.ResponseWriter, r *http.Request) {
 			artifactsDeleted = true
 		}
 	}
-	envelope.WriteJSON(w, http.StatusOK, KillSessionResponse{OK: true, SessionID: sessionID(r), Freed: result.Freed, CleanupPending: result.CleanupPending, ArtifactsDeleted: artifactsDeleted, KeptArtifactIDs: kept})
+	envelope.WriteJSON(w, http.StatusOK, KillSessionResponse{OK: true, SessionID: sessionID(r), Freed: result.Freed, CleanupPending: result.CleanupPending, ArtifactsDeleted: artifactsDeleted, KeptArtifactIDs: kept, Missing: result.Missing})
 }
 
 // rollback undoes a partially-completed spawn: if the session row is still in
