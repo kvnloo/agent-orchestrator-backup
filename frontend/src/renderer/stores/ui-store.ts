@@ -185,6 +185,8 @@ export type InspectorSessionState = {
 	artifactsView?: RememberedArtifactsView;
 	/** The session-entry defaulting (Summary tab, baseline browser reveal) has already run once for this session's lifetime. */
 	initialized?: boolean;
+	/** Reopened from the last run: the first visit keeps its tab. */
+	restored?: boolean;
 	/** The background tasks the side panel lists, in the order first seen. In memory only: they go with the app. */
 	taskTabs?: BackgroundTaskTab[];
 	/** The task the Background tasks tab has open; unset shows the list. */
@@ -1480,8 +1482,8 @@ export const useUiStore = create<UiState>((set, get) => ({
 						...current,
 						initialized: true,
 						// A PR asked for on the way in (a hover card or chat link that
-						// switches here) stays in front; anything else starts on Summary.
-						view: current.view?.startsWith("pr:") ? current.view : "summary",
+						// switches here) or a reopened tab stays in front; anything else starts on Summary.
+						view: current.restored || current.view?.startsWith("pr:") ? current.view : "summary",
 						openTabs: normalizeInspectorOpenTabs(current.openTabs),
 						browserContentRevealed: current.browserContentRevealed ?? hasBrowserContent,
 					},
