@@ -163,6 +163,12 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 	const [pendingAgentIds, setPendingAgentIds] = useState<Set<AgentId>>(new Set());
 	const detailRef = useRef<HTMLDivElement>(null);
 	const focusHandledRef = useRef(false);
+	const autoLoginHandledRef = useRef(false);
+	const dismissShortcut = () => {
+		if (!startLogin) return;
+		autoLoginHandledRef.current = true;
+		focusHandledRef.current = true;
+	};
 	const focusPrimaryActionRef = useRef(false);
 	const focusDiagnosticsRef = useRef(false);
 	// The failure a notice shortcut reported, kept for the update diagnostics until
@@ -188,6 +194,7 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		modelsRefreshPending.current = agentId;
 	};
 	const closeDetail = () => {
+		dismissShortcut();
 		closeUILogin();
 		selectedAgentRef.current = null;
 		setSelectedAgentId(null);
@@ -437,7 +444,6 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 	// A "Log in" shortcut elsewhere (the task composer's model error) lands here
 	// and starts the same login flow the row's own button would, exactly once.
 	const startAuthRef = useRef<(agentId: AgentId) => Promise<boolean>>(async () => false);
-	const autoLoginHandledRef = useRef(false);
 	useEffect(() => {
 		if (!startLogin || autoLoginHandledRef.current || !targetAgentId) return;
 		if (agents.isPending || !authPlans.isSuccess) return;
@@ -681,9 +687,10 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 		const checks = authChecksInFlight.current;
 		const existing = checks.get(agentId);
 		setCheckingAuth((current) => current.includes(agentId) ? current : [...current, agentId]);
-		const current = () => checks.get(agentId) === probe && (purpose !== "login" || mountedRef.current);
+		const before = queryClient.getQueryState(readinessKey);
+		const current = () => checks.get(agentId) === probe;
 		const failed = (error: unknown) => {
-			if (!current()) return;
+			if (!current() || !mountedRef.current) return;
 			const reason = error instanceof AgentCheckError ? error.message : "Authentication verification request could not complete. Check the selected host connection and try again.";
 			setAuthCheckErrors((current) => ({ ...current, [agentId]: `${new Date().toISOString()} · ${reason}` }));
 			return undefined;
@@ -698,16 +705,18 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 			void invalidateAgentModelCatalogs(queryClient, agentId, hostId);
 			const readiness = await ensureAgentReadiness([agentId], "display", hostId);
 			if (!current()) return undefined;
-			cacheAgentReadiness(queryClient, readiness, hostId);
-			setAuthCheckErrors((current) => ({ ...current, [agentId]: undefined }));
+			if (purpose !== "login" || before === queryClient.getQueryState(readinessKey)) {
+				cacheAgentReadiness(queryClient, readiness, hostId);
+			}
+			if (mountedRef.current) setAuthCheckErrors((current) => ({ ...current, [agentId]: undefined }));
 			return result;
 		}).catch(failed).finally(() => {
 			if (checks.get(agentId) !== probe) return;
 			checks.delete(agentId);
-			setCheckingAuth((current) => current.filter((id) => id !== agentId));
+			if (mountedRef.current) setCheckingAuth((current) => current.filter((id) => id !== agentId));
 		});
 		return purpose === "login" ? probe : display;
-	}, [hostId, queryClient]);
+	}, [hostId, queryClient, readinessKey]);
 
 	checkAuthRef.current = checkAuth;
 
@@ -1123,7 +1132,10 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 										: "hover:bg-(--color-interactive-hover)",
 								)}
 								data-agent={agentId}
-								onClick={() => openDetail(agentId)}
+								onClick={() => {
+									if (agentId !== targetAgentId) dismissShortcut();
+									openDetail(agentId);
+								}}
 							>
 								{/* sr-only is absolutely positioned: the list is `relative` so these stay inside its scroll box instead of stretching the app shell. */}
 								<span id={statusId} className="sr-only">{details.statusLabel}</span>
@@ -1165,7 +1177,17 @@ export function LocalHarnessContent({ focusAgentId, hostId, search, onDetailChan
 							{/* Pane title: one step above row labels (15px), below the page heading. */}
 							<span className="min-w-0 flex-1 text-subtitle font-semibold leading-6 text-settings-label" id={`harness-agent-${selectedDetails.agentId}`}>{agentLabel(selectedDetails.agentId)}</span>
 						</div>
-						<Tabs className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" value={(detailTab === "import" && !importable) || (detailTab === "connectors" && !hasOwnServers) || (detailTab === "abilities" && !hasAbilities) || (detailTab === "plugins" && !hasPlugins) ? "account" : detailTab} onValueChange={(value) => { if (value !== "account") closeUILogin(); setDetailTab(value as HarnessDetailTab); }}>
+						<Tabs
+							className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+							value={(detailTab === "import" && !importable) || (detailTab === "connectors" && !hasOwnServers) || (detailTab === "abilities" && !hasAbilities) || (detailTab === "plugins" && !hasPlugins) ? "account" : detailTab}
+							onValueChange={(value) => {
+								if (value !== "account") {
+									dismissShortcut();
+									closeUILogin();
+								}
+								setDetailTab(value as HarnessDetailTab);
+							}}
+						>
 							<TabsList className={HARNESS_TABS_CLASS} aria-label={t("settings.harness.detailTabs", { agent: agentLabel(selectedDetails.agentId) })}>
 								<TabsTrigger className={HARNESS_TAB_CLASS} value="account">{t("settings.harness.tabAccount")}</TabsTrigger>
 								<TabsTrigger className={HARNESS_TAB_CLASS} value="models">{t("settings.harness.tabModels")}</TabsTrigger>
