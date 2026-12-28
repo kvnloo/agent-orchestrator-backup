@@ -2997,8 +2997,9 @@ async function startDaemonInner(startEpoch: number, autoRestartIntent: DaemonAut
 		}
 		if (liveness === "gone") {
 			const successor = await startupProbe(configuredPort, "healthz");
+			const latest = await readDaemonRunFile();
 			if (startCancelled() || reportTimedOutProbe()) return daemonStatus;
-			if (successor) {
+			if (successor || (latest && latest.pid !== holderPid && latest.pid !== runFile?.pid)) {
 				setDaemonStatus(daemonConflict(launch));
 				return daemonStatus;
 			}
