@@ -155,7 +155,7 @@ import { useAgentAccountLabel } from "../hooks/useAgentAccounts";
 import { cloudAgentAccountName, useCloudAgentAccounts } from "../hooks/useCloudAgentAccounts";
 import { useIsCloudSessionCreator } from "../hooks/useCloudAgentSwitch";
 import { useBrowserView } from "../hooks/useBrowserView";
-import { useSessionBrowserLink } from "../hooks/useSessionBrowserLink";
+import { useSessionBrowserLink, ViewedSessionBrowserContext, type ViewedSessionBrowser } from "../hooks/useSessionBrowserLink";
 import { AppBrowserLinkContext } from "./AppLink";
 import { useFileAnnotation } from "../hooks/useFileAnnotation";
 import {
@@ -2462,6 +2462,8 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 	});
 	const shellBrowserLink = useContext(AppBrowserLinkContext);
 	const cloudBrowserLink = useSessionBrowserLink(session, browserView.openLink);
+	const viewedBrowser = useRef<ViewedSessionBrowser | undefined>(undefined);
+	viewedBrowser.current = session && { session, openLink: browserView.openLink };
 	const browserAnnotationQueue = useBrowserAnnotationQueue({
 		sessionId: session?.id,
 		hostId,
@@ -5052,7 +5054,9 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 	return (
 		<MainViewVisibleContext.Provider value={mainViewVisible && !browserPopOutMounted && !fullscreenArtifact}>
 			<WorkerLabelContext.Provider value={workerLabels}>
-				<AppBrowserLinkContext.Provider value={browserLink}>{view}</AppBrowserLinkContext.Provider>
+				<AppBrowserLinkContext.Provider value={browserLink}>
+					<ViewedSessionBrowserContext.Provider value={viewedBrowser}>{view}</ViewedSessionBrowserContext.Provider>
+				</AppBrowserLinkContext.Provider>
 			</WorkerLabelContext.Provider>
 		</MainViewVisibleContext.Provider>
 	);

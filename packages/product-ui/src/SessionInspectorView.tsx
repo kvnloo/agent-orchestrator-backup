@@ -496,7 +496,7 @@ export function SessionInspectorShellView({
 				{activeView === "computerUse" ? computerUseView : null}
 				{activeKind === "pr" ? prView : null}
 				{activeView === "pullRequests" ? pullRequestsView : null}
-				{activeKind === "session" ? sessionView : null}
+				{sessionView}
 			</div>
 		</aside>
 	);

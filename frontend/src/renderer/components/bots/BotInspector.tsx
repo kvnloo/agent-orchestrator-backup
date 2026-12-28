@@ -6,6 +6,7 @@ import { useBrowserView } from "../../hooks/useBrowserView";
 import { CLOUD_ACCOUNT_SWITCH_HARNESSES } from "../../hooks/useCloudAgentAccounts";
 import { useCloudCp } from "../../hooks/useCloudCp";
 import { useHostConnection } from "../../hooks/useHostConnection";
+import { ViewedSessionBrowserContext, type ViewedSessionBrowser } from "../../hooks/useSessionBrowserLink";
 import { workspaceQueryKey } from "../../hooks/useWorkspaceQuery";
 import { sessionPreviewUnavailable } from "../../lib/artifact-preview";
 import { nextArtifactRequestKey } from "../../lib/artifact-requests";
@@ -329,6 +330,8 @@ function BotInspectorRail({ home, hostId, panelOpen, settledClosed, summaryTab, 
 		previewRevision: home.previewRevision,
 	});
 	const openBrowserLink = browserView.openLink;
+	const viewedBrowser = useRef<ViewedSessionBrowser | undefined>(undefined);
+	viewedBrowser.current = { session: home, openLink: openBrowserLink };
 	useEffect(() => {
 		onBrowserLink(openBrowserLink);
 		return () => onBrowserLink(undefined);
@@ -349,26 +352,28 @@ function BotInspectorRail({ home, hostId, panelOpen, settledClosed, summaryTab, 
 		if (previewKey && !previewUnavailable) onOpenView("browser");
 	}, [onOpenView, previewKey, previewUnavailable, uiKey]);
 	return (
-		<SessionInspector
-			orchestrator
-			session={home}
-			hostId={hostId}
-			browserView={browserView}
-			browserAnnotationQueue={browserAnnotationQueue}
-			isInspectorVisible={panelOpen || !settledClosed}
-			view={view}
-			onViewChange={(next) => useUiStore.getState().setInspectorView(uiKey, next)}
-			artifactRequest={artifactRequest}
-			onArtifactRequestConsumed={onArtifactRequestConsumed}
-			onOpenArtifact={onOpenArtifact}
-			filesView={<SessionFiles hostId={hostId} session={home} />}
-			sideChatTabs={sideChatTabs}
-			sideChatView={sideChatView}
-			subagentsView={subagentsView}
-			summaryTab={summaryTab}
-			prSessions={prSessions}
-			sessionTabs={sessionTabs}
-			subagentTabs={subagentTabs}
-		/>
+		<ViewedSessionBrowserContext.Provider value={viewedBrowser}>
+			<SessionInspector
+				orchestrator
+				session={home}
+				hostId={hostId}
+				browserView={browserView}
+				browserAnnotationQueue={browserAnnotationQueue}
+				isInspectorVisible={panelOpen || !settledClosed}
+				view={view}
+				onViewChange={(next) => useUiStore.getState().setInspectorView(uiKey, next)}
+				artifactRequest={artifactRequest}
+				onArtifactRequestConsumed={onArtifactRequestConsumed}
+				onOpenArtifact={onOpenArtifact}
+				filesView={<SessionFiles hostId={hostId} session={home} />}
+				sideChatTabs={sideChatTabs}
+				sideChatView={sideChatView}
+				subagentsView={subagentsView}
+				summaryTab={summaryTab}
+				prSessions={prSessions}
+				sessionTabs={sessionTabs}
+				subagentTabs={subagentTabs}
+			/>
+		</ViewedSessionBrowserContext.Provider>
 	);
 }
