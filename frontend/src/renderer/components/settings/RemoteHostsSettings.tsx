@@ -3,7 +3,7 @@ import { listRemoteHosts } from "../../lib/remote-host-list";
 import { LoaderCircle, Pencil, Server, Trash2 } from "@/components/app-icons";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { setAccountHostCloudAccess, type CloudAccessLevel } from "../../lib/account-remote-hosts";
+import { setAccountHostCloudAccess, type AccountRemoteHost, type CloudAccessLevel } from "../../lib/account-remote-hosts";
 import { aoBridge } from "../../lib/bridge";
 import { disconnectHost } from "../../lib/host-clients";
 import { accountHostsKey, useAccountHosts } from "../../hooks/useAccountHosts";
@@ -42,6 +42,9 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 	const accountHosts = useAccountHosts(cloudBaseUrl, status === "authenticated" && cloudBaseUrl !== "");
 	const cloudAccess = useMutation({
 		mutationFn: ({ hostId, level }: { hostId: string; level: CloudAccessLevel }) => setAccountHostCloudAccess(cloudBaseUrl, hostId, level),
+		onSuccess: (_saved, { hostId, level }) => {
+			queryClient.setQueryData<Omit<AccountRemoteHost, "url">[]>(accountHostsKey(cloudBaseUrl), (hosts) => hosts?.map((listed) => (listed.hostId === hostId ? { ...listed, cloudAccess: level } : listed)));
+		},
 		onSettled: () => queryClient.invalidateQueries({ queryKey: accountHostsKey(cloudBaseUrl) }),
 	});
 	const { available: localAuthAvailable } = useCloudLocalAuth();
