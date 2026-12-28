@@ -8,6 +8,7 @@ export { CLOUD_AGENTS, isCloudAgent, type CloudAgent };
 export const CLOUD_AGENT_LABELS: Readonly<Record<CloudAgent, string>> = CLOUD_AGENT_NAMES;
 
 export function cloudAgentLabel(agent: string): string {
+	if (agent === "perplexity") return "Perplexity";
 	return isCloudAgent(agent) ? CLOUD_AGENT_LABELS[agent] : agent;
 }
 

@@ -12,6 +12,7 @@ import { AccountEditDialog } from "../AccountEditDialog";
 import { takenAccountColors } from "../AccountColorPicker";
 import { AccountBadge } from "../../AccountBadge";
 import { accountLetters, type AccountColor } from "../../../lib/account-identity";
+import { agentLabel } from "../../../lib/agent-options";
 import { SESSION_SIGN_IN_AGENT, SESSION_SIGN_IN_CREDENTIAL } from "../../../lib/cloud-agents";
 import { CloudHarnessLoginPanel, type CloudHarness } from "../CloudHarnessLoginPanel";
 import { useCloudOrg } from "../../../hooks/useCloudOrg";
@@ -121,7 +122,7 @@ export function CloudAgentAccountsPanel({ agent, addFirst = false, endpoint = fa
 		/> : null}
 		{removing ? <ConfirmDialog open destructive
 			title={t("settings.agentAccounts.remove")}
-			description={t("settings.agentAccounts.cloudRemoveDescription", { email: cloudAgentAccountName(removing, t) })}
+			description={removing.credentialType === SESSION_SIGN_IN_CREDENTIAL ? t("cloudCredential.sessionSignInRemove", { agent: agentLabel(removing.agent) }) : t("settings.agentAccounts.cloudRemoveDescription", { email: cloudAgentAccountName(removing, t) })}
 			busyLabel={t("settings.agentAccounts.removing")}
 			confirmLabel={t("settings.agentAccounts.remove")}
 			busy={busy === `remove:${removing.id}`}

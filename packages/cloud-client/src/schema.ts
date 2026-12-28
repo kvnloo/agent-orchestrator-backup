@@ -7110,12 +7110,12 @@ export interface components {
              */
             mode?: "" | "plan" | "ask";
             /**
-             * @description Reasoning effort for Codex or Claude Code. Claude Code does not accept xhigh.
+             * @description Reasoning effort for Codex, Claude Code or Perplexity. Claude Code does not accept xhigh.
              * @enum {string}
              */
             effort?: "" | "low" | "medium" | "high" | "xhigh" | "max";
             /**
-             * @description Native approval policy. OpenCode does not accept accept-edits. Empty uses the session execution policy.
+             * @description Native approval policy. OpenCode and Perplexity do not accept accept-edits. Empty uses the session execution policy.
              * @enum {string}
              */
             permissions?: "" | "default" | "auto" | "accept-edits" | "bypass-permissions";
@@ -7128,6 +7128,7 @@ export interface components {
             agent?: components["schemas"]["CloudAgentHarness"];
             agentConfig?: components["schemas"]["ProjectAgentConfig"];
         };
+        /** @description Perplexity cannot review and is rejected, because nobody is there to approve its sign-in. */
         ProjectReviewer: {
             harness: components["schemas"]["CloudAgentHarness"];
             agentConfig?: components["schemas"]["ProjectAgentConfig"];
