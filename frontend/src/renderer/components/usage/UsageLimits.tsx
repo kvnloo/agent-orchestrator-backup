@@ -165,7 +165,7 @@ function LimitWindowRow({ window, fetchedAt, harness, now }: { window: AgentAcco
 			</span>
 			<LimitWindowBar label={window.label} percent={percent} used={used} usedAtReset={usedAtReset} harness={harness} />
 			<span className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground">
-				{countdown ? t("usage.limits.resetsIn", { value: countdown }) : ""}
+				{countdown ? t("usage.limits.resetsIn", { value: countdown }) : t("usage.limits.unknownReset")}
 			</span>
 			{pace ? <LimitWindowPace pace={pace} usedAtReset={usedAtReset} now={now} /> : null}
 		</>
