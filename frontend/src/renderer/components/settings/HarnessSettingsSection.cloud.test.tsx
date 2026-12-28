@@ -36,24 +36,25 @@ const cloudAgentsState = vi.hoisted(() => ({ pending: false, agents: undefined a
 vi.mock("../../hooks/useCloudAgents", async () => {
 	const { CLOUD_AGENT_PROVIDERS } = await import("../../lib/cloud-agents");
 	const { useSyncExternalStore } = await import("react");
-	return { cloudAgentsQueryKey: ["cloud-agents"], useCloudAgents: () => {
+	return { refreshCloudAgents: async () => {}, useCloudAgents: () => {
 		const agents = useSyncExternalStore((changed) => { cloudAgentsState.changed = changed; return () => {}; }, () => cloudAgentsState.agents);
 		return { agents: cloudAgentsState.pending ? undefined : agents ?? CLOUD_AGENT_PROVIDERS, notReady: cloudAgentsState.notReady, error: cloudAgentsState.error };
 	} };
 });
 const listUserAgentModels = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ models: [] })));
+const listAgentAccounts = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ agentAccounts: [{ id: "a-2", agent: "codex", name: "Work", credentialType: "auth_json", isDefault: false, validationState: "valid" }] })));
 const listCustomModelConnections = vi.hoisted(() => vi.fn(async (): Promise<unknown> => ({ connections: [], harnessDefaults: [] })));
 // Whether the control-plane client counts as signed in, for hooks that wait for it.
 const cp = vi.hoisted(() => ({ ready: false }));
 // The offering's features, when a test sets them; otherwise the real offering's.
-const offering = vi.hoisted(() => ({ features: undefined as string[] | undefined }));
+const offering = vi.hoisted(() => ({ features: undefined as string[] | undefined, agentAccounts: false }));
 vi.mock("../../hooks/useCloudOffering", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("../../hooks/useCloudOffering")>();
 	return {
 		...actual,
 		useCloudOffering: (...args: Parameters<typeof actual.useCloudOffering>) => {
 			const result = actual.useCloudOffering(...args);
-			return offering.features ? { ...result, features: offering.features } : result;
+			return { ...result, agentAccounts: offering.agentAccounts, ...(offering.features ? { features: offering.features } : {}) };
 		},
 	};
 });
@@ -63,7 +64,7 @@ vi.mock("../../hooks/useCloudCp", async (importOriginal) => {
 		...actual,
 		useCloudCp: (...args: Parameters<typeof actual.useCloudCp>) => {
 			const real = actual.useCloudCp(...args);
-			return { ...real, ready: real.ready || cp.ready, client: { ...real.client, deleteGitHubPAT, listUserAgentModels, listCustomModelConnections } };
+			return { ...real, ready: real.ready || cp.ready, client: { ...real.client, deleteGitHubPAT, listUserAgentModels, listCustomModelConnections, listAgentAccounts } };
 		},
 	};
 });
@@ -158,6 +159,8 @@ describe("Cloud harness tab", () => {
 		listCustomModelConnections.mockReset();
 		listCustomModelConnections.mockResolvedValue({ connections: [], harnessDefaults: [] });
 		offering.features = undefined;
+		offering.agentAccounts = false;
+		listAgentAccounts.mockClear();
 		cp.ready = false;
 		layout.wide = false;
 		cloudAgentsState.pending = false;
@@ -223,6 +226,17 @@ describe("Cloud harness tab", () => {
 		expect(page).toHaveTextContent("The session expired.");
 		expect(within(page).getByText("Login required")).toBeInTheDocument();
 		expect(within(page).getByRole("button", { name: "Login" })).toBeInTheDocument();
+	});
+
+	it("counts a valid second account when the default one is signed out, but not for the default's models", async () => {
+		offering.agentAccounts = true;
+		cp.ready = true;
+		providerConnections.value = [{ id: "c-1", provider: "codex", label: "default", validationState: "invalid" }];
+		render(<QueryClientProvider client={new QueryClient()}><TooltipProvider><HarnessSettingsSection initialView="cloud" /></TooltipProvider></QueryClientProvider>);
+		await waitFor(() => expect(document.getElementById("cloud-harness-list-status-codex")).toHaveTextContent("Connected"));
+		expect(document.getElementById("cloud-harness-list-status-claude-code")).toHaveTextContent("Not connected");
+		await userEvent.click(within(await openHarness("codex")).getByRole("tab", { name: "Models" }));
+		expect(listUserAgentModels).not.toHaveBeenCalled();
 	});
 
 	it("uses up a focus request for a harness Cloud does not list, so a later list cannot close a login", async () => {
