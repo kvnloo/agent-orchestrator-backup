@@ -4174,11 +4174,14 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, cleanup killCle
 	if err != nil {
 		return KillResult{}, errors.Errorf("kill %s: %w", id, err)
 	}
-	if !ok || (rec.Kind == domain.KindOrchestrator && rec.IsTerminated) {
+	if !ok || (expectedOwner != nil && (rec.ControllerOwner() != *expectedOwner || rec.IsPinned || rec.MidTurnForMergeArchive() || m.chatStartPending(rec))) {
 		return KillResult{}, nil
 	}
-	if expectedOwner != nil && (rec.ControllerOwner() != *expectedOwner || rec.IsPinned || rec.MidTurnForMergeArchive() || m.chatStartPending(rec)) {
-		return KillResult{}, nil
+	if rec.Kind == domain.KindOrchestrator && rec.IsTerminated {
+		inUse, err := m.isWorkspaceInUse(ctx, rec.ProjectID, rec.Metadata.WorkspacePath, id)
+		if err != nil || inUse {
+			return KillResult{}, err
+		}
 	}
 	if err := m.EndSubagents(ctx, id); err != nil {
 		return KillResult{}, errors.Errorf("kill %s: end subagents: %w", id, err)
@@ -6151,6 +6154,16 @@ func (m *Manager) reconcileReap(ctx context.Context, rec domain.SessionRecord) e
 	handle := runtimeHandle(rec.Metadata)
 	if handle.ID == "" {
 		return nil
+	}
+	if rec.Kind == domain.KindOrchestrator {
+		if err := m.beginAgentOperation(ctx, rec.ID, agentOperationReconcile); err != nil {
+			return err
+		}
+		defer m.endAgentOperation(rec.ID, agentOperationReconcile)
+		current, found, err := m.store.GetSession(ctx, rec.ID)
+		if err != nil || !found || !current.IsTerminated || current.ControllerOwner() != rec.ControllerOwner() || current.Metadata.RuntimeHandleID != rec.Metadata.RuntimeHandleID {
+			return err
+		}
 	}
 	alive, err := m.runtime.IsAlive(ctx, handle)
 	if err != nil {
