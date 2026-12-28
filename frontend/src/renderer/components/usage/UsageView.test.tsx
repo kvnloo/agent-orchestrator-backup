@@ -109,8 +109,8 @@ describe("UsageView", () => {
 		mocks.cursorSignedIn = false;
 		mocks.localError = null;
 		mocks.planAvailable = false;
-		mocks.localRefresh.mockReset().mockResolvedValue(undefined);
-		mocks.cloudRefreshLimits.mockReset().mockResolvedValue(undefined);
+		mocks.localRefresh.mockReset().mockResolvedValue([]);
+		mocks.cloudRefreshLimits.mockReset().mockResolvedValue([]);
 		useUiStore.setState({ developerMode: false });
 		useUiStore.getState().clearGlobalToast();
 	});
@@ -636,6 +636,7 @@ describe("UsageView", () => {
 
 	it.each([
 		["local", "completed"],
+		["cloud", "completed"],
 		["local", "abandoned"],
 		["cloud", "abandoned"],
 	] as const)("handles a %s retry that was %s after unmount", async (initialScope, outcome) => {
@@ -657,9 +658,8 @@ describe("UsageView", () => {
 		await click("Refresh");
 		expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
 		first.unmount();
-		// A completed Local write returns the accounts. A discarded response
-		// resolves without a result.
-		retry.resolve(outcome === "completed" ? mocks.localAccounts : undefined);
+		const result = initialScope === "local" ? mocks.localAccounts : mocks.cloudLimits;
+		retry.resolve(outcome === "completed" ? result : undefined);
 		await waitFor(() => expect(client.isMutating()).toBe(0));
 		if (initialScope === "cloud") {
 			mocks.orgId = "other";
