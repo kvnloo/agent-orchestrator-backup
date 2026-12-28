@@ -1,27 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Search } from "@/components/app-icons";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { setAgentEndpoint, useRefreshAfterEndpointChange, type AgentEndpointStatus } from "../../../hooks/useAgentEndpoint";
-import { agentModelsQueryOptions } from "../../../hooks/useAgentModelsQuery";
+import { agentModelsQueryOptions, type AgentModelCatalog } from "../../../hooks/useAgentModelsQuery";
 import { useSettings, useUpdateHarnessDefault } from "../../../hooks/useSettings";
-import { acceptsLocalModelID, agentModelDisplayLabel, isConcreteModelID, splitClaudeModels } from "../../../lib/agent-model-choices";
+import { acceptsLocalModelID, agentModelDisplayLabel, isConcreteModelID } from "../../../lib/agent-model-choices";
 import { agentLabel, type AgentId } from "../../../lib/agent-options";
 import { LOCAL_HOST } from "../../../lib/hosts";
-import { normalizeModelSearch } from "../../../lib/model-search";
 import { groupModelProviders } from "../../../lib/model-providers";
-import { collapseModelVariants, listsModelVariants } from "../../../lib/model-variants";
+import { listsModelVariants } from "../../../lib/model-variants";
 import { cn } from "../../../lib/utils";
-import { modelFilterEscapeProps } from "./modelFilterEscape";
 import { Button } from "../../ui/button";
-import { Input } from "../../ui/input";
 import { Switch } from "../../ui/switch";
-import { KEY_FIELD_CLASS } from "../providerKeyUi";
 import { SettingsOptionMenu } from "../SettingsOptionMenu";
-import { HARNESS_CARD_CLASS, HARNESS_CARD_ROW_CLASS, HarnessStatusDot } from "./harness-ui";
+import { EndpointModelActions, EndpointModelEntry, HarnessModelList, harnessModelRows, ModelsAccountPrompt } from "./HarnessModelList";
+import { HarnessStatusDot } from "./harness-ui";
 import { HarnessDefaultModelRow } from "./DefaultModelSettings";
-
-const MODELS_PAGE_SIZE = 10;
 
 // Multi-provider catalogs can be browsed before credentials are configured.
 // Account-scoped harnesses retain their sign-in gate.
@@ -43,14 +37,12 @@ export function HarnessModelsPanel({ agentId, hostId, installed, needsLogin, onO
 	onOpenAccount: () => void;
 	customEndpoint?: AgentEndpointStatus;
 }) {
-	const { i18n, t } = useTranslation();
+	const { t } = useTranslation();
 	const options = agentModelsQueryOptions(agentId, "", hostId, true);
 	const loginBlocksCatalog = needsLogin && !MULTI_PROVIDER_HARNESSES.has(agentId);
 	// The saved catalog lists without waiting on readiness; only its refresh
 	// (refreshModelsOnOpen) and the daemon's discovery wait for readiness.
 	const catalog = useQuery(options);
-	const [page, setPage] = useState(0);
-	const [modelSearch, setModelSearch] = useState("");
 	const scope = `${hostId ?? LOCAL_HOST}:${agentId}`;
 	const [providerChoice, setProviderChoice] = useState<{ scope: string; id: string }>();
 	const { settings } = useSettings(hostId);
@@ -145,7 +137,6 @@ export function HarnessModelsPanel({ agentId, hostId, installed, needsLogin, onO
 	const removeEndpointModel = (id: string) => saveEndpointModels(`remove:${id}`,
 		{ models: endpointModelIds.filter((model) => model !== id) }, t("settings.harness.models.saveModelsFailed"));
 	// Model IDs are one word: spaces and commas never reach the field.
-	const addModelFieldId = useId();
 	const [modelDraft, setModelDraft] = useState<{ scope: string; value: string }>();
 	const typedModel = modelDraft?.scope === scope ? modelDraft.value : "";
 	const canAddModel = !pendingDefault && typedModel !== "" && !endpointModelIds.includes(typedModel);
@@ -161,15 +152,10 @@ export function HarnessModelsPanel({ agentId, hostId, installed, needsLogin, onO
 	const initialProviderID = initialModel ? initialModel.provider?.trim() ?? "" : undefined;
 	const initialProvider = providers.find((provider) => provider.id === initialProviderID) ?? providers[0];
 	const selectedProvider = (providerChoice?.scope === scope ? providers.find((provider) => provider.id === providerChoice.id) : undefined) ?? initialProvider;
-	useEffect(() => { setPage(0); setModelSearch(""); }, [scope, selectedProvider?.id]);
 	const agent = agentLabel(agentId);
 	// Readiness explains an empty list; a saved list still shows while it runs.
 	if ((!installed || loginBlocksCatalog) && !catalog.data?.models?.length) {
-		return <div className="space-y-3">
-			<div className="flex flex-col items-center gap-3 px-3 py-8 text-center">
-			<p className="text-sm text-settings-muted">{t(installed ? "settings.harness.models.needsLogin" : "settings.harness.models.notInstalled", { agent })}</p>
-			<Button type="button" size="sm" variant="secondary" onClick={onOpenAccount}>{t("settings.harness.tabAccount")}</Button>
-		</div></div>;
+		return <ModelsAccountPrompt agentId={agentId} installed={installed} onOpenAccount={onOpenAccount} />;
 	}
 	const data = catalog.data;
 	const acceptsDirectModel = acceptsLocalModelID(agentId, data);
@@ -181,34 +167,37 @@ export function HarnessModelsPanel({ agentId, hostId, installed, needsLogin, onO
 	const catalogModels: typeof listedModels = savedOnly.length
 		? [...listedModels, ...savedOnly.map((id) => ({ id, label: id, isDefault: id === customEndpoint?.model } as (typeof listedModels)[number]))]
 		: listedModels;
-	const claude = agentId === "claude-code" ? splitClaudeModels(catalogModels.filter((model) => isConcreteModelID(model.id))) : undefined;
-	// Cursor lists one id per model setting; each model shows once and switches all its variants.
-	const families = listsModelVariants(agentId) ? collapseModelVariants(catalogModels.filter((model) => isConcreteModelID(model.id))) : undefined;
+	const { rows: providerModels, families } = harnessModelRows(agentId, agentId === "claude-code" || listsModelVariants(agentId)
+		? catalogModels.filter((model) => isConcreteModelID(model.id)) : catalogModels);
 	const familyIds = new Map(families?.map((family) => [family.id, family.variants.map((variant) => variant.id)]));
 	const idsOf = (id: string) => familyIds.get(id) ?? [id];
-	const providerModels = families
-		? families.map((family) => ({ ...catalogModels.find((model) => model.id === family.defaultVariant.id)!, id: family.id, label: family.label, efforts: family.efforts }))
-		: claude ? [...claude.current, ...claude.other] : catalogModels;
-	const normalizedModelSearch = normalizeModelSearch(modelSearch);
-	const models = normalizedModelSearch
-		? providerModels.filter((model) => normalizeModelSearch(`${model.label} ${model.id}`).includes(normalizedModelSearch))
-		: providerModels;
-	const switchableModels = models.filter((model) => isConcreteModelID(model.id));
-	// Enable all and Disable all cover every provider's models, or only the search results.
-	const bulkModelIds = normalizedModelSearch ? switchableModels.flatMap((model) => idsOf(model.id)) : allModelIds;
-	const bulkModelIdSet = new Set(bulkModelIds);
-	// Pickers need at least one model, so Disable all keeps one on when nothing it leaves
-	// alone is: the one already on in view, else the default.
-	const keptOnDisable = allModelIds.some((id) => isModelEnabled(id) && !bulkModelIdSet.has(id))
-		? undefined
-		: (switchableModels.find((model) => model.isDefault && isModelEnabled(model.id))
-			?? switchableModels.find((model) => isModelEnabled(model.id))
-			?? switchableModels.find((model) => model.isDefault) ?? switchableModels[0])?.id;
-	const keptOnId = keptOnDisable && idsOf(keptOnDisable)[0];
-	const pageCount = Math.max(1, Math.ceil(models.length / MODELS_PAGE_SIZE));
-	const currentPage = Math.min(page, pageCount - 1);
-	const pageStart = currentPage * MODELS_PAGE_SIZE;
-	const visibleModels = models.slice(pageStart, pageStart + MODELS_PAGE_SIZE);
+	const toolbar = (models: AgentModelCatalog["models"], searching: boolean) => {
+		const switchableModels = models.filter((model) => isConcreteModelID(model.id));
+		// Enable all and Disable all cover every provider's models, or only the search results.
+		const bulkModelIds = searching ? switchableModels.flatMap((model) => idsOf(model.id)) : allModelIds;
+		const bulkModelIdSet = new Set(bulkModelIds);
+		// Pickers need at least one model, so Disable all keeps one on when nothing it leaves
+		// alone is: the one already on in view, else the default.
+		const keptOnDisable = allModelIds.some((id) => isModelEnabled(id) && !bulkModelIdSet.has(id))
+			? undefined
+			: (switchableModels.find((model) => model.isDefault && isModelEnabled(model.id))
+				?? switchableModels.find((model) => isModelEnabled(model.id))
+				?? switchableModels.find((model) => model.isDefault) ?? switchableModels[0])?.id;
+		const keptOnId = keptOnDisable && idsOf(keptOnDisable)[0];
+		return <>
+			{allModelIds.length ? <span className="text-xs tabular-nums text-settings-muted">{t("settings.harness.models.enabledSummary", families
+				? { enabled: families.filter((family) => idsOf(family.id).some(isModelEnabled)).length, total: families.length }
+				: { enabled: enabledCount, total: allModelIds.length })}</span> : null}
+			{bulkModelIds.length > 1 ? <span className="ml-auto flex items-center gap-1">
+				<Button type="button" size="xs" variant="ghost"
+					disabled={bulkModelIds.every(isModelEnabled)}
+					onClick={() => setModelsEnabled(bulkModelIds, true)}>{t("settings.harness.models.enableAll")}</Button>
+				<Button type="button" size="xs" variant="ghost"
+					disabled={!bulkModelIds.some((id) => id !== keptOnId && isModelEnabled(id))}
+					onClick={() => setModelsEnabled(bulkModelIds, false, keptOnId)}>{t("settings.harness.models.disableAll")}</Button>
+			</span> : null}
+		</>;
+	};
 	const error = (catalog.error instanceof Error ? catalog.error.message : undefined) ?? data?.refreshError;
 	const showConfiguredGroups = !data?.stale && providers.some((provider) => provider.configured);
 	const renderProviderOption = (id: string, label: string, inMenu: boolean) => {
@@ -237,7 +226,7 @@ export function HarnessModelsPanel({ agentId, hostId, installed, needsLogin, onO
 				options={providers.map((provider) => ({ value: provider.id, label: provider.id || t("settings.harness.models.unknownProvider"),
 					// Configured providers sort first; head both runs only when there are some.
 					group: showConfiguredGroups ? t(provider.configured ? "settings.harness.models.configuredProvider" : "settings.harness.models.otherProviders") : undefined }))}
-				onChange={(id) => { setProviderChoice({ scope, id }); setPage(0); }}
+				onChange={(id) => setProviderChoice({ scope, id })}
 				renderTrigger={(option) => option ? renderProviderOption(option.value, option.label, false) : null}
 				renderMenuItem={(option) => renderProviderOption(option.value, option.label, true)}
 				searchable={providers.length > 5} searchPlaceholder={t("settings.harness.models.searchProviders")} menuAlign="start"
@@ -246,91 +235,30 @@ export function HarnessModelsPanel({ agentId, hostId, installed, needsLogin, onO
 			/>
 			{providers.some((provider) => provider.configured) && !data?.stale ? <p className="text-xs text-settings-muted">{t("settings.harness.models.configuredProviderHint")}</p> : null}
 		</div> : null}
-		<div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
-			<h3 className="text-xs font-medium leading-4 text-settings-muted">{t("settings.harness.models.title")}</h3>
-			{allModelIds.length ? <span className="text-xs tabular-nums text-settings-muted">{t("settings.harness.models.enabledSummary", families
-				? { enabled: families.filter((family) => idsOf(family.id).some(isModelEnabled)).length, total: families.length }
-				: { enabled: enabledCount, total: allModelIds.length })}</span> : null}
-			{bulkModelIds.length > 1 ? <span className="ml-auto flex items-center gap-1">
-				<Button type="button" size="xs" variant="ghost"
-					disabled={bulkModelIds.every(isModelEnabled)}
-					onClick={() => setModelsEnabled(bulkModelIds, true)}>{t("settings.harness.models.enableAll")}</Button>
-				<Button type="button" size="xs" variant="ghost"
-					disabled={!bulkModelIds.some((id) => id !== keptOnId && isModelEnabled(id))}
-					onClick={() => setModelsEnabled(bulkModelIds, false, keptOnId)}>{t("settings.harness.models.disableAll")}</Button>
-			</span> : null}
-		</div>
-		{endpointUnlisted && !error ? <p className="shrink-0 text-xs text-settings-muted">{t("settings.harness.models.endpointUnlisted")}</p> : null}
-		{disabledModelsError ? <p role="alert" className="text-xs text-error">{disabledModelsError}</p> : null}
-		{defaultError ? <p role="alert" className="text-xs text-error">{defaultError}</p> : null}
-		{providerModels.length > MODELS_PAGE_SIZE ? <label data-field="search" className="flex h-8 shrink-0 items-center gap-2 rounded-md border border-(--color-border-settings-input) bg-(--color-bg-settings-input) px-2.5">
-			<Search aria-hidden="true" className="size-icon-sm shrink-0 text-settings-muted" />
-			<input type="search" dir="auto" aria-label={t("settings.models.searchAria", { label: t("settings.harness.models.title").toLocaleLowerCase() })}
-				className="min-w-0 flex-1 bg-transparent text-sm text-settings-label outline-none placeholder:text-settings-muted"
-				placeholder={t("settings.models.searchPlaceholder")} value={modelSearch} onChange={(event) => { setModelSearch(event.target.value); setPage(0); }}
-				{...modelFilterEscapeProps(modelSearch, () => { setModelSearch(""); setPage(0); })} />
-		</label> : null}
-		{error ? <p role="alert" className="text-xs text-error">{error}</p> : null}
-		{catalog.isPending ? null
-			: !models.length && endpointUnlisted && !normalizedModelSearch ? null
-			: !models.length ? <p className="px-3 py-6 text-center text-sm text-settings-muted">{t(normalizedModelSearch ? "settings.options.noMatches" : acceptsDirectModel ? "settings.harness.models.directEntry" : "settings.harness.models.empty", { agent })}</p>
-			: <ul className={cn(HARNESS_CARD_CLASS, "settings-thin-scrollbar min-h-0 flex-initial overflow-y-auto overscroll-contain")} tabIndex={0} aria-label={t("settings.harness.models.title")}>
-				{visibleModels.map((model) => <li key={model.id} className={cn(HARNESS_CARD_ROW_CLASS, "shrink-0 gap-4")}>
-					<span className="min-w-0 flex-1">
-						<span className="flex flex-wrap items-center gap-2 text-sm leading-5 text-settings-label">
-							<span dir="auto">{agentModelDisplayLabel(agentId, model.label)}</span>
-							{model.isDefault ? <span className="rounded-sm bg-(--color-bg-settings-input) px-1.5 py-0.5 text-caption text-settings-muted">{t("settings.harness.models.default")}</span> : null}
-						</span>
-						{/* Only facts the harness reports; nothing is shown in place of a missing value. */}
-						{model.contextWindow ? <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-settings-muted">
-							{model.contextWindow ? <span>{t("settings.harness.models.context")}: {new Intl.NumberFormat(i18n.resolvedLanguage).format(model.contextWindow)}</span> : null}
-						</span> : null}
-					</span>
-					{endpointDefaults && !model.isDefault && isConcreteModelID(model.id) && idsOf(model.id).some(isModelEnabled) ? <Button loading={pendingDefault === model.id} loadingLabel={t("settings.agentAccounts.saving")} type="button" size="xs" variant="ghost"
-						className="shrink-0"
-						aria-label={t("settings.harness.models.makeDefaultFor", { model: agentModelDisplayLabel(agentId, model.label) })}
-						disabled={Boolean(pendingDefault)}
-						onClick={() => void makeDefault(model.id)}>
-						{t("settings.harness.models.makeDefault")}
-					</Button> : null}
-					{endpointUnlisted && !model.isDefault && endpointModelIds.includes(model.id) ? <Button loading={pendingDefault === `remove:${model.id}`} loadingLabel={t("settings.agentAccounts.removing")} type="button" size="xs" variant="destructive-ghost"
-						className="shrink-0"
-						aria-label={t("settings.harness.models.removeModelFor", { model: agentModelDisplayLabel(agentId, model.label) })}
-						disabled={Boolean(pendingDefault)}
-						onClick={() => void removeEndpointModel(model.id)}>
-						{t("settings.harness.models.removeModel")}
-					</Button> : null}
-					{model.efforts?.length ? <span className="shrink-0 text-right text-xs text-settings-muted">
-						{t("settings.harness.models.efforts", { levels: model.efforts.join(" · ") })}
-					</span> : null}
-					{isConcreteModelID(model.id) ? <Switch
-						aria-label={t("settings.harness.models.toggleModel", { model: agentModelDisplayLabel(agentId, model.label) })}
-						checked={idsOf(model.id).some(isModelEnabled)}
-						disabled={idsOf(model.id).some(isModelEnabled) && enabledCount <= idsOf(model.id).filter(isModelEnabled).length}
-						onCheckedChange={(on) => setModelsEnabled(idsOf(model.id), on)}
-					/> : null}
-				</li>)}
-			</ul>}
-		{endpointUnlisted ? <form className="flex shrink-0 flex-col gap-1.5" data-endpoint-model-entry=""
-			onSubmit={(event) => { event.preventDefault(); void addEndpointModel(); }}>
-			<label htmlFor={addModelFieldId} className="block text-xs leading-4 text-settings-muted">{t("settings.harness.models.addModelLabel")}</label>
-			<div className="flex min-w-0 items-center gap-2">
-				<Input id={addModelFieldId} className={`${KEY_FIELD_CLASS} min-w-0 flex-1`} value={typedModel} disabled={Boolean(pendingDefault)}
-					autoComplete="off" spellCheck={false} maxLength={256}
-					onChange={(event) => setModelDraft({ scope, value: event.target.value.replace(/[\s,]/g, "") })} />
-				<Button loading={pendingDefault?.startsWith("add:")} loadingLabel={t("issueArtifact.adding")} type="submit" variant="secondary" disabled={!canAddModel}>
-					{t("settings.harness.models.addModel")}
-				</Button>
-			</div>
-		</form> : null}
-		{pageCount > 1 ? <nav className="flex shrink-0 items-center justify-end gap-2 text-xs text-settings-muted" aria-label={t("settings.harness.models.pagination")}>
-			<span className="tabular-nums">{t("settings.harness.models.pageRange", { start: pageStart + 1, end: pageStart + visibleModels.length, total: models.length })}</span>
-			<Button type="button" size="icon-sm" variant="ghost" aria-label={t("settings.harness.models.previousPage")} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>
-				<ChevronLeft aria-hidden="true" />
-			</Button>
-			<Button type="button" size="icon-sm" variant="ghost" aria-label={t("settings.harness.models.nextPage")} disabled={currentPage >= pageCount - 1} onClick={() => setPage(currentPage + 1)}>
-				<ChevronRight aria-hidden="true" />
-			</Button>
-		</nav> : null}
+		<HarnessModelList
+			scope={JSON.stringify([scope, selectedProvider?.id])}
+			agentId={agentId}
+			models={providerModels}
+			loading={catalog.isPending}
+			error={error}
+			empty={endpointUnlisted ? null : acceptsDirectModel ? t("settings.harness.models.directEntry", { agent }) : undefined}
+			toolbar={toolbar}
+			notes={<>
+				{endpointUnlisted && !error ? <p className="shrink-0 text-xs text-settings-muted">{t("settings.harness.models.endpointUnlisted")}</p> : null}
+				{disabledModelsError ? <p role="alert" className="text-xs text-error">{disabledModelsError}</p> : null}
+				{defaultError ? <p role="alert" className="text-xs text-error">{defaultError}</p> : null}
+			</>}
+			actions={(model) => endpointDefaults ? <EndpointModelActions agentId={agentId} model={model} pending={pendingDefault}
+				makeDefault={isConcreteModelID(model.id) && idsOf(model.id).some(isModelEnabled) ? makeDefault : undefined}
+				removeModel={endpointUnlisted && endpointModelIds.includes(model.id) ? removeEndpointModel : undefined} /> : null}
+			toggle={(model) => isConcreteModelID(model.id) ? <Switch
+				aria-label={t("settings.harness.models.toggleModel", { model: agentModelDisplayLabel(agentId, model.label) })}
+				checked={idsOf(model.id).some(isModelEnabled)}
+				disabled={idsOf(model.id).some(isModelEnabled) && enabledCount <= idsOf(model.id).filter(isModelEnabled).length}
+				onCheckedChange={(on) => setModelsEnabled(idsOf(model.id), on)}
+			/> : null}
+			footer={endpointUnlisted ? <EndpointModelEntry draft={typedModel} pending={pendingDefault} canAdd={canAddModel} maxLength={256}
+				onChange={(value) => setModelDraft({ scope, value: value.replace(/[\s,]/g, "") })} onAdd={() => void addEndpointModel()} /> : null}
+		/>
 	</div>;
 }

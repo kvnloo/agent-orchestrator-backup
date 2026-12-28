@@ -83,6 +83,7 @@ function ScopedModelCombobox({
 	onCustom,
 	onUseDefault,
 	useDefaultLabel,
+	announceSelection,
 	preserveDefaultSelection = false,
 	emptyLabel,
 	footer,
@@ -124,6 +125,7 @@ function ScopedModelCombobox({
 	 * use this; the composer keeps "default means follow the agent".
 	 */
 	preserveDefaultSelection?: boolean;
+	announceSelection?: boolean;
 	/** Shown when the agent does not report a concrete model. */
 	emptyLabel?: string;
 	/** A note under the models, such as where they come from. */
@@ -373,16 +375,17 @@ function ScopedModelCombobox({
 						disabled && "opacity-50",
 						triggerClassName,
 					)}
-					aria-label={ariaLabel}
+					aria-label={announceSelection ? undefined : ariaLabel}
 					disabled={disabled}
 				>
+					{announceSelection ? <span className="sr-only">{ariaLabel}</span> : null}
 					{renderTrigger ? (
 						renderTrigger(currentLabel)
 					) : (
 						<span className="min-w-0 truncate">{currentLabel}</span>
 					)}
-					{effortInMenu && showEffortInTrigger && <span className="shrink-0 text-settings-muted"> · {currentEffortLabel}</span>}
-					{variant?.variant.effort && tuning && showEffortInTrigger && <span className="shrink-0 text-settings-muted"> · {formatEffortLabel(variant.variant.effort, t)}</span>}
+					{effortInMenu && showEffortInTrigger && <span className={cn("shrink-0", !announceSelection && "text-settings-muted")}> · {currentEffortLabel}</span>}
+					{variant?.variant.effort && tuning && showEffortInTrigger && <span className={cn("shrink-0", !announceSelection && "text-settings-muted")}> · {formatEffortLabel(variant.variant.effort, t)}</span>}
 					<ChevronDown
 						className="size-icon-sm shrink-0 text-muted-foreground transition-transform duration-slow ease-out group-data-[state=open]/agent-model-trigger:rotate-180"
 						aria-hidden="true"
@@ -698,7 +701,7 @@ function ScopedModelCombobox({
 			{effortPlacement === "chip" ? (
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
 					{menu}
-					{effortChip && showEffort && tuning && <EffortPicker
+					{effortChip && showEffort && tuning && <EffortPicker announceSelection={announceSelection}
 						label={`${effortRoleLabel}${t("settings.models.effort")}`}
 						value={effectiveEffort}
 						choices={effortOptions.map((effort) => ({ value: effort }))}
