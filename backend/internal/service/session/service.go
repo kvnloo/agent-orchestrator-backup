@@ -242,8 +242,9 @@ type terminalTitleSource interface {
 // session operations to the internal sessionmanager.Manager and owns read-model
 // assembly, including user-facing display status derivation.
 type Service struct {
-	backgroundCI     func(context.Context) bool
-	orchestratorMode func(context.Context) domain.OrchestratorMode
+	backgroundCI       func(context.Context) bool
+	deferTaskWorkspace bool
+	orchestratorMode   func(context.Context) domain.OrchestratorMode
 	// preferredAgent picks the agent for a project role that names none.
 	preferredAgent func(context.Context) domain.AgentHarness
 	// standaloneAgent is the Settings default agent for a session without a
@@ -606,6 +607,8 @@ type Deps struct {
 	// same Capturer. Left nil, files are listed by path with no identity.
 	ArtifactTracker artifactTracker
 	ShareLinks      *sessionartifacts.ShareLinks
+
+	DeferTaskWorkspace bool
 }
 
 // NewWithDeps wires a session service with optional PR-claim dependencies.
@@ -615,6 +618,7 @@ func NewWithDeps(d Deps) *Service {
 		backgroundContext = context.Background()
 	}
 	s := &Service{manager: d.Manager, store: d.Store, prClaimer: d.PRClaimer, scm: d.SCM, tracker: d.Tracker, clock: d.Clock, dataDir: d.DataDir, signalCapable: d.SignalCapable, telemetry: d.Telemetry, milestones: d.Milestones, delivery: d.Delivery, logger: d.Logger, backgroundContext: backgroundContext, agentReadiness: d.AgentReadiness, githubIdentity: d.GithubIdentity, titleRefinementSlots: make(chan struct{}, delegatedTaskTitleConcurrency), titleRefinementDelay: defaultDelegatedTaskTitleDelay, titleRefinementQuietWindow: defaultDelegatedTaskTitleQuietWindow, titleRefinementMaxQuietWait: defaultDelegatedTaskTitleMaxQuietWait, titleRefinementCancels: map[domain.SessionID]context.CancelFunc{}, outputTypeReconciler: d.OutputTypeReconciler, artifactDeleter: d.ArtifactDeleter, artifactTracker: d.ArtifactTracker, shareLinks: d.ShareLinks}
+	s.deferTaskWorkspace = d.DeferTaskWorkspace
 	s.terminalTitles, _ = d.Store.(terminalTitleSource)
 	if folders, ok := d.Store.(sessionfolder.Store); ok {
 		s.folders = sessionfolder.New(folders)
