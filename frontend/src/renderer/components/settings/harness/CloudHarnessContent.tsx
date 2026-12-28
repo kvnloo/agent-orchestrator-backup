@@ -76,7 +76,7 @@ function CloudHarnessPages({ connections, focusAgentId, onDetailChange, orgId, s
 	const focusHandledRef = useRef(false);
 	const focusPrimaryActionRef = useRef(false);
 	const offered = CLOUD_AGENT_PROVIDERS.filter((agentId) =>
-		agentId !== SESSION_SIGN_IN_AGENT || features.includes(SESSION_SIGN_IN_FEATURE) || isCloudHarnessConnected(connections, agentId));
+		agentId !== SESSION_SIGN_IN_AGENT || (agentAccounts && features.includes(SESSION_SIGN_IN_FEATURE)) || isCloudHarnessConnected(connections, agentId));
 	const targetAgentId = offered.find((agentId) => agentId === focusAgentId);
 	// A browser login waiting in a harness's accounts list, which keeps its own login state.
 	const [pendingLoginAgent, setPendingLoginAgent] = useState<CloudHarness | null>(null);
