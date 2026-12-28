@@ -240,8 +240,9 @@ ao session answer <id> --decline [--request <request-id>]
 
 With only a session id, it prints what the session waits on and the answers it
 takes. A question that asks several things takes one answer for each, in the
-order shown. When one takes several choices, give them as `"a,b"`; your own words
-after them are sent too. An approval needs `--request`. Only the user gives one, so from
+order shown. When one takes several choices, give them as `"a,b"`, with your own
+words after them if it accepts a written answer; if it does not, the command
+exits 2 and sends nothing. An approval needs `--request`. Only the user gives one, so from
 inside a session it is refused with exit 3. In a Cloud session, Orchestrator
 Cloud decides which approvals an agent may give.
 
