@@ -31,6 +31,7 @@ import { daemonTurnIds, isHumanSteer } from "./background-turns";
 import { useOrchestratorMode } from "../../hooks/useOrchestratorMode";
 import { useSettings } from "../../hooks/useSettings";
 import { useLoopbackReach } from "../../hooks/useHostLoopback";
+import { useHostConnection } from "../../hooks/useHostConnection";
 import { cachedRemoteOrchestrator, workspaceQueryKeyForHost } from "../../hooks/useWorkspaceQuery";
 import { relayToRemoteBots, remoteRelay, type RemoteBotTarget } from "../../lib/remote-bot-mentions";
 import { useChatPermissionModes } from "../../hooks/useChatPermissionModes";
@@ -102,6 +103,8 @@ import { useComposerReferences } from "./useComposerReferences";
 import { useComposerBots } from "./useComposerBots";
 import type { SubagentTabsHost } from "./SubagentPanel";
 import { withoutRemoteControlNotices } from "../../lib/remote-control-notice";
+import { isWindowsPlatform } from "../../lib/platform";
+import { isWindowsFileSystemPlatform, isWindowsWorkspacePath } from "../../lib/workspace-file-path";
 
 export interface ConversationWorkState {
 	controllerBusy: boolean;
@@ -305,7 +308,8 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// The host is connecting or unreachable: the chat is its last saved copy, to read only.
 	const hostUnreachable = Boolean(hostId) && !daemonReady;
 	// Still connected but not answering its checks: a failed read waits out the grace calmly.
-	const hostMissedCheck = useSyncExternalStore(subscribeSavedRemoteHosts, () => Boolean(hostId) && savedRemoteHosts().some((host) => host.hostId === hostId && host.missedCheck === true));
+	const hostMissedCheck = useSyncExternalStore(subscribeSavedRemoteHosts, () => hostId ? savedRemoteHosts().find((host) => host.hostId === hostId)?.missedCheck : undefined);
+	const hostSilent = hostUnreachable || hostMissedCheck === "silent";
 	const restoreRunning = useSessionRestoreInFlight(session, hostId);
 	const restoreInFlight = restoreRunning && !sessionIsActive(session);
 	const {
@@ -335,6 +339,24 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// project just added never switches heading as the list arrives.
 	const { data: cachedProjects } = useQuery<WorkspaceSummary[]>({ queryKey: workspaceQueryKeyForHost(hostId), enabled: false });
 	const orchestratorProject = session.kind === "orchestrator" ? cachedProjects?.find((project) => project.id === session.workspaceId) : undefined;
+	// A remote standalone session has no project path, so use its daemon platform.
+	const workspaceRootPath = cachedProjects?.find((project) => project.id === session.workspaceId)?.path;
+	const remoteHostConnection = useHostConnection(hostId);
+	const remotePlatform = useQuery({
+		queryKey: ["remote-host-platform", hostId],
+		enabled: Boolean(hostId && !session.cloud && remoteHostConnection.baseUrl),
+		staleTime: Infinity,
+		retry: false,
+		queryFn: async () => {
+			const response = await fetch(`${remoteHostConnection.baseUrl}/healthz`);
+			if (!response.ok) return undefined;
+			const body: unknown = await response.json();
+			return typeof body === "object" && body !== null && "platform" in body && typeof body.platform === "string" ? body.platform : undefined;
+		},
+	});
+	const caseInsensitiveFilePaths = !session.cloud && (hostId
+		? isWindowsFileSystemPlatform(remotePlatform.data)
+		: isWindowsWorkspacePath(workspaceRootPath) || isWindowsPlatform());
 	const orchestratorHeading = session.kind === "orchestrator" && !(orchestratorProject && workerSessions(orchestratorProject.sessions).length > 0)
 		? t("chat.welcome.orchestratorFirstHeading")
 		: undefined;
@@ -854,7 +876,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 	// A task started from the new chat page already shows its brief, so its first
 	// read keeps that frame instead of flashing a loading state.
 	const openingSend = localEchos.some((echo) => echo.opening);
-	const optimisticChat = ((session.kind === "orchestrator" || openingSend) && isLoading && !renderShellFallback) || optimisticArrival;
+	const optimisticChat = ((session.kind === "orchestrator" || openingSend) && isLoading && !savedSnapshot && !renderShellFallback) || optimisticArrival;
 	const continueIntent = useRef<{ turnId: string; clientMessageId: string; sequence: number } | null>(null);
 	const renderSnapshot =
 		(optimisticArrival
@@ -1399,9 +1421,9 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 				timelineEnd={hostId ? null : <CloudSuggestionChatCard sessionId={session.id} />}
 				newWorkDisabled={newWorkDisabled || savedCopy}
 				composerLockedPlaceholder={hostUnreachable && newWorkDisabled ? t("remote.offlineCopy") : showingSavedPage ? "Loading conversation…" : restoreInFlight ? t("shell.restoringSession") : undefined}
-				sendBlockedReason={hostUnreachable && !newWorkDisabled ? t("remote.sendWhenConnected") : undefined}
+				sendBlockedReason={hostSilent && !newWorkDisabled ? t("remote.sendWhenConnected") : undefined}
 				savedCopy={savedCopy}
-				hostAway={Boolean(refreshError) && hostMissedCheck}
+				hostAway={hostMissedCheck !== undefined}
 				importBlock={importBlock}
 				onLinkOpen={openLinkInBrowser}
 				hostLocalLinks={loopbackReach && sessionIsActive(session)}
@@ -1532,7 +1554,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 				onResolveInput={commands.resolveInput}
 				onInterrupt={commands.interrupt}
 				stoppingTurn={commands.stoppingTurn}
-				onContinueTurn={() => {
+				onContinueTurn={hostSilent ? undefined : () => {
 					const turnId = `${renderSnapshot.conversationId}:${renderSnapshot.activeBranchId ?? ""}:${stoppedTurnId}`;
 					if (continueIntent.current?.turnId !== turnId) {
 						continueIntent.current = { turnId, clientMessageId: crypto.randomUUID(), sequence: renderSnapshot.latestSequence };
@@ -1600,6 +1622,7 @@ export const SessionChatSurface = memo(function SessionChatSurface({
 				skills={composerSkills}
 				skillsLoading={skillsLoading}
 				filePaths={paths}
+				filePathsCaseInsensitive={caseInsensitiveFilePaths}
 				filePathsTruncated={truncated}
 				filePathsLoading={filePathsLoading}
 				composerReferences={composerReferences}
