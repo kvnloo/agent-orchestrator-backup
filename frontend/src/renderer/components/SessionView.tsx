@@ -4543,7 +4543,7 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId }: Sessio
 							{showChatSurface && session?.cloud ? (
 								<ChatPROwners.Provider value={chatPROwners}>
 								<CloudSessionChatSurface
-									reportsRead={session.kind === "orchestrator" && !sessionPaneHidden && !activePRUrl}
+									reportsRead={session.kind === "orchestrator" && !(sessionPaneHidden || activePRUrl || interfaceUi.cloudLoader || showLifecycleLoader || showCompletedLoader)}
 									sideChatContainer={sideChatContainer}
 									onSideChatsChange={onSideChatsChange}
 									onSideChatTabsChange={onSideChatTabsChange}

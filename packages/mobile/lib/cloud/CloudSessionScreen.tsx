@@ -278,6 +278,7 @@ export function CloudSessionScreen({ sessionId, orgId: routeOrgId, justMade = fa
 	const composerMeasured = useSharedValue(false);
 	// Whether `composerHeight` is a padding to open the conversation with (see ChatSessionScreen).
 	const [composerPadded, setComposerPadded] = useState(false);
+	const [timelineShown, setTimelineShown] = useState(false);
 	const [composerOpens] = useState(() => composerOpening("cloud"));
 	// Whether the composer is a request card, read where it lays out (above the card's own state).
 	const composerIsCard = useRef(false);
@@ -347,7 +348,7 @@ export function CloudSessionScreen({ sessionId, orgId: routeOrgId, justMade = fa
 		await client.markSessionRead(ownOrgId, id, upTo).catch((error: unknown) => { if (!(error instanceof CloudError && error.status === 404)) throw error; });
 	}, [client, ownOrgId]);
 	useMarkChatRead(
-		onScreen && foreground && current === "chat",
+		timelineShown && onScreen && foreground && current === "chat",
 		ownOrgId && session && newestReply ? { id: session.id, unread: Date.parse(newestReply) > readUntilOf(session.readAt), replyAt: newestReply } : undefined,
 		reportRead,
 	);
@@ -1199,6 +1200,7 @@ export function CloudSessionScreen({ sessionId, orgId: routeOrgId, justMade = fa
 								topInset={bannersHeight}
 								bottomInset={composerHeight}
 								insetsPending={!composerPadded}
+								onShownChange={setTimelineShown}
 								keyboardOffset={chatKeyboard.listKeyboardOffset}
 								composerGrowth={composerFieldGrowth}
 								cardGlide={cardGlide}
