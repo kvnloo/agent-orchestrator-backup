@@ -50,7 +50,7 @@ func TestStandingInstructionsLeadTheFirstPromptAsText(t *testing.T) {
 		t.Fatalf("preamble without instructions = %#v, want none", got)
 	}
 	cfg := acpdriver.LaunchConfig{SystemPrompt: "AO standing instructions\n<ao-handoff-request>note</ao-handoff-request>"}
-	args, _, err := configure(context.Background(), cfg)
+	args, _, err := configure(cfg)
 	if err != nil {
 		t.Fatalf("configure: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestConfigureMapsEveryCursorPermissionMode(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			args, env, err := configure(context.Background(), acpdriver.LaunchConfig{Permissions: tt.mode})
+			args, env, err := configure(acpdriver.LaunchConfig{Permissions: tt.mode})
 			if err != nil {
 				t.Fatalf("configure: %v", err)
 			}
@@ -225,7 +225,7 @@ func TestHandleCreatePlanPublishesPlanAndUsesDurableApprovalFlow(t *testing.T) {
 }
 
 func TestConfigureUsesNativeCursorACPWithoutStandingRule(t *testing.T) {
-	args, env, err := configure(context.Background(), acpdriver.LaunchConfig{
+	args, env, err := configure(acpdriver.LaunchConfig{
 		Model: "gpt-5.5", Permissions: ports.PermissionModeDefault,
 	})
 	if err != nil {
@@ -340,7 +340,7 @@ func assertNetPreload(t *testing.T, dataDir, nodeOptions string) {
 func TestConfigureKeepsInheritedNodeOptions(t *testing.T) {
 	t.Setenv("NODE_OPTIONS", "")
 	dataDir := t.TempDir()
-	_, env, err := configure(context.Background(), acpdriver.LaunchConfig{
+	_, env, err := configure(acpdriver.LaunchConfig{
 		DataDir: dataDir,
 		Env:     map[string]string{"NODE_OPTIONS": "--max-old-space-size=4096"},
 	})
@@ -354,7 +354,7 @@ func TestConfigureKeepsInheritedNodeOptions(t *testing.T) {
 	assertNetPreload(t, dataDir, got)
 
 	// A second launch reuses the same content-named file.
-	_, again, err := configure(context.Background(), acpdriver.LaunchConfig{DataDir: dataDir})
+	_, again, err := configure(acpdriver.LaunchConfig{DataDir: dataDir})
 	if err != nil {
 		t.Fatalf("configure again: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestConfigureRemovesTheOldPluginFolders(t *testing.T) {
 	if err := os.MkdirAll(old, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := configure(context.Background(), acpdriver.LaunchConfig{DataDir: data, SessionID: "s1"}); err != nil {
+	if _, _, err := configure(acpdriver.LaunchConfig{DataDir: data, SessionID: "s1"}); err != nil {
 		t.Fatalf("configure: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(data, "cursor", "acp-plugins")); !os.IsNotExist(err) {

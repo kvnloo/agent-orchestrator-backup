@@ -85,11 +85,11 @@ func configureTrusted(plugin nativeacp.Plugin, log *slog.Logger) nativeacp.Confi
 					"sessionID", cfg.SessionID, "workspacePath", cfg.WorkspacePath, "error", err)
 			}
 		}
-		return configure(ctx, cfg)
+		return configure(cfg)
 	}
 }
 
-func configure(ctx context.Context, cfg acpdriver.LaunchConfig) ([]string, map[string]string, error) {
+func configure(cfg acpdriver.LaunchConfig) ([]string, map[string]string, error) {
 	args := []string{"acp"}
 	var env map[string]string
 	if strings.TrimSpace(cfg.DataDir) != "" {
