@@ -1,5 +1,5 @@
 import type { CloudCpAgentProvider, CloudCpProject, CloudCpProjectAgentConfig, CloudCpProjectSettingsRequest, CloudCpProjectTrackerIntake } from "./cloud-cp";
-import { CLOUD_AGENT_PROVIDERS } from "./cloud-agents";
+import { CLOUD_AGENT_PROVIDERS, SESSION_SIGN_IN_AGENT } from "./cloud-agents";
 
 export type CloudProjectRoleDraft = {
 	agent: CloudCpAgentProvider | "";
@@ -74,7 +74,7 @@ export function cloudProjectSettingsPatch(before: CloudProjectSettingsDraft, aft
 		}
 	}
 	if (JSON.stringify(before.reviewer) !== JSON.stringify(after.reviewer)) {
-		config.reviewers = after.reviewer.agent === "" ? [] : [{ harness: after.reviewer.agent, agentConfig: after.reviewer.agentConfig }];
+		config.reviewers = after.reviewer.agent === "" || after.reviewer.agent === SESSION_SIGN_IN_AGENT ? [] : [{ harness: after.reviewer.agent, agentConfig: after.reviewer.agentConfig }];
 	}
 	if (before.autoReview !== after.autoReview) config.autoReview = after.autoReview;
 	if (before.workersRequestReview !== after.workersRequestReview) config.workersRequestReview = after.workersRequestReview;
