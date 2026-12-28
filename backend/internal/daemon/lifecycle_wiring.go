@@ -309,6 +309,7 @@ type sessionLifecycle interface {
 	SetDevicesOffered(offered func() bool)
 	SetCommitAttributionEnabled(enabled func(context.Context) bool)
 	SetSkillSharingEnabled(enabled func(context.Context) bool)
+	SetBackgroundCIEnabled(enabled func(context.Context) bool)
 	SetClaudeInChrome(mode func(context.Context) domain.ClaudeInChromeMode, enabled func(domain.ClaudeInChromeMode, map[string]string, string) bool)
 	RefreshClaudeInChrome(ctx context.Context)
 	ClaudeInChromeProgress() domain.ClaudeInChromeProgress
@@ -328,6 +329,13 @@ type sessionLifecycle interface {
 	WaitAgentSwitchWorkers(ctx context.Context) error
 	StopAgentsForQuit(ctx context.Context) error
 	Kill(ctx context.Context, id domain.SessionID) (bool, error)
+	// ResumeAgentWithMode starts a session's exited agent again; the PR
+	// follow-up sweep uses it so a reminder about left PR work has an agent to
+	// reach.
+	ResumeAgentWithMode(ctx context.Context, id domain.SessionID) (sessionmanager.RestoreResult, error)
+	// ResumeAgentAutomatically is the PR follow-up sweep's resume: it leaves a
+	// session whose move to AO Cloud is pending alone.
+	ResumeAgentAutomatically(ctx context.Context, id domain.SessionID) (sessionmanager.RestoreResult, error)
 	KillMerged(ctx context.Context, id domain.SessionID, owner domain.SessionControllerOwner) (bool, error)
 	HoldsArchive(ctx context.Context, id domain.SessionID) bool
 	StopTUITurn(ctx context.Context, id domain.SessionID) error
@@ -511,6 +519,7 @@ func startSession(ctx context.Context, cfg config.Config, runtime runtimeselect.
 			reviewcore.WithReviewerChat(reviewerChat)),
 
 		InstalledReviewer: installedReviewer(agentReadiness),
+		ResolveConfig:     reviewerConfigResolver(mgr),
 		ChatRecoveryDone:  reviewerRecoveryDone,
 		// The reaper's first pass settles runs a previous daemon left active.
 		AwaitBootPass: true,
@@ -753,6 +762,16 @@ func installedReviewer(readiness ports.AgentReadinessProvider) func(context.Cont
 			return harness
 		}
 		return domain.ReviewerHarness(snapshot.ID)
+	}
+}
+
+func reviewerConfigResolver(mgr *sessionmanager.Manager) func(context.Context, reviewcore.ConfigRequest) (domain.AgentConfig, error) {
+	return func(ctx context.Context, req reviewcore.ConfigRequest) (domain.AgentConfig, error) {
+		mode := domain.SessionModeTUI
+		if req.InterfaceMode == domain.ReviewerInterfaceChat {
+			mode = domain.SessionModeChat
+		}
+		return mgr.ResolveNamedConfig(ctx, req.ProjectID, domain.AgentHarness(req.Harness), mode, req.Config, req.Named)
 	}
 }
 

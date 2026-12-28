@@ -531,6 +531,9 @@ func (m *Manager) aoMCPServers(ctx context.Context, harness domain.AgentHarness,
 		serverEnv[envComputerUse] = "1"
 		serverEnv[envComputerUseTarget] = target
 	}
+	if m.backgroundCIEnabled(ctx) {
+		serverEnv[envBackgroundCI] = "1"
+	}
 	command, args := mcpServerCommand(executable)
 	stdio := ports.ChatMCPServerConfig{
 		Name: "ao", Type: "stdio", Command: command, Args: args, Env: serverEnv,
@@ -639,6 +642,14 @@ func chatDeliveryState(state domain.TurnState) ports.MessageDeliveryState {
 	default:
 		return ports.MessageDeliveryAccepted
 	}
+}
+
+// ChatMessageQueued reports a live chat session whose agent is not running: a
+// message just sent to it waits in its queue until the agent is woken.
+func (m *Manager) ChatMessageQueued(ctx context.Context, id domain.SessionID) bool {
+	rec, ok, err := m.store.GetSession(ctx, id)
+	return err == nil && ok && !rec.IsTerminated && m.chat != nil &&
+		domain.NormalizeSessionMode(rec.Mode) == domain.SessionModeChat && !m.chat.HasLiveChatController(id)
 }
 
 // SessionModeDefaults supplies the daemon-owned defaults for new sessions.

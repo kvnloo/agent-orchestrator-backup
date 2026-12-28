@@ -76,7 +76,7 @@ var toolOutputs = map[string]map[string]any{
 	"automation_runs":   object(map[string]any{"runs": anyOut, "nextCursor": textOut}),
 	"session_spawn":     sessionOut,
 	"subagent_start":    object(map[string]any{"id": textOut, "title": textOut, "harness": textOut, "model": textOut, "modelPending": boolOut, "effort": textOut, "status": textOut, "next": textOut}),
-	"session_send":      object(map[string]any{"ok": boolOut, "sessionId": textOut, "message": textOut}),
+	"session_send":      object(map[string]any{"ok": boolOut, "sessionId": textOut, "message": textOut, "status": textOut}),
 	"session_interrupt": object(map[string]any{"ok": boolOut}),
 	"session_stop": object(map[string]any{
 		"ok": boolOut, "sessionId": textOut, "freed": boolOut, "cleanupPending": boolOut, "artifactsDeleted": boolOut,
@@ -87,6 +87,9 @@ var toolOutputs = map[string]map[string]any{
 	"session_switch":    object(map[string]any{"status": textOut, "warnings": listOut, "settingsUpdated": boolOut, "stoppedTurn": boolOut}),
 	"pending_respond":   object(map[string]any{"ok": boolOut}),
 	"pr_claim":          object(map[string]any{"ok": boolOut, "sessionId": textOut, "branchChanged": boolOut, "takenOverFrom": listOut}),
+	"pr_watch":          object(map[string]any{"subscription": anyOut, "currentState": anyOut, "next": textOut}),
+	"pr_watch_list":     object(map[string]any{"subscriptions": listOut}),
+	"pr_watch_cancel":   object(map[string]any{"subscription": anyOut}),
 	"session_move":      object(map[string]any{"state": textOut}),
 	"review_trigger":    object(map[string]any{"created": boolOut, "reviews": listOut, "runs": listOut}),
 	"review_cancel":     object(map[string]any{"reviews": listOut}),
@@ -100,4 +103,6 @@ var toolOutputs = map[string]map[string]any{
 	}),
 	"connector_propose": object(map[string]any{"state": textOut, "key": textOut, "connectorKey": textOut, "next": textOut}),
 	"actions":           object(map[string]any{"actions": anyOut, "action": anyOut}),
+
+	"session_set_blockers": object(map[string]any{"sessionId": textOut, "blockers": listOf(object(map[string]any{"number": intOut, "url": textOut, "session": textOut}))}),
 }

@@ -13343,6 +13343,57 @@ paths:
       summary: Stop one native background task without waking the session
       tags:
       - conversations
+  /api/v1/sessions/{sessionId}/blockers:
+    put:
+      operationId: setSessionBlockers
+      parameters:
+      - description: Session identifier, e.g. project-1.
+        in: path
+        name: sessionId
+        required: true
+        schema:
+          description: Session identifier, e.g. project-1.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ControllersSetBlockersRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControllersSetBlockersResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Set the PRs and sessions a session waits on
+      tags:
+      - sessions
   /api/v1/sessions/{sessionId}/canvas:
     get:
       operationId: getSessionCanvas
@@ -17359,6 +17410,41 @@ paths:
       summary: Capture the session's device screen as a PNG
       tags:
       - devices
+  /api/v1/sessions/{sessionId}/escalate:
+    post:
+      operationId: escalateSessionQuestion
+      parameters:
+      - description: Session identifier, e.g. project-1.
+        in: path
+        name: sessionId
+        required: true
+        schema:
+          description: Session identifier, e.g. project-1.
+          type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Hand a worker's open question from its orchestrator to the user
+      tags:
+      - reports
   /api/v1/sessions/{sessionId}/exit-agent:
     post:
       operationId: exitAgent
@@ -19693,6 +19779,153 @@ paths:
                 $ref: '#/components/schemas/APIError'
           description: Service Unavailable
       summary: Claim an existing pull request for a session
+      tags:
+      - sessions
+  /api/v1/sessions/{sessionId}/pr/subscriptions:
+    get:
+      operationId: listSessionPRSubscriptions
+      parameters:
+      - description: Session identifier, e.g. project-1.
+        in: path
+        name: sessionId
+        required: true
+        schema:
+          description: Session identifier, e.g. project-1.
+          type: string
+      - description: Include fired and canceled subscriptions.
+        in: query
+        name: all
+        schema:
+          description: Include fired and canceled subscriptions.
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListPRSubscriptionsResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: List pull request event subscriptions for a session
+      tags:
+      - sessions
+    post:
+      operationId: createSessionPRSubscription
+      parameters:
+      - description: Session identifier, e.g. project-1.
+        in: path
+        name: sessionId
+        required: true
+        schema:
+          description: Session identifier, e.g. project-1.
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePRSubscriptionRequest'
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatePRSubscriptionResponse'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Conflict
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Subscribe a session to background pull request watcher events
+      tags:
+      - sessions
+  /api/v1/sessions/{sessionId}/pr/subscriptions/{subscriptionId}:
+    delete:
+      operationId: cancelSessionPRSubscription
+      parameters:
+      - description: Session identifier, e.g. project-1.
+        in: path
+        name: sessionId
+        required: true
+        schema:
+          description: Session identifier, e.g. project-1.
+          type: string
+      - description: PR subscription identifier.
+        in: path
+        name: subscriptionId
+        required: true
+        schema:
+          description: PR subscription identifier.
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelPRSubscriptionResponse'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Found
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Cancel an active pull request event subscription
       tags:
       - sessions
   /api/v1/sessions/{sessionId}/preview:
@@ -23426,6 +23659,43 @@ paths:
           description: Not Implemented
       summary: Choose whether worker sessions are archived once all their pull requests
         merge
+      tags:
+      - settings
+  /api/v1/settings/background-ci:
+    patch:
+      operationId: updateBackgroundCI
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBackgroundCIRequest'
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsResponse'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Internal Server Error
+        "501":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIError'
+          description: Not Implemented
+      summary: Turn Background CI on or off for this machine
       tags:
       - settings
   /api/v1/settings/chat-hibernation:
@@ -27845,6 +28115,13 @@ components:
       - transport
       - target
       type: object
+    CancelPRSubscriptionResponse:
+      properties:
+        subscription:
+          $ref: '#/components/schemas/PRSubscription'
+      required:
+      - subscription
+      type: object
     CancelReviewResponse:
       properties:
         reviewerHandleId:
@@ -30148,6 +30425,17 @@ components:
         disabled:
           type: boolean
       type: object
+    ContractKanbanLink:
+      properties:
+        session:
+          type: string
+        text:
+          type: string
+        url:
+          type: string
+      required:
+      - text
+      type: object
     ControllersAddAgentAccountAPIKeyRequest:
       properties:
         apiKey:
@@ -31357,6 +31645,28 @@ components:
           type: boolean
         autoReviewEnabled:
           type: boolean
+        baseFailure:
+          $ref: '#/components/schemas/DomainBaseCIFailure'
+          description: A check failing on one of this session's open PRs that fails
+            on its base branch's head too, so a fix to the base, not this session,
+            unblocks it.
+        blockedBy:
+          description: 'What this session waits on: the open PRs and live sessions
+            it declared with ao session set-blockers, the PRs its PR bodies name ("Depends
+            on #N"), the PR each of its PRs is stacked on, and the open PR that fixes
+            a check failing on their base. A PR comes with the session that owns it
+            when known; a session-only entry has number 0 and no url. The session''s
+            own PRs are never listed.'
+          items:
+            $ref: '#/components/schemas/DomainPRBlockLink'
+          type: array
+        blocks:
+          description: The open PRs and sessions waiting on this session or its PRs.
+            A session-only entry has number 0 and no url. The session's own PRs are
+            never listed.
+          items:
+            $ref: '#/components/schemas/DomainPRBlockLink'
+          type: array
         branch:
           type: string
         branchNaming:
@@ -31389,6 +31699,7 @@ components:
           - Reviewing
           - Retrying review
           - Draft
+          - Waiting on CI
           - Awaiting review
           - Review failed
           - Review cancelled
@@ -31397,9 +31708,13 @@ components:
           - Commented
           - Changes requested
           - Waiting on base PR
+          - Waiting on orchestrator
+          - Base CI failing
+          - Needs approval
           - Mergeable
           - Approved
           - Merged
+          - Done
           - Closed without merge
           - Terminated
           type: string
@@ -31424,8 +31739,10 @@ components:
           enum:
           - building
           - validating
+          - needs_attention
           - needs_review
           - ready
+          - finished
           - archive
           type: string
         kind:
@@ -31468,6 +31785,18 @@ components:
           $ref: '#/components/schemas/SessionMove'
         needsResume:
           type: boolean
+        nextStep:
+          description: What happens next to the session's open PR work while its agent
+            is not working, and when; renderable as-is. Absent when the agent is working
+            or there is nothing to say.
+          type: string
+        nextStepLinks:
+          description: 'What nextStep names, so a client can link it: each PR as its
+            "#N" text and URL, and each session that owns a PR the card waits on as
+            its id text and session id, to open in the app.'
+          items:
+            $ref: '#/components/schemas/ContractKanbanLink'
+          type: array
         outputType:
           enum:
           - none
@@ -31646,6 +31975,39 @@ components:
       - unread
       - lastEventAt
       - prs
+      type: object
+    ControllersSetBlockersRequest:
+      properties:
+        prs:
+          description: 'Open PRs the session waits on to merge: URLs, or #N for a
+            PR in the repository of the session''s own PR. AO must track each.'
+          items:
+            type: string
+          type: array
+        sessions:
+          description: Live sessions the session waits on, by id.
+          items:
+            type: string
+          type: array
+      required:
+      - prs
+      - sessions
+      type: object
+    ControllersSetBlockersResponse:
+      properties:
+        blockers:
+          description: 'What the session now waits on: each PR with the session that
+            owns it, or a session alone. Each clears itself once its PR merges or
+            closes, or its session ends; the daemon keeps them in memory only, so
+            a restart forgets them.'
+          items:
+            $ref: '#/components/schemas/DomainPRBlockLink'
+          type: array
+        sessionId:
+          type: string
+      required:
+      - sessionId
+      - blockers
       type: object
     ControllersSetConversationGoalStatusRequest:
       properties:
@@ -32735,6 +33097,10 @@ components:
         oldestSequence:
           format: int64
           type: integer
+        openQuestions:
+          items:
+            $ref: '#/components/schemas/ConversationActivityResponse'
+          type: array
         rateLimits:
           $ref: '#/components/schemas/ConversationRateLimitsPayload'
         sessionId:
@@ -33163,11 +33529,45 @@ components:
       required:
       - instruction
       type: object
+    CreatePRSubscriptionRequest:
+      properties:
+        events:
+          items:
+            type: string
+          minItems: 1
+          type: array
+        headSha:
+          type: string
+        note:
+          type: string
+        pr:
+          type: string
+      required:
+      - events
+      type: object
+    CreatePRSubscriptionResponse:
+      properties:
+        currentState:
+          $ref: '#/components/schemas/PRSubscriptionCurrentState'
+        next:
+          type: string
+        subscription:
+          $ref: '#/components/schemas/PRSubscription'
+      required:
+      - subscription
+      - currentState
+      - next
+      type: object
     CreateReportRequest:
       properties:
         followUpId:
           description: Id of an open follow-up about this worker; the report closes
             it, or confirms a watch's condition.
+          type: string
+        for:
+          enum:
+          - user
+          - orchestrator
           type: string
         message:
           maxLength: 1000
@@ -33806,6 +34206,42 @@ components:
       - state
       - lastActivityAt
       type: object
+    DomainBaseCIFailure:
+      properties:
+        baseHead:
+          description: The base branch's head commit the check fails on.
+          type: string
+        branch:
+          description: The base branch that fails.
+          type: string
+        check:
+          description: The failing check's name.
+          type: string
+        fixPr:
+          description: The open PR that fixes it, when one is known.
+          type: integer
+        fixSession:
+          description: The session that owns FixPR, when one does.
+          type: string
+        fixUrl:
+          description: FixPR's page.
+          type: string
+        pr:
+          description: Number of the session's PR it holds.
+          type: integer
+        repo:
+          description: host/owner/repo of that PR.
+          type: string
+        url:
+          description: The page of the base's failing run, when known.
+          type: string
+      required:
+      - pr
+      - repo
+      - branch
+      - baseHead
+      - check
+      type: object
     DomainCloudOrigin:
       properties:
         name:
@@ -33838,6 +34274,18 @@ components:
       properties:
         enabled:
           type: boolean
+      type: object
+    DomainPRBlockLink:
+      properties:
+        number:
+          type: integer
+        session:
+          type: string
+        url:
+          type: string
+      required:
+      - number
+      - url
       type: object
     DomainRetentionConfig:
       properties:
@@ -35251,6 +35699,15 @@ components:
       - commits
       - truncated
       - summary
+      type: object
+    ListPRSubscriptionsResponse:
+      properties:
+        subscriptions:
+          items:
+            $ref: '#/components/schemas/PRSubscription'
+          type: array
+      required:
+      - subscriptions
       type: object
     ListProjectsResponse:
       properties:
@@ -36763,6 +37220,67 @@ components:
       - baseBranch
       - open
       - layers
+      type: object
+    PRSubscription:
+      properties:
+        closedAt:
+          format: date-time
+          type:
+          - "null"
+          - string
+        createdAt:
+          format: date-time
+          type: string
+        events:
+          items:
+            type: string
+          type: array
+        firedEvent:
+          type: string
+        firedSummary:
+          type: string
+        headSha:
+          type: string
+        id:
+          type: string
+        note:
+          type: string
+        prNumber:
+          type: integer
+        prUrl:
+          type: string
+        sessionId:
+          type: string
+        status:
+          enum:
+          - active
+          - pending
+          - fired
+          - canceled
+          type: string
+      required:
+      - id
+      - sessionId
+      - prUrl
+      - prNumber
+      - events
+      - status
+      - createdAt
+      type: object
+    PRSubscriptionCurrentState:
+      properties:
+        ci:
+          type: string
+        headSha:
+          type: string
+        mergeability:
+          type: string
+        review:
+          type: string
+      required:
+      - ci
+      - review
+      - mergeability
       type: object
     PackSkillRequest:
       properties:
@@ -38460,6 +38978,9 @@ components:
           type: string
         id:
           type: string
+        instructions:
+          description: Focus instructions requested for this pass only.
+          type: string
         launchingAt:
           format: date-time
           type:
@@ -38468,6 +38989,14 @@ components:
         prUrl:
           type: string
         reviewId:
+          type: string
+        reviewerEffort:
+          description: Reasoning effort the reviewer was launched with; omitted when
+            it is the model's default.
+          type: string
+        reviewerModel:
+          description: Model the reviewer runs on; empty when that is the agent's
+            default model.
           type: string
         sessionId:
           type: string
@@ -38528,6 +39057,7 @@ components:
       - githubReviewId
       - createdAt
       - autoInjectReview
+      - reviewerModel
       type: object
     ReviewRunResponse:
       properties:
@@ -38826,6 +39356,10 @@ components:
           type: boolean
         sessionId:
           type: string
+        status:
+          description: 'Set when the session''s agent was not running: "queued; waking
+            the agent". The message is delivered once the agent is up.'
+          type: string
         url:
           description: Web address that opens this session in the Orchestrator app
             on a computer or phone, or offers to install it.
@@ -38867,6 +39401,28 @@ components:
           type: boolean
         autoReviewEnabled:
           type: boolean
+        baseFailure:
+          $ref: '#/components/schemas/DomainBaseCIFailure'
+          description: A check failing on one of this session's open PRs that fails
+            on its base branch's head too, so a fix to the base, not this session,
+            unblocks it.
+        blockedBy:
+          description: 'What this session waits on: the open PRs and live sessions
+            it declared with ao session set-blockers, the PRs its PR bodies name ("Depends
+            on #N"), the PR each of its PRs is stacked on, and the open PR that fixes
+            a check failing on their base. A PR comes with the session that owns it
+            when known; a session-only entry has number 0 and no url. The session''s
+            own PRs are never listed.'
+          items:
+            $ref: '#/components/schemas/DomainPRBlockLink'
+          type: array
+        blocks:
+          description: The open PRs and sessions waiting on this session or its PRs.
+            A session-only entry has number 0 and no url. The session's own PRs are
+            never listed.
+          items:
+            $ref: '#/components/schemas/DomainPRBlockLink'
+          type: array
         branchNaming:
           type: boolean
         branchState:
@@ -38897,6 +39453,7 @@ components:
           - Reviewing
           - Retrying review
           - Draft
+          - Waiting on CI
           - Awaiting review
           - Review failed
           - Review cancelled
@@ -38905,9 +39462,13 @@ components:
           - Commented
           - Changes requested
           - Waiting on base PR
+          - Waiting on orchestrator
+          - Base CI failing
+          - Needs approval
           - Mergeable
           - Approved
           - Merged
+          - Done
           - Closed without merge
           - Terminated
           type: string
@@ -38930,8 +39491,10 @@ components:
           enum:
           - building
           - validating
+          - needs_attention
           - needs_review
           - ready
+          - finished
           - archive
           type: string
         kind:
@@ -38952,6 +39515,18 @@ components:
           $ref: '#/components/schemas/SessionMove'
         needsResume:
           type: boolean
+        nextStep:
+          description: What happens next to the session's open PR work while its agent
+            is not working, and when; renderable as-is. Absent when the agent is working
+            or there is nothing to say.
+          type: string
+        nextStepLinks:
+          description: 'What nextStep names, so a client can link it: each PR as its
+            "#N" text and URL, and each session that owns a PR the card waits on as
+            its id text and session id, to open in the app.'
+          items:
+            $ref: '#/components/schemas/ContractKanbanLink'
+          type: array
         outputType:
           enum:
           - none
@@ -41095,6 +41670,10 @@ components:
             Off keeps sessions open after merge. Applies to open and future worker
             sessions.
           type: boolean
+        backgroundCi:
+          description: Allow PR event subscriptions and mid-turn CI feedback on this
+            machine.
+          type: boolean
         chatHarnesses:
           items:
             type: string
@@ -41187,6 +41766,7 @@ components:
       - claudeInChrome
       - commitAttribution
       - skillSharing
+      - backgroundCi
       - notificationsRevamp
       - orchestratorMode
       - orchestratorNotifications
@@ -42781,6 +43361,13 @@ components:
           - cline
           - autohand
           type: string
+        instructions:
+          description: Focus for this pass only, given to the reviewer as guidance
+            on where to look. It does not change the reviewer's rules, its verdict
+            or later passes. A trigger that carries it is refused rather than reusing
+            a pass that was not given it.
+          maxLength: 4000
+          type: string
         interfaceMode:
           enum:
           - chat
@@ -43023,6 +43610,15 @@ components:
           type:
           - "null"
           - string
+      type: object
+    UpdateBackgroundCIRequest:
+      properties:
+        enabled:
+          type:
+          - "null"
+          - boolean
+      required:
+      - enabled
       type: object
     UpdateChatHibernationRequest:
       properties:

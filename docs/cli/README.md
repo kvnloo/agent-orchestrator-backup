@@ -697,6 +697,7 @@ the report. Re-running skips rows that already exist.
 | `ao project rm <id>`                | `DELETE /api/v1/projects/{id}`                 |
 | `ao agent ls`                       | `POST /api/v1/agents/readiness/ensure` (`display`) |
 | `ao agent ls --refresh`             | `POST /api/v1/agents/refresh` (forced checks) |
+| `ao agent models <agent>`           | `GET /api/v1/agents/{agent}/models`; `--refresh` uses `POST .../models/refresh` |
 | `ao account ls`                     | `GET /api/v1/agents/accounts`                  |
 | `ao account default <account-id>`   | `POST /api/v1/agents/accounts/{id}/default`    |
 | `ao account show [<session-id>]`    | `GET /api/v1/agents/accounts/sessions/{id}`    |
@@ -717,6 +718,7 @@ the report. Re-running skips rows that already exist.
 | `ao session get <id>`               | `GET /api/v1/sessions/{id}`. `--transcript N` also reads `GET /api/v1/sessions/{id}/conversation` for chat sessions on the local daemon. |
 | `ao session interrupt <id>`         | `POST /api/v1/sessions/{id}/conversation/interrupt` |
 | `ao session kill <id>`              | `POST /api/v1/sessions/{id}/kill`              |
+| `ao session escalate <id>`          | `POST /api/v1/sessions/{id}/escalate`          |
 | `ao session restore <id>`           | `POST /api/v1/sessions/{id}/restore`           |
 | `ao session exit-agent <id>`        | `POST /api/v1/sessions/{id}/exit-agent`        |
 | `ao session resume-agent <id>`      | `POST /api/v1/sessions/{id}/resume-agent`      |
@@ -776,6 +778,10 @@ existing table or legacy JSON projection. The daemon alone decides whether a
 native check is needed. `--refresh` is a deprecated compatibility flag that
 forces fresh installation and authentication checks before printing.
 
+`ao agent models <agent>` prints the model catalog the app's pickers show, less
+the models of providers that are not set up and those switched off in Settings. `ao spawn --model` and
+`ao review trigger --model` are checked against the same catalog.
+
 `ao spawn` resolves project context in this order: explicit `--project`,
 `AO_PROJECT_ID`, `AO_SESSION_ID` (by fetching the current session from the
 daemon), then the current working directory matched against registered project
@@ -833,8 +839,18 @@ latest when the window closes. `--needs-input` delivers
 immediately without interrupting current orchestrator work. `--stuck` requests
 an interrupt at most once per worker every three minutes and coalesces equal
 repeats. Reports route to the active project orchestrator at each attempt and
-remain pending when none is active. AO never spawns an orchestrator to deliver
-a report.
+remain pending when none is active, without holding up other projects' reports.
+An orchestrator whose chat has no running agent is woken to take them, and its
+reports stay pending, however old, until it is.
+AO never spawns an orchestrator to deliver a report.
+
+A `--needs-input` note must ask a question (contain a `?`); one that does not
+is refused with a hint to use `--checkpoint` or `--done`. A question or stuck
+report asks the project's live orchestrator unless `--for user` is given, the
+note addresses the user by name ("Will, ..." or "..., Will?", `@Will`, or
+their full name from git's `user.name`), or no orchestrator is live. Its card shows "Waiting on orchestrator" until the orchestrator
+answers the worker directly, or runs `ao session escalate <id>`; unanswered
+for 30 minutes, it becomes the user's question.
 
 Scheduled delivery and exact same-turn user-message piggyback use Chat's
 durable semantic message boundary. Supported TUIs acknowledge delivery only

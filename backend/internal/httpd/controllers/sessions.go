@@ -177,6 +177,12 @@ type sessionMessageDeliveryStateSender interface {
 	SendWithDeliveryState(ctx context.Context, id domain.SessionID, message string, attachment *ports.SpawnAttachment, options ports.MessageDeliveryOptions) (ports.MessageDeliveryState, error)
 }
 
+type sessionPRSubscriptionService interface {
+	CreatePRSubscription(ctx context.Context, id domain.SessionID, in sessionsvc.CreatePRSubscriptionInput) (sessionsvc.CreatePRSubscriptionResult, error)
+	ListPRSubscriptions(ctx context.Context, id domain.SessionID, includeClosed bool) ([]domain.PRSubscription, error)
+	CancelPRSubscription(ctx context.Context, id domain.SessionID, subscriptionID string) (domain.PRSubscription, error)
+}
+
 // ActivityRecorder applies an agent activity-state signal to a session. It is
 // satisfied directly by *lifecycle.Manager: an activity signal is a pure
 // lifecycle reduction (no runtime/workspace teardown), so it bypasses
@@ -351,6 +357,10 @@ func (c *SessionsController) Register(r chi.Router) {
 	r.Get("/sessions/{sessionId}/pr/{prNumber}/file/revision", c.getPRFileRevision)
 	r.Get("/sessions/{sessionId}/pr", c.listPRs)
 	r.Post("/sessions/{sessionId}/pr/claim", c.claimPR)
+	r.Put("/sessions/{sessionId}/blockers", c.setBlockers)
+	r.Get("/sessions/{sessionId}/pr/subscriptions", c.listPRSubscriptions)
+	r.Post("/sessions/{sessionId}/pr/subscriptions", c.createPRSubscription)
+	r.Delete("/sessions/{sessionId}/pr/subscriptions/{subscriptionId}", c.cancelPRSubscription)
 	r.Get("/sessions/{sessionId}/transfer", c.transferState)
 	r.Post("/sessions/{sessionId}/transfer/prepare", c.prepareTransfer)
 	r.Get("/sessions/{sessionId}/transfer/{transferId}/archive", c.transferArchive)
@@ -2426,6 +2436,132 @@ func (c *SessionsController) claimPR(w http.ResponseWriter, r *http.Request) {
 	envelope.WriteJSON(w, http.StatusOK, ClaimPRResponse{OK: true, SessionID: sessionID(r), PRs: sessionPRFacts(res.PRs), BranchChanged: res.BranchChanged, TakenOverFrom: nonNilSessionIDs(res.TakenOverFrom)})
 }
 
+// blockerSetter is the SessionService capability behind setBlockers.
+type blockerSetter interface {
+	SetBlockers(ctx context.Context, id domain.SessionID, prs, sessions []string) ([]domain.PRBlockLink, error)
+}
+
+// setBlockers replaces the PRs and sessions a session waits on.
+func (c *SessionsController) setBlockers(w http.ResponseWriter, r *http.Request) {
+	setter, ok := c.Svc.(blockerSetter)
+	if !ok {
+		apispec.NotImplemented(w, r, "PUT", "/api/v1/sessions/{sessionId}/blockers")
+		return
+	}
+	var in SetBlockersRequest
+	if err := decodeJSON(r, &in); err != nil {
+		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid JSON body", nil)
+		return
+	}
+	blockers, err := setter.SetBlockers(r.Context(), sessionID(r), in.PRs, in.Sessions)
+	if err != nil {
+		envelope.WriteErrorWithCode(w, r, err, "SESSION_BLOCKERS_FAILED", "Unable to set the session's blockers")
+		return
+	}
+	if blockers == nil {
+		blockers = []domain.PRBlockLink{}
+	}
+	envelope.WriteJSON(w, http.StatusOK, SetBlockersResponse{SessionID: sessionID(r), Blockers: blockers})
+}
+
+func (c *SessionsController) listPRSubscriptions(w http.ResponseWriter, r *http.Request) {
+	svc, ok := c.Svc.(sessionPRSubscriptionService)
+	if !ok {
+		apispec.NotImplemented(w, r, http.MethodGet, "/api/v1/sessions/{sessionId}/pr/subscriptions")
+		return
+	}
+	all := r.URL.Query().Get("all") == "true"
+	subs, err := svc.ListPRSubscriptions(r.Context(), sessionID(r), all)
+	if err != nil {
+		envelope.WriteError(w, r, err)
+		return
+	}
+	out := make([]PRSubscriptionDTO, len(subs))
+	for i, sub := range subs {
+		out[i] = prSubscriptionDTO(sub)
+	}
+	envelope.WriteJSON(w, http.StatusOK, ListPRSubscriptionsResponse{Subscriptions: out})
+}
+
+func (c *SessionsController) createPRSubscription(w http.ResponseWriter, r *http.Request) {
+	svc, ok := c.Svc.(sessionPRSubscriptionService)
+	if !ok {
+		apispec.NotImplemented(w, r, http.MethodPost, "/api/v1/sessions/{sessionId}/pr/subscriptions")
+		return
+	}
+	var in CreatePRSubscriptionRequest
+	if err := decodeJSON(r, &in); err != nil {
+		envelope.WriteAPIError(w, r, http.StatusBadRequest, "bad_request", "INVALID_JSON", "Invalid JSON body", nil)
+		return
+	}
+	events := make([]domain.PRSubscriptionEvent, len(in.Events))
+	for i, e := range in.Events {
+		events[i] = domain.PRSubscriptionEvent(e)
+	}
+	res, err := svc.CreatePRSubscription(r.Context(), sessionID(r), sessionsvc.CreatePRSubscriptionInput{
+		PR:      in.PR,
+		Events:  events,
+		Note:    in.Note,
+		HeadSHA: in.HeadSHA,
+	})
+	if err != nil {
+		envelope.WriteError(w, r, err)
+		return
+	}
+	if refresh, ok := c.PRRefresh.(interface{ RequestReviewRefresh(string) }); ok {
+		refresh.RequestReviewRefresh(res.Subscription.PRURL)
+	}
+	envelope.WriteJSON(w, http.StatusCreated, CreatePRSubscriptionResponse{
+		Subscription: prSubscriptionDTO(res.Subscription),
+		CurrentState: PRSubscriptionCurrentState{
+			CI:           string(res.CurrentCI),
+			Review:       string(res.CurrentReview),
+			Mergeability: string(res.CurrentMergeability),
+			HeadSHA:      res.CurrentHeadSHA,
+		},
+		Next: "Subscription active. If you are waiting, report --waiting when required and end your turn. Orchestrator will wake you when the event occurs.",
+	})
+}
+
+func (c *SessionsController) cancelPRSubscription(w http.ResponseWriter, r *http.Request) {
+	svc, ok := c.Svc.(sessionPRSubscriptionService)
+	if !ok {
+		apispec.NotImplemented(w, r, http.MethodDelete, "/api/v1/sessions/{sessionId}/pr/subscriptions/{subscriptionId}")
+		return
+	}
+	sub, err := svc.CancelPRSubscription(r.Context(), sessionID(r), chi.URLParam(r, "subscriptionId"))
+	if err != nil {
+		envelope.WriteError(w, r, err)
+		return
+	}
+	envelope.WriteJSON(w, http.StatusOK, CancelPRSubscriptionResponse{Subscription: prSubscriptionDTO(sub)})
+}
+
+func prSubscriptionDTO(sub domain.PRSubscription) PRSubscriptionDTO {
+	events := make([]string, len(sub.Events))
+	for i, e := range sub.Events {
+		events[i] = string(e)
+	}
+	out := PRSubscriptionDTO{
+		ID:           sub.ID,
+		SessionID:    sub.SessionID,
+		PRURL:        sub.PRURL,
+		PRNumber:     sub.PRNumber,
+		Events:       events,
+		Note:         sub.Note,
+		HeadSHA:      sub.HeadSHA,
+		Status:       string(sub.Status),
+		FiredEvent:   string(sub.FiredEvent),
+		FiredSummary: sub.FiredSummary,
+		CreatedAt:    sub.CreatedAt,
+	}
+	if !sub.ClosedAt.IsZero() {
+		closed := sub.ClosedAt
+		out.ClosedAt = &closed
+	}
+	return out
+}
+
 func (c *SessionsController) rename(w http.ResponseWriter, r *http.Request) {
 	if c.Svc == nil {
 		apispec.NotImplemented(w, r, "PATCH", "/api/v1/sessions/{sessionId}")
@@ -2921,7 +3057,8 @@ func (c *SessionsController) send(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var delivery ports.MessageDeliveryState
 	if in.ClientMessageID != "" || in.UserAuthored || in.SenderSessionID != "" || name != "" || host.HostID != "" {
-		options := ports.MessageDeliveryOptions{ClientMessageID: in.ClientMessageID, Content: images, AuthoredByUser: in.UserAuthored, SenderSessionID: in.SenderSessionID, SenderName: name, SenderHost: host}
+		// A message someone sends wakes a chat agent that is not running.
+		options := ports.MessageDeliveryOptions{ClientMessageID: in.ClientMessageID, Content: images, AuthoredByUser: in.UserAuthored, SenderSessionID: in.SenderSessionID, SenderName: name, SenderHost: host, WakeIfExited: true}
 		switch sender := c.Svc.(type) {
 		case sessionMessageDeliveryStateSender:
 			delivery, err = sender.SendWithDeliveryState(r.Context(), sessionID(r), message, attachment, options)
@@ -2959,6 +3096,11 @@ func (c *SessionsController) send(w http.ResponseWriter, r *http.Request) {
 		recordUserMessage(r.Context(), recorder, sessionID(r), in.SenderSessionID, false)
 	}
 	response := SendSessionMessageResponse{OK: true, SessionID: sessionID(r), Message: message, Delivery: string(delivery)}
+	if queued, ok := c.Svc.(interface {
+		MessageQueued(context.Context, domain.SessionID) bool
+	}); ok && (delivery == "" || delivery == ports.MessageDeliveryQueued) && queued.MessageQueued(r.Context(), sessionID(r)) {
+		response.Status = MessageQueuedStatus
+	}
 	if rec, getErr := c.Svc.GetRecord(r.Context(), sessionID(r)); getErr == nil {
 		response.URL = sessionLinkURL(c.HostID, rec.ProjectID, rec.ID)
 	}

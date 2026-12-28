@@ -123,15 +123,21 @@ type Service struct {
 	viewClosedAt          map[domain.SessionID]time.Time
 	// drafts holds, per session, the expiry of the app's report that its
 	// composer has unsent text (see SetComposerDraft).
-	draftMu            sync.Mutex
-	drafts             map[domain.SessionID]composerDraft
-	draftGen           uint64
-	draftCleared       func(domain.SessionID)
-	wakeMu             sync.Mutex
-	waking             map[domain.SessionID]int
-	sendHolds          map[domain.SessionID]chan struct{}
-	wakeRuns           map[domain.SessionID]*wakeRun
-	backgroundWakes    map[domain.SessionID]*backgroundWake
+	draftMu         sync.Mutex
+	drafts          map[domain.SessionID]composerDraft
+	draftGen        uint64
+	draftCleared    func(domain.SessionID)
+	wakeMu          sync.Mutex
+	waking          map[domain.SessionID]int
+	sendHolds       map[domain.SessionID]chan struct{}
+	wakeRuns        map[domain.SessionID]*wakeRun
+	backgroundWakes map[domain.SessionID]*backgroundWake
+	// sleptForWake is when a relay last put an exited agent to sleep to wake
+	// it for its messages (exitedWakeRetry).
+	sleptForWake map[domain.SessionID]time.Time
+	// startupReady holds background wakes until the daemon's startup ends
+	// (SetStartupGate).
+	startupReady       <-chan struct{}
 	autoResumeMu       sync.Mutex
 	autoResumeRetry    map[string]usageLimitRetry
 	autoResumeInFlight map[string]bool
@@ -478,6 +484,7 @@ func New(opts Options) *Service {
 		sendHolds:              map[domain.SessionID]chan struct{}{},
 		wakeRuns:               make(map[domain.SessionID]*wakeRun),
 		backgroundWakes:        make(map[domain.SessionID]*backgroundWake),
+		sleptForWake:           make(map[domain.SessionID]time.Time),
 		promptSuggestionSlots:  make(chan struct{}, 2),
 	}
 	svc.sides = newSideManager(svc, newMemorySideStore(), opts.AppRunID)
@@ -2725,6 +2732,8 @@ type Snapshot struct {
 	AfterSequence int64
 	// BatchedDeliveries links queued turns AO batched into another turn's input.
 	BatchedDeliveries []domain.ConversationBatchedDelivery
+	// OpenQuestions are pending questions older than a page's oldest row.
+	OpenQuestions []domain.ConversationActivity
 	// Usage and RateLimits are current state carried on the snapshot the client
 	// already polls, rather than timeline entries or a second request. Both are nil
 	// until the provider has reported, so a client can tell "not known yet" from a
@@ -2773,6 +2782,8 @@ type ConversationRows struct {
 	AfterSequence                    int64
 	// BatchedDeliveries links queued turns AO batched into another turn's input.
 	BatchedDeliveries []domain.ConversationBatchedDelivery
+	// OpenQuestions are pending questions older than the page's oldest row.
+	OpenQuestions []domain.ConversationActivity
 }
 
 // idleControllerState is what a session with no live controller reports. A
@@ -3007,6 +3018,7 @@ func (s *Service) SnapshotPage(ctx context.Context, id domain.SessionID, beforeS
 		HasMoreBefore:                    rows.HasMoreBefore,
 		AfterSequence:                    rows.AfterSequence,
 		BatchedDeliveries:                rows.BatchedDeliveries,
+		OpenQuestions:                    rows.OpenQuestions,
 		Capabilities:                     caps,
 		Usage:                            rows.Conversation.Usage,
 		RateLimits:                       rows.Conversation.RateLimits,
@@ -4197,6 +4209,15 @@ func (s *Service) relayChatTurn(
 		if errors.Is(err, errAsleep) {
 			// Hibernation finished after the read: queue it after all.
 			continue
+		}
+		if errors.Is(err, ErrNoController) && options.WakeIfExited {
+			slept, sleepErr := s.sleepExitedForWake(ctx, record)
+			if sleepErr != nil {
+				return domain.ConversationTurn{}, sleepErr
+			}
+			if slept {
+				continue
+			}
 		}
 		if err != nil {
 			return domain.ConversationTurn{}, err

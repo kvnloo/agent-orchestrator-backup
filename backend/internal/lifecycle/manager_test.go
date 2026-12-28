@@ -27,12 +27,14 @@ type fakeStore struct {
 	sessions   map[domain.SessionID]domain.SessionRecord
 	projects   map[string]domain.ProjectRecord
 	prs        map[domain.SessionID][]domain.PullRequest
+	checks     map[string][]domain.PullRequestCheck
 	reviews    map[string][]domain.PullRequestReview
 	comments   map[string][]domain.PullRequestComment
 	prPolicies map[string]bool
 	signatures map[string]string
 
 	listPRsErr        error
+	listChecksErr     error
 	listReviewsErr    error
 	signatureWriteErr error
 	signatureWrites   int
@@ -47,6 +49,7 @@ func newFakeStore() *fakeStore {
 		sessions:   map[domain.SessionID]domain.SessionRecord{},
 		projects:   map[string]domain.ProjectRecord{},
 		prs:        map[domain.SessionID][]domain.PullRequest{},
+		checks:     map[string][]domain.PullRequestCheck{},
 		reviews:    map[string][]domain.PullRequestReview{},
 		comments:   map[string][]domain.PullRequestComment{},
 		prPolicies: map[string]bool{},
@@ -109,6 +112,13 @@ func (f *fakeStore) ListPRReviews(_ context.Context, prURL string) ([]domain.Pul
 		return nil, f.listReviewsErr
 	}
 	return append([]domain.PullRequestReview(nil), f.reviews[prURL]...), nil
+}
+
+func (f *fakeStore) ListChecks(_ context.Context, prURL string) ([]domain.PullRequestCheck, error) {
+	if f.listChecksErr != nil {
+		return nil, f.listChecksErr
+	}
+	return append([]domain.PullRequestCheck(nil), f.checks[prURL]...), nil
 }
 
 func (f *fakeStore) GetProject(_ context.Context, id string) (domain.ProjectRecord, bool, error) {
@@ -290,7 +300,9 @@ type fakeMessenger struct {
 	mu   sync.Mutex
 	msgs []string
 	ids  []domain.SessionID
-	err  error
+	// clientIDs are the client message ids the sends carried.
+	clientIDs []string
+	err       error
 }
 
 // sent is msgs, read under the lock a delayed flush writes it with.
@@ -336,7 +348,7 @@ func (s *telemetrySink) Emit(_ context.Context, ev ports.TelemetryEvent) {
 
 func (*telemetrySink) Close(context.Context) error { return nil }
 
-func (f *fakeMessenger) Send(_ context.Context, id domain.SessionID, msg string) error {
+func (f *fakeMessenger) Send(ctx context.Context, id domain.SessionID, msg string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
@@ -344,6 +356,7 @@ func (f *fakeMessenger) Send(_ context.Context, id domain.SessionID, msg string)
 	}
 	f.msgs = append(f.msgs, msg)
 	f.ids = append(f.ids, id)
+	f.clientIDs = append(f.clientIDs, ports.ClientMessageIDFromContext(ctx))
 	return nil
 }
 
@@ -2807,59 +2820,6 @@ func TestPRObservation_CIFailingAndReviewBothNudge(t *testing.T) {
 	}
 }
 
-// A failed parent-stack lookup (the store read behind the merge-conflict
-// exemption) must not discard the CI/review nudges already queued for the same
-// PR. Only the merge-conflict nudge is skipped this cycle; CI and review still
-// send, the read error still surfaces so the observer logs and re-polls, and the
-// merge-conflict nudge fires once the read recovers.
-func TestPRObservation_MergeConflictReadErrorStillSendsCIAndReview(t *testing.T) {
-	m, st, msg := newManager()
-	st.sessions["mer-1"] = working("mer-1")
-	st.comments["pr1"] = []domain.PullRequestComment{{ID: "1", Author: "alice", Body: "fix this", AutoInjectReview: true}}
-	st.listPRsErr = errors.New("transient store read failure")
-	o := ports.PRObservation{
-		Fetched:      true,
-		URL:          "pr1",
-		CI:           domain.CIFailing,
-		Checks:       []ports.PRCheckObservation{{Name: "build", CommitHash: "c1", Status: domain.PRCheckFailed, LogTail: "boom"}},
-		Review:       domain.ReviewChangesRequest,
-		Mergeability: domain.MergeConflicting,
-	}
-	if err := m.ApplyPRObservation(ctx, "mer-1", o); err == nil {
-		t.Fatal("want the deferred parent-stack read error surfaced")
-	}
-	// CI and review still fired despite the merge-conflict lookup failing; the
-	// merge-conflict nudge itself is skipped this cycle.
-	items := batchItems(msg.msgs)
-	if len(msg.msgs) != 1 || len(items) != 2 {
-		t.Fatalf("want CI and review sent in one paste, got %d sends: %v", len(msg.msgs), msg.msgs)
-	}
-	if !strings.Contains(items[0], "boom") {
-		t.Fatalf("first item should carry the CI failure, got %q", items[0])
-	}
-	if !strings.Contains(items[1], "fix this") {
-		t.Fatalf("second item should carry the review feedback, got %q", items[1])
-	}
-	for _, sent := range msg.msgs {
-		if strings.Contains(sent, "merge conflicts") {
-			t.Fatalf("merge-conflict nudge must be skipped on read error, got %q", sent)
-		}
-	}
-
-	// Next poll, the read recovers: the merge-conflict nudge now fires while
-	// CI/review stay deduped (their signatures persisted before the error).
-	st.listPRsErr = nil
-	if err := m.ApplyPRObservation(ctx, "mer-1", o); err != nil {
-		t.Fatal(err)
-	}
-	if len(msg.msgs) != 2 {
-		t.Fatalf("want merge-conflict nudge on recovery with CI/review deduped, got %d: %v", len(msg.msgs), msg.msgs)
-	}
-	if !strings.Contains(msg.msgs[1], "merge conflicts") {
-		t.Fatalf("second send should be the merge-conflict nudge alone, got %q", msg.msgs[1])
-	}
-}
-
 func TestPRObservation_CINudgeSanitizesLogTailControlChars(t *testing.T) {
 	m, st, msg := newManager()
 	st.sessions["mer-1"] = working("mer-1")
@@ -3435,6 +3395,38 @@ func TestPRObservation_MergeConflictReArmsAfterConflictClears(t *testing.T) {
 				t.Fatalf("conflict returning after %s should nudge again, got %d nudges: %v", tc.name, len(msg.msgs), msg.msgs)
 			}
 		})
+	}
+}
+
+// A conflict on a new head is nudged even though the PR was never seen
+// mergeable in between: in a repository that requires a review, a rebased PR
+// waiting on approval reads blocked, which cannot re-arm the nudge, so the next
+// conflict left the agent idle (immybot#11484). The same head stays quiet.
+func TestPRObservation_MergeConflictOnANewHeadNudgesAgain(t *testing.T) {
+	m, st, msg := newManager()
+	st.sessions["mer-1"] = working("mer-1")
+	at := func(head string, state domain.Mergeability) {
+		t.Helper()
+		st.prs["mer-1"] = []domain.PullRequest{{URL: "pr1", SessionID: "mer-1", HeadSHA: head}}
+		if err := m.ApplyPRObservation(ctx, "mer-1", ports.PRObservation{Fetched: true, URL: "pr1", Mergeability: state}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	at("head-1", domain.MergeConflicting)
+	if len(msg.msgs) != 1 {
+		t.Fatalf("first conflict should nudge once, got %v", msg.msgs)
+	}
+	// The agent rebased; the PR is clean but waits on a required review.
+	at("head-2", domain.MergeBlocked)
+	// The base moved under the rebased head.
+	at("head-2", domain.MergeConflicting)
+	if len(msg.msgs) != 2 || !strings.Contains(msg.msgs[1], "merge conflicts") {
+		t.Fatalf("a conflict on the new head should nudge again, got %d: %v", len(msg.msgs), msg.msgs)
+	}
+	at("head-2", domain.MergeConflicting)
+	if len(msg.msgs) != 2 {
+		t.Fatalf("the same conflict on the same head should not nudge again, got %d: %v", len(msg.msgs), msg.msgs)
 	}
 }
 
@@ -4592,21 +4584,22 @@ func TestPRObservation_OrchestratorNeverAutoArchivesOnMerge(t *testing.T) {
 }
 
 // A PR stacked on an open parent (its target branch is the parent's source
-// branch) is exempt from the merge-conflict nudge: conflicts there are expected
-// until the parent merges.
-func TestPRObservation_StackedChildConflictSuppressed(t *testing.T) {
+// branch) conflicts with the parent's current head, usually after the parent
+// rebased, and the parent landing never clears that: it is nudged to rebase
+// onto the parent's branch, which it can do now (immybot-462's #11873).
+func TestPRObservation_StackedChildConflictNudgesTowardItsBase(t *testing.T) {
 	m, st, msg := newManager()
 	st.sessions["mer-1"] = working("mer-1")
 	st.prs["mer-1"] = []domain.PullRequest{
 		{URL: "parent", SourceBranch: "ao/x", TargetBranch: "main"},
 		{URL: "child", SourceBranch: "ao/x/auth", TargetBranch: "ao/x"},
 	}
-	o := ports.PRObservation{Fetched: true, URL: "child", Mergeability: domain.MergeConflicting}
+	o := ports.PRObservation{Fetched: true, URL: "child", TargetBranch: "ao/x", Mergeability: domain.MergeConflicting}
 	if err := m.ApplyPRObservation(ctx, "mer-1", o); err != nil {
 		t.Fatal(err)
 	}
-	if len(msg.msgs) != 0 {
-		t.Fatalf("stacked child conflict should be suppressed, got %v", msg.msgs)
+	if len(msg.msgs) != 1 || !strings.Contains(msg.msgs[0], "Rebase onto its base branch, ao/x, and resolve them.") {
+		t.Fatalf("stacked child conflict should be nudged toward its base, got %v", msg.msgs)
 	}
 }
 

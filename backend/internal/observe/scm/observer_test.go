@@ -175,6 +175,9 @@ type fakeProvider struct {
 	logTails     map[string]string
 	fetchErr     error
 	reviewErr    error
+	// threadsByID answers FetchReviewThreadsByID; byIDCalls records its ids.
+	threadsByID map[string]ports.SCMReviewThreadObservation
+	byIDCalls   [][]string
 
 	// fetchObsErrors maps a prKey to a per-observation error that the fake
 	// attaches to the observation it returns for that ref, mimicking the
@@ -312,6 +315,19 @@ func (p *fakeProvider) FetchReviewThreads(_ context.Context, ref ports.SCMPRRef)
 		return ports.SCMReviewObservation{}, p.reviewErr
 	}
 	return p.reviews[prKey(ref.Repo, ref.Number)], nil
+}
+
+func (p *fakeProvider) FetchReviewThreadsByID(_ context.Context, _ ports.SCMPRRef, ids []string) ([]ports.SCMReviewThreadObservation, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.byIDCalls = append(p.byIDCalls, append([]string(nil), ids...))
+	var out []ports.SCMReviewThreadObservation
+	for _, id := range ids {
+		if th, ok := p.threadsByID[id]; ok {
+			out = append(out, th)
+		}
+	}
+	return out, nil
 }
 
 type fakeLifecycle struct {
@@ -1892,6 +1908,29 @@ func TestPoll_UnchangedHashesDoNotWriteOrNotify(t *testing.T) {
 	}
 	if len(store.writes) != 0 || len(lc.observed) != 0 {
 		t.Fatalf("unchanged hashes wrote/notified: writes=%d observed=%d", len(store.writes), len(lc.observed))
+	}
+}
+
+type resendLifecycle struct {
+	fakeLifecycle
+	url string
+}
+
+func (l *resendLifecycle) AwaitsCIResend(_ context.Context, prURL string) bool {
+	return prURL == l.url && len(l.observed) == 0
+}
+
+func TestPoll_UnchangedPRIsRelayedOnceWhileItsCIFailureIsOwed(t *testing.T) {
+	store, provider, local := detailsPollFixture(testObs(1))
+	lc := &resendLifecycle{url: local.URL}
+	obs := newTestObserver(store, provider, lc, time.Unix(100, 0).UTC())
+	for range 2 {
+		if err := obs.Poll(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(lc.observed) != 1 {
+		t.Fatalf("lifecycle observed the unchanged PR %d times, want 1", len(lc.observed))
 	}
 }
 
@@ -4550,6 +4589,100 @@ func TestReviewHashUnchangedForThreadsWithoutASide(t *testing.T) {
 	}
 }
 
+// #10027: a thread resolved on the provider changes neither the PR's
+// updatedAt nor its review decision, so the review read never ran again and
+// the stored thread stayed unresolved. A PR with stored unresolved threads is
+// re-read every unresolvedThreadRecheck, and on a partial read the stored threads
+// outside the window are re-read by id; the resolved ones are written, and so
+// are open ones with a new reply, which tells the follow-up sweep the agent
+// answered them.
+func TestPoll_RereadsStoredUnresolvedThreadsAPartialReadNoLongerReaches(t *testing.T) {
+	store := testStoreWithSession()
+	local := knownPR(1)
+	local.ReviewPartial = true
+	store.prs["p-1"] = []domain.PullRequest{local}
+	comment := func(id string) []ports.SCMReviewCommentObservation {
+		return []ports.SCMReviewCommentObservation{{ID: id, Author: "wopr-review", IsBot: true, Body: "check this"}}
+	}
+	oldOpen := ports.SCMReviewThreadObservation{ID: "old-open", Path: "b.go", IsBot: true, Comments: comment("c-open")}
+	asked := ports.SCMReviewThreadObservation{ID: "old-replied", Path: "c.go", IsBot: true, Comments: comment("c-ask")}
+	answered := asked
+	answered.Comments = append(comment("c-ask"), ports.SCMReviewCommentObservation{ID: "c-reply", Author: "author", Body: "Fixed in abc123."})
+	store.threads = map[string][]domain.PullRequestReviewThread{local.URL: {
+		{ThreadID: "old-resolved"}, {ThreadID: "old-open", SemanticHash: threadSemanticHash(oldOpen)},
+		{ThreadID: "old-replied", SemanticHash: threadSemanticHash(asked)}, {ThreadID: "t1"}, {ThreadID: "done", Resolved: true},
+	}}
+	provider := &fakeProvider{
+		repoGuards: map[string]ports.SCMGuardResult{prKey(testRepo, 0): {ETag: "repo", NotModified: true}},
+		reviews: map[string]ports.SCMReviewObservation{prKey(testRepo, 1): {
+			Partial: true,
+			Threads: []ports.SCMReviewThreadObservation{{ID: "t1", Path: "f.go", Line: 2, Comments: comment("c1")}},
+		}},
+		threadsByID: map[string]ports.SCMReviewThreadObservation{
+			"old-resolved": {ID: "old-resolved", Path: "a.go", Resolved: true, IsBot: true, Comments: comment("c-old")},
+			"old-open":     oldOpen,
+			"old-replied":  answered,
+		},
+	}
+	now := time.Unix(10_000, 0).UTC()
+	obs := newTestObserver(store, provider, nil, now)
+	obs.Cache.RepoPRListETag[prKey(testRepo, 0)] = "repo"
+	if err := obs.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if provider.reviewCalls != 1 || !reflect.DeepEqual(provider.byIDCalls, [][]string{{"old-resolved", "old-open", "old-replied"}}) {
+		t.Fatalf("review reads = %d, by id = %v; want one read and the three stored threads outside the window", provider.reviewCalls, provider.byIDCalls)
+	}
+	if len(store.writes) != 1 || store.writes[0].reviewMode != ports.ReviewWriteMerge {
+		t.Fatalf("writes = %#v, want one merge write", store.writes)
+	}
+	resolved := map[string]bool{}
+	for _, th := range store.writes[0].threads {
+		resolved[th.ThreadID] = th.Resolved
+	}
+	if !resolved["old-resolved"] {
+		t.Fatalf("written threads = %#v, want old-resolved resolved", store.writes[0].threads)
+	}
+	if _, ok := resolved["old-open"]; ok {
+		t.Fatalf("an unchanged unresolved thread was written: %#v", store.writes[0].threads)
+	}
+	if done, ok := resolved["old-replied"]; !ok || done {
+		t.Fatalf("written threads = %#v, want old-replied written unresolved with its new reply", store.writes[0].threads)
+	}
+
+	obs.clock = func() time.Time { return now.Add(obs.unresolvedThreadRecheck - time.Minute) }
+	if err := obs.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if provider.reviewCalls != 1 {
+		t.Fatalf("re-read again within %v: %d reads", obs.unresolvedThreadRecheck, provider.reviewCalls)
+	}
+	obs.clock = func() time.Time { return now.Add(obs.unresolvedThreadRecheck) }
+	if err := obs.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if provider.reviewCalls != 2 {
+		t.Fatalf("reads = %d, want another after %v", provider.reviewCalls, obs.unresolvedThreadRecheck)
+	}
+}
+
+// A PR with no stored unresolved thread is left to the usual review cadence.
+func TestPoll_DoesNotRereadAPRWithNoUnresolvedThreads(t *testing.T) {
+	store := testStoreWithSession()
+	local := knownPR(1)
+	store.prs["p-1"] = []domain.PullRequest{local}
+	store.threads = map[string][]domain.PullRequestReviewThread{local.URL: {{ThreadID: "done", Resolved: true}}}
+	provider := &fakeProvider{repoGuards: map[string]ports.SCMGuardResult{prKey(testRepo, 0): {ETag: "repo", NotModified: true}}}
+	obs := newTestObserver(store, provider, nil, time.Unix(10_000, 0).UTC())
+	obs.Cache.RepoPRListETag[prKey(testRepo, 0)] = "repo"
+	if err := obs.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if provider.reviewCalls != 0 {
+		t.Fatalf("review reads = %d, want none", provider.reviewCalls)
+	}
+}
+
 // A standalone session has no project to discover PRs in, but a PR it already
 // tracks (a preserved bot worker's, say) keeps refreshing from the repo the PR
 // records.
@@ -4657,4 +4790,129 @@ func TestDiscoverNewPRsPreservesTitleAndDoesNotOverwriteStoredPR(t *testing.T) {
 			t.Fatalf("expected existing PR to be queued for refresh under key %q", key)
 		}
 	})
+}
+
+type subscribedFakeStore struct {
+	*fakeStore
+	subs map[string][]domain.PRSubscription
+}
+
+func (s *subscribedFakeStore) HasActivePRSubscriptionsForPR(_ context.Context, prURL string) (bool, error) {
+	return len(s.subs[prURL]) > 0, nil
+}
+
+func (s *subscribedFakeStore) ListActiveSubscribedPRURLs(_ context.Context) ([]string, error) {
+	var out []string
+	for prURL, subs := range s.subs {
+		if len(subs) > 0 {
+			out = append(out, prURL)
+		}
+	}
+	return out, nil
+}
+
+func (s *subscribedFakeStore) ListActivePRSubscriptionsByPR(_ context.Context, prURL string) ([]domain.PRSubscription, error) {
+	return append([]domain.PRSubscription(nil), s.subs[prURL]...), nil
+}
+
+func (s *subscribedFakeStore) GetPR(_ context.Context, prURL string) (domain.PullRequest, bool, error) {
+	for _, list := range s.prs {
+		for _, pr := range list {
+			if pr.URL == prURL || pr.HTMLURL == prURL {
+				return pr, true, nil
+			}
+		}
+	}
+	return domain.PullRequest{}, false, nil
+}
+
+func TestPRSubscriptionsDiscoverTerminatedOwnerAndBoundGracePolls(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	parentURL := "https://github.com/o/r/pull/100"
+	parentPR := domain.PullRequest{
+		URL:          parentURL,
+		HTMLURL:      parentURL,
+		SessionID:    "parent",
+		Number:       100,
+		Provider:     "github",
+		Host:         "github.com",
+		Repo:         "o/r",
+		SourceBranch: "feat/parent",
+		TargetBranch: "main",
+		HeadSHA:      "sha-parent",
+		CI:           domain.CIUnknown,
+	}
+	base := &fakeStore{
+		sessions: []domain.SessionRecord{
+			{ID: "parent", ProjectID: "p", IsTerminated: true, Metadata: domain.SessionMetadata{Branch: "feat/parent"}},
+			{ID: "child", ProjectID: "p", Metadata: domain.SessionMetadata{Branch: "feat/child"}},
+		},
+		projects: map[string]domain.ProjectRecord{
+			"p": {ID: "p", RepoOriginURL: "https://github.com/o/r.git"},
+		},
+		prs: map[domain.SessionID][]domain.PullRequest{
+			"parent": {parentPR},
+		},
+	}
+	st := &subscribedFakeStore{
+		fakeStore: base,
+		subs: map[string][]domain.PRSubscription{
+			parentURL: {{
+				ID:        "sub_1",
+				SessionID: "child",
+				PRURL:     parentURL,
+				PRNumber:  100,
+				Events:    []domain.PRSubscriptionEvent{domain.PREventCIPassed},
+				Status:    domain.PRSubscriptionActive,
+			}},
+		},
+	}
+	obs := New(&fakeProvider{}, st, &fakeLifecycle{}, Config{Clock: func() time.Time { return now }, Tick: time.Hour, Logger: quietSlog(), CacheMax: 128})
+
+	subjects, _, err := obs.discoverSubjects(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := keyForTrackedPR(parentPR, testRepo)
+	subj := subjects[key]
+	if subj == nil || subj.session.ID != "parent" {
+		t.Fatalf("expected terminated owner's subscribed PR to stay discovered under parent, got %#v", subj)
+	}
+	if obs.hasActivePRSubscriptionNeedingGracePoll(context.Background(), parentPR, now) {
+		t.Fatal("ci_passed on CIUnknown must not force unconditional refetches")
+	}
+
+	st.subs[parentURL] = []domain.PRSubscription{{
+		ID:        "sub_2",
+		Baseline:  domain.PRSubscriptionBaseline{NoChecksAt: now, NoChecksHead: parentPR.HeadSHA},
+		SessionID: "child",
+		PRURL:     parentURL,
+		PRNumber:  100,
+		Events:    []domain.PRSubscriptionEvent{domain.PREventCIFinished},
+		Status:    domain.PRSubscriptionActive,
+	}}
+	if !obs.hasActivePRSubscriptionNeedingGracePoll(context.Background(), parentPR, now) {
+		t.Fatal("ci_finished on CIUnknown should promote during the no-checks grace window")
+	}
+	now = now.Add(time.Hour)
+	if !obs.hasActivePRSubscriptionNeedingGracePoll(context.Background(), parentPR, now.Add(-time.Hour)) {
+		t.Fatal("a grace that ended while no poll ran still needs one read")
+	}
+	if obs.hasActivePRSubscriptionNeedingGracePoll(context.Background(), parentPR, now) {
+		t.Fatal("a read after the grace must end the extra polls")
+	}
+
+	parentPR.Merged, parentPR.MetadataHash, parentPR.CIHash = true, "m", "c"
+	base.prs["parent"] = []domain.PullRequest{parentPR}
+	ended := map[string]*subject{key: {session: base.sessions[0], repo: testRepo, known: parentPR, hasPR: true}}
+	refs := func() int {
+		return len(obs.selectRefreshCandidates(context.Background(), ended, map[string]repoGuardState{prKey(testRepo, 0): {result: ports.SCMGuardResult{NotModified: true}}}, nil, nil, nil, now).refs)
+	}
+	if refs() != 1 {
+		t.Fatal("a merged PR with an undelivered watch must be read again")
+	}
+	delete(st.subs, parentURL)
+	if refs() != 0 {
+		t.Fatal("a merged PR without watches must not be read again")
+	}
 }

@@ -67,6 +67,9 @@ var catalog = []Action{
 	onSession("session.background-tasks", LevelRead, http.MethodGet, "/background-tasks"),
 	onSession("session.artifact-file", LevelRead, http.MethodGet, "/artifact-files/*"),
 	onSession("session.prs", LevelRead, http.MethodGet, "/pr"),
+	everyProject("session.pr-watch-list", LevelRead, http.MethodGet, "/api/v1/sessions/{sessionId}/pr/subscriptions"),
+	everyProject("session.pr-watch", LevelOperate, http.MethodPost, "/api/v1/sessions/{sessionId}/pr/subscriptions"),
+	everyProject("session.pr-watch-cancel", LevelOperate, http.MethodDelete, "/api/v1/sessions/{sessionId}/pr/subscriptions/{subscriptionId}"),
 	onSession("session.reviews", LevelRead, http.MethodGet, "/reviews"),
 	onSession("session.move-status", LevelRead, http.MethodGet, "/move"),
 	onSession("session.move-request-status", LevelRead, http.MethodGet, "/move-request"),
@@ -83,6 +86,7 @@ var catalog = []Action{
 	onSession("session.send", LevelOperate, http.MethodPost, "/send"),
 	onSession("session.steer", LevelOperate, http.MethodPost, "/conversation/steer-or-send"),
 	onSession("session.interrupt", LevelOperate, http.MethodPost, "/stop-turn"),
+	onSession("session.escalate", LevelOperate, http.MethodPost, "/escalate"),
 	onSession("session.restore", LevelOperate, http.MethodPost, "/restore"),
 	onSession("session.rename", LevelOperate, http.MethodPatch, ""),
 	// ao session set-parent and set-children; checked on the session that gets the parent.
@@ -91,6 +95,7 @@ var catalog = []Action{
 	onSession("session.exit-agent", LevelOperate, http.MethodPost, "/exit-agent"),
 	onSession("session.resume-agent", LevelOperate, http.MethodPost, "/resume-agent"),
 	onSession("session.claim-pr", LevelOperate, http.MethodPost, "/pr/claim"),
+	onSession("session.set-blockers", LevelOperate, http.MethodPut, "/blockers"),
 	onSession("session.rollback", LevelOperate, http.MethodPost, "/rollback"),
 	onSession("session.fork", LevelOperate, http.MethodPost, "/fork"),
 	onSession("session.move", LevelOperate, http.MethodPost, "/move"),
@@ -170,6 +175,7 @@ var catalog = []Action{
 	{ID: "account.move-session", Level: LevelManage, Method: http.MethodPut, Path: "/api/v1/agents/accounts/sessions/{sessionId}", Project: ProjectSession, Key: "sessionId"},
 
 	machine("settings.get", LevelRead, http.MethodGet, "/api/v1/settings"),
+	everyProject("settings.background-ci", LevelManage, http.MethodPatch, "/api/v1/settings/background-ci"),
 	everyProject("settings.harness-default", LevelManage, http.MethodPatch, "/api/v1/settings/harness-defaults/{agent}"),
 	everyProject("settings.standalone-default", LevelManage, http.MethodPut, "/api/v1/settings/standalone-default"),
 	everyProject("settings.session-interface", LevelManage, http.MethodPatch, "/api/v1/settings/session-interface"),
