@@ -340,6 +340,7 @@ export interface ConversationMessage {
 	pullRequestEvent?: PullRequestAutomation;
 	/** The sender's idempotency key. Lets the local echo and this row share one identity. */
 	clientMessageId?: string;
+	answerEdited?: boolean;
 	/** Files a cloud message carries, read back from the control plane. */
 	cloudAttachments?: CloudAttachment[];
 	createdAt: string;
