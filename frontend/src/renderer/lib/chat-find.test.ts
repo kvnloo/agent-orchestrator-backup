@@ -11,7 +11,7 @@ describe("chat find shared contract", () => {
 	});
 
 	it("indexes a displayed mention name while preserving literal at signs", () => {
-		expect(findBlocks("@Jo hello @Max", true, true, false, [{ kind: "person", id: "jo", name: "Jo" }])).toEqual(["Jo hello @Max"]);
+		expect(findBlocks("@Jo [@Jo](https://example.com) hello @Max", true, true, false, [{ kind: "person", id: "jo", name: "Jo" }])).toEqual(["Jo @Jo hello @Max"]);
 	});
 
 	it("preserves shell fence offsets across command cards and ignores run badges", () => {

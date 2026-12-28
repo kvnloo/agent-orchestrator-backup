@@ -23,15 +23,15 @@ const userMarkdown = markdown().use(remarkUserSubset);
 export function findBlocks(source: string, isMarkdown: boolean, user = false, renderMath = false, mentions?: TimelineMention[]): string[] {
 	if (!isMarkdown) return [source];
 	const blocks: string[] = [];
-	const inline = (node: RootContent): string => {
+	const inline = (node: RootContent, prose = true): string => {
 		if (node.type === "inlineMath" || node.type === "image" || node.type === "imageReference") return "";
 		// An inline bare <br> renders as a line break (remark-html-breaks).
 		if (node.type === "break" || node.type === "html" && isBareBreakTag(node.value)) return "\n";
-		if (node.type === "text" && user && mentions?.length) {
+		if (node.type === "text" && prose && user && mentions?.length) {
 			return splitByMentions(node.value, mentions).map((part) => typeof part === "string" ? part : part.name).join("");
 		}
 		if ("value" in node) return node.value;
-		return "children" in node ? node.children.map((child) => inline(child as RootContent)).join("") : "";
+		return "children" in node ? node.children.map((child) => inline(child as RootContent, node.type !== "link" && node.type !== "linkReference")).join("") : "";
 	};
 	const visit = (node: Root | RootContent) => {
 		if (node.type === "code") {
