@@ -4603,7 +4603,7 @@ html[data-new-desktop-ui] .chat-tree.subagent-thread > li:last-child > div > [da
 	background: transparent;
 }
 
-.cursor-chat-composer textarea {
+.cursor-chat-composer:not(.elicitation-dock) textarea {
 	font-size: var(--font-size-composer-input) !important;
 }
 
@@ -5190,7 +5190,8 @@ html[data-window-translucent="true"] :is(.queue-dock, .queue-dock-toggle, .queue
 	background: color-mix(in oklch, var(--foreground) 5%, transparent);
 }
 
-button.chat-question-option:not(:disabled):hover {
+button.chat-question-option:not(:disabled):hover,
+label.chat-question-option:not([data-checked]):has(:enabled):hover {
 	background: color-mix(in oklch, var(--foreground) 9%, transparent);
 }
 
