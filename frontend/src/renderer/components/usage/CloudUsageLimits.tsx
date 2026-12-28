@@ -5,20 +5,18 @@ import type { TFunction } from "i18next";
 import { cloudAgentAccountName, hasCloudPlanLimits } from "../../hooks/useCloudAgentAccounts";
 import { agentLabel } from "../../lib/agent-options";
 import type { CloudCpAgentAccount, CloudCpAgentAccountLimitWindow, CloudCpAgentAccountLimits } from "../../lib/cloud-cp";
-import { formatResetTime, limitWindowPace, usedPercent } from "../../lib/usage-limits";
+import { formatResetTime, limitWindowPace, limitWindowState, reportedWindows, staleReading, usedPercent } from "../../lib/usage-limits";
 import { formatRelativeTime } from "../../lib/usage-format";
 import { cn } from "../../lib/utils";
 import { AgentAvatar } from "../AgentAvatar";
 import { EmptyState } from "../EmptyState";
 import { formatPlanName } from "../settings/AgentAccountsSection";
 import { CloudCursorLimits } from "./CursorLimits";
-import { LimitWindowBar, LimitWindowPace } from "./UsageLimits";
+import { LimitWindowBar, LimitWindowPace, UnavailableLimitRow } from "./UsageLimits";
 
 /**
  * The agents whose plan usage AO Cloud reads, in the local Limits view's order.
- * AO Cloud reads an AGY Google login's per-model quota from Cloud Code when it is
- * signed in and on refresh, as it reads a Codex login's usage. A Grok login's
- * arrives only with the Cloud session it was made in.
+ * Only Codex supports a vendor usage read on demand.
  */
 export const CLOUD_LIMIT_AGENTS = ["codex", "claude-code", "agy", "grok"] as const;
 
@@ -30,11 +28,27 @@ export function isCloudLimitAgent(agent: string): boolean {
 /** The grid one account's window rows sit in: label, percent used, bar, reset. */
 export const CLOUD_LIMIT_GRID = "grid grid-cols-[minmax(7rem,auto)_5.5rem_minmax(0,1fr)_auto] items-center gap-x-4";
 
-/**
- * A reading older than this may no longer match the plan: Claude's arrives only
- * with the account's own Cloud sessions, and the same login can be used elsewhere.
- */
-export const CLOUD_LIMITS_STALE_AFTER_MS = 60 * 60_000;
+export function cloudReadingFor(account: CloudCpAgentAccount, reading?: CloudCpAgentAccountLimits) {
+	if (!reading || reading.accountId !== account.id || reading.agent !== account.agent || !hasCloudPlanLimits(account)) return;
+	if (!Number.isFinite(Date.parse(reading.observedAt)) || (account.validatedAt && Date.parse(reading.observedAt) < Date.parse(account.validatedAt))) return;
+	return { ...reading, windows: reportedWindows(reading.windows, account.agent) };
+}
+
+export function cloudRefreshMessage(accounts: readonly CloudCpAgentAccount[], before: readonly CloudCpAgentAccountLimits[] | null | undefined, after: readonly CloudCpAgentAccountLimits[] | null | undefined, t: TFunction) {
+	if (after === undefined) return;
+	if (after === null) return t("usage.cloudLimits.unavailable.title");
+	const newer = accounts.some((account) => {
+		const next = cloudReadingFor(account, after.find((item) => item.accountId === account.id));
+		const previous = cloudReadingFor(account, before?.find((item) => item.accountId === account.id));
+		return next && (!previous || Date.parse(next.observedAt) > Date.parse(previous.observedAt));
+	});
+	return t(newer ? "usage.limits.newReading" : "usage.limits.unchanged");
+}
+
+export function SessionUsageHint() {
+	const { t } = useTranslation();
+	return <p className="text-xs text-muted-foreground">{t("usage.cloudLimits.sessionHint")}</p>;
+}
 
 /**
  * The signed-in user's AO Cloud subscription accounts and their plan usage, as
@@ -48,7 +62,7 @@ export function CloudUsageLimits({ accounts, limits, now, className, illustratio
 	className?: string;
 	illustration?: boolean;
 }) {
-	const { t, i18n } = useTranslation();
+	const { t } = useTranslation();
 	const readings = useMemo(() => new Map(limits.map((reading) => [reading.accountId, reading])), [limits]);
 	const groups = useMemo(
 		() => CLOUD_LIMIT_AGENTS
@@ -68,7 +82,6 @@ export function CloudUsageLimits({ accounts, limits, now, className, illustratio
 		<section aria-labelledby="usage-cloud-limits" className={cn("flex flex-col gap-6", className)} data-usage-cloud-limits="">
 			<h2 id="usage-cloud-limits" className="text-control font-medium text-foreground">{t("usage.cloudLimits.title")}</h2>
 			{groups.map((group) => {
-				const checkedAt = latest(group.accounts.map((account) => readings.get(account.id)?.observedAt));
 				return (
 					<section key={group.agent} aria-labelledby={`usage-cloud-limits-${group.agent}`} className="flex flex-col gap-4">
 						<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -77,13 +90,11 @@ export function CloudUsageLimits({ accounts, limits, now, className, illustratio
 								{agentLabel(group.agent)}
 							</h3>
 							<span className="text-xs text-muted-foreground">{t("usage.limits.accounts", { count: group.accounts.length })}</span>
-							{checkedAt ? (
-								<span className="ms-auto text-xs text-muted-foreground">{t("usage.limits.checked", { value: formatRelativeTime(checkedAt, now, i18n.language) })}</span>
-							) : null}
 						</div>
+						{group.agent !== "codex" ? <SessionUsageHint /> : null}
 						<div className={cn(CLOUD_LIMIT_GRID, "gap-y-3")}>
 							{group.accounts.map((account, index) => (
-								<CloudAccountLimitRows key={account.id} account={account} reading={readings.get(account.id)} first={index === 0} now={now} />
+								<CloudAccountLimitRows key={account.id} account={account} reading={cloudReadingFor(account, readings.get(account.id))} first={index === 0} now={now} />
 							))}
 						</div>
 					</section>
@@ -107,6 +118,7 @@ function CloudAccountLimitRows({ account, reading, first, now }: {
 	const signedOut = account.validationState === "invalid";
 	const { checked, stale, issue } = cloudReadingStatus(reading, signedOut, now, t, i18n.language);
 	const meta = [
+		account.name && account.name !== account.email ? account.email : null,
 		plan ? t("settings.codexAccounts.planLabel", { name: plan }) : null,
 		account.isDefault ? t("settings.agentAccounts.default") : null,
 		checked,
@@ -130,15 +142,15 @@ function CloudAccountLimitRows({ account, reading, first, now }: {
 /** A reading arrives only with the account's own Cloud use, so it can be stale. */
 export function cloudReadingStatus(reading: CloudCpAgentAccountLimits | undefined, signedOut: boolean, now: Date, t: TFunction, language: string) {
 	const observedAt = reading?.observedAt;
-	const stale = !signedOut && observedAt !== undefined && now.getTime() - new Date(observedAt).getTime() > CLOUD_LIMITS_STALE_AFTER_MS;
-	const checked = observedAt && !signedOut ? t("usage.limits.checked", { value: formatRelativeTime(observedAt, now, language) }) : null;
+	const stale = !signedOut && observedAt !== undefined && staleReading(observedAt, now);
+	const checked = observedAt && !signedOut ? t("usage.cloudLimits.observed", { value: formatRelativeTime(observedAt, now, language) }) : null;
 	const limited = limitedUntil(reading, now);
 	let issue: string | null = null;
 	if (signedOut) {
 		issue = observedAt && (reading?.windows ?? []).length > 0
 			? `${t("usage.limits.signedOut")} · ${t("usage.limits.staleFrom", { value: formatRelativeTime(observedAt, now, language) })}`
 			: t("usage.limits.signedOut");
-	} else if (limited) {
+	} else if (limited && !(limited === true && stale)) {
 		const until = limited === true ? null : formatResetTime(limited, now, language);
 		issue = until ? t("usage.cloudLimits.limitReachedUntil", { value: until }) : t("usage.cloudLimits.limitReached");
 	}
@@ -158,7 +170,7 @@ function CloudReadingIssue({ issue }: { issue: string }) {
 export function CloudReadingStatusLine({ reading, now, className }: { reading: CloudCpAgentAccountLimits; now: Date; className?: string }) {
 	const { t, i18n } = useTranslation();
 	const { checked, stale, issue } = cloudReadingStatus(reading, false, now, t, i18n.language);
-	const meta = [checked, stale ? t("usage.cloudLimits.stale") : null].filter(Boolean).join(" · ");
+	const meta = [checked, stale ? t("usage.cloudLimits.stale") : null, !reading.windows.length && !issue ? t("usage.limits.noWindows") : null].filter(Boolean).join(" · ");
 	if (!meta && !issue) return null;
 	return (
 		<div className={cn("flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5", className)}>
@@ -171,15 +183,15 @@ export function CloudReadingStatusLine({ reading, now, className }: { reading: C
 export function CloudLimitWindowRow({ window, observedAt, harness, now }: { window: CloudCpAgentAccountLimitWindow; observedAt?: string; harness: string; now: Date }) {
 	const { t, i18n } = useTranslation();
 	const resetAt = window.resetsAt ? new Date(window.resetsAt) : null;
-	// A window that has reset since the reading starts again from nothing.
-	const hasReset = resetAt !== null && resetAt.getTime() <= now.getTime();
-	const used = hasReset ? 0 : Math.round(usedPercent(window.usedPercent));
-	const pace = !hasReset && observedAt ? limitWindowPace(window, observedAt) : null;
-	const usedAtReset = pace ? Math.min(100, pace.atReset) : null;
 	const label = cloudWindowLabel(window, harness, t);
+	const state = limitWindowState(window, now);
+	if (state !== "reported") return <UnavailableLimitRow label={label} state={state} />;
+	const used = Math.round(usedPercent(window.usedPercent));
+	const pace = observedAt ? limitWindowPace(window, observedAt) : null;
+	const usedAtReset = pace ? Math.min(100, pace.atReset) : null;
 	const percent = new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 0 }).format(used / 100);
 	const resets = formatResetTime(window.resetsAt, now, i18n.language);
-	const resetTitle = resetAt && !hasReset
+	const resetTitle = resetAt
 		? new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(resetAt)
 		: undefined;
 	return (
@@ -191,7 +203,7 @@ export function CloudLimitWindowRow({ window, observedAt, harness, now }: { wind
 			</span>
 			<LimitWindowBar label={label} percent={percent} used={used} usedAtReset={usedAtReset} harness={harness} />
 			<span className="whitespace-nowrap text-end text-xs tabular-nums text-muted-foreground" title={resetTitle}>
-				{hasReset ? t("usage.cloudLimits.resetSince") : resets ? t("usage.cloudLimits.resets", { value: resets }) : ""}
+				{resets ? t("usage.cloudLimits.resets", { value: resets }) : ""}
 			</span>
 			{pace ? <LimitWindowPace pace={pace} usedAtReset={usedAtReset} now={now} /> : null}
 		</>
@@ -212,12 +224,4 @@ function limitedUntil(reading: CloudCpAgentAccountLimits | undefined, now: Date)
 	if (reading?.status !== "rejected") return null;
 	if (!reading.limitedUntil) return true;
 	return new Date(reading.limitedUntil).getTime() > now.getTime() ? reading.limitedUntil : null;
-}
-
-function latest(values: ReadonlyArray<string | undefined>): string | null {
-	let best: string | null = null;
-	for (const value of values) {
-		if (value && (best === null || new Date(value).getTime() > new Date(best).getTime())) best = value;
-	}
-	return best;
 }

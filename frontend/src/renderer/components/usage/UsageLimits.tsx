@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { agentAccountLabel, agentAccountProviderHarness, agentAccountProviderNames, describeAccountProblem, type AgentAccount, type AgentAccountLimitWindow } from "../../hooks/useAgentAccounts";
 import { agentTone } from "../../lib/agent-tone";
-import { formatCountdown, groupAccounts, limitWindowPace, usedPercent, type LimitPace } from "../../lib/usage-limits";
+import { formatCountdown, groupAccounts, limitWindowPace, limitWindowState, reportedWindows, staleReading, usedPercent, type LimitPace } from "../../lib/usage-limits";
 import { formatRelativeTime } from "../../lib/usage-format";
 import { cn } from "../../lib/utils";
 import { useUiStore } from "../../stores/ui-store";
@@ -65,7 +65,7 @@ export function UsageLimits({ accounts, cursorSignedIn = false, now, illustratio
 
 function AccountLimitRows({ account, peers, harness, first, now }: { account: AgentAccount; peers: readonly AgentAccount[]; harness: string; first: boolean; now: Date }) {
 	const { t, i18n } = useTranslation();
-	const windows = account.limits?.windows ?? [];
+	const windows = reportedWindows(account.limits?.windows ?? [], harness);
 	const plan = formatPlanName(account.plan);
 	const resetCredits = account.limits?.resetCredits ?? 0;
 	const meta = [
@@ -79,21 +79,21 @@ function AccountLimitRows({ account, peers, harness, first, now }: { account: Ag
 	// A check that failed on its own clears by itself, and an API-key login has no limits to fix.
 	const needsUser = problem ? problem.actionable : Boolean(issue) && !account.loggedIn;
 	const fetchedAt = account.limits?.fetchedAt;
-	const staleFrom = issue && windows.length > 0 && fetchedAt ? t("usage.limits.staleFrom", { value: formatRelativeTime(fetchedAt, now, i18n.language) }) : null;
+	const staleFrom = windows.length > 0 && fetchedAt && (issue || staleReading(fetchedAt, now)) ? t("usage.limits.staleFrom", { value: formatRelativeTime(fetchedAt, now, i18n.language) }) : null;
 	return (
 		<>
 			<div className={cn("col-span-full flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5", !first && "mt-4")} data-usage-account={account.id}>
 				<span className="truncate text-control font-medium text-foreground">{agentAccountLabel(account, peers, t)}</span>
 				{meta ? <span className="text-xs text-muted-foreground">{meta}</span> : null}
-				{issue ? (
+				{issue || staleFrom ? (
 					<span className="inline-flex items-center gap-1 text-xs text-muted-foreground" data-account-problem={problem ? account.problemKind ?? "unavailable" : undefined}>
 						{needsUser ? <TriangleAlert aria-hidden="true" className="size-icon-sm self-center text-warning" /> : null}
-						{staleFrom ? `${issue} · ${staleFrom}` : issue}
+						{[issue, staleFrom].filter(Boolean).join(" · ")}
 						{problem?.detail ? <Tooltip><TooltipTrigger asChild><Pressable type="button" className="text-center underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground">{t("settings.agentAccounts.problemDetails")}</Pressable></TooltipTrigger><TooltipContent className="max-w-sm break-words font-mono">{problem.detail}</TooltipContent></Tooltip> : null}
 					</span>
 				) : null}
 			</div>
-			{windows.map((window) => <LimitWindowRow key={window.id} window={window} fetchedAt={account.limits?.fetchedAt} harness={harness} now={now} />)}
+			{windows.map((window) => <LimitWindowRow key={window.id} window={window} fetchedAt={staleFrom ? undefined : fetchedAt} harness={harness} now={now} />)}
 			{windows.length === 0 && !issue ? <p className="col-span-full text-xs text-muted-foreground">{t("usage.limits.noWindows")}</p> : null}
 		</>
 	);
@@ -139,8 +139,18 @@ export function LimitWindowPace({ pace, usedAtReset, now }: { pace: LimitPace; u
 	);
 }
 
+export function UnavailableLimitRow({ label, state }: { label: string; state: "reset" | "unknown" }) {
+	const { t } = useTranslation();
+	return <>
+		<span className="truncate text-control text-foreground">{label}</span>
+		<span className="col-span-3 text-xs text-muted-foreground">{t(state === "reset" ? "usage.cloudLimits.resetSince" : "activity.unknown")}</span>
+	</>;
+}
+
 function LimitWindowRow({ window, fetchedAt, harness, now }: { window: AgentAccountLimitWindow; fetchedAt?: string; harness: string; now: Date }) {
 	const { t, i18n } = useTranslation();
+	const state = limitWindowState(window, now);
+	if (state !== "reported") return <UnavailableLimitRow label={window.label} state={state} />;
 	const used = Math.round(usedPercent(window.usedPercent));
 	const pace = fetchedAt ? limitWindowPace(window, fetchedAt) : null;
 	const usedAtReset = pace ? Math.min(100, pace.atReset) : null;
