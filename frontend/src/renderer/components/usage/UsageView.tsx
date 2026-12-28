@@ -119,8 +119,7 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 					setFeedback(undefined);
 					const readings = await cloudActions.refreshLimits();
 					if (readings) setFeedback({ readings, message: cloudRefreshMessage(cloudAccounts.data ?? [], cloudLimits.data, readings, t) });
-				}
-				else if (cloudPlan) {
+				} else if (cloudPlan) {
 					await Promise.all([
 						queryClient.invalidateQueries({ queryKey: cloudBillingQueryKey }),
 						queryClient.invalidateQueries({ queryKey: cloudDailyUsageQueryKey }),
@@ -164,7 +163,7 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 			</div>
 			{cloudCursorAccounts.length > 0 ? <CloudUsageLimits accounts={cloudCursorAccounts} limits={[]} now={now} /> : null}
 		</>
-	) : cloudAccounts.data ? (
+	) : cloudLimits.data === undefined && cloudLimits.isLoading ? loading : cloudAccounts.data ? (
 		<>
 			{staleError(cloudLimitsError)}
 			<CloudUsageLimits accounts={cloudAccounts.data} illustration={!cloudLimitsError} limits={cloudLimits.data ?? []} now={now} />
@@ -275,7 +274,7 @@ export function UsageView({ initialScope, initialView = "limits" }: { initialSco
 					<ScrollArea.Viewport className="h-full w-full overscroll-contain focus-visible:outline-none [&>div]:flex! [&>div]:min-h-full [&>div]:flex-col">
 						<div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-6 pt-5 pb-6">
 							<UsageNudge className="mb-5" />
-							{cloudLimitsView ? <div role="status" className="text-xs text-muted-foreground not-empty:mb-3">
+							{cloudLimitsView ? <div role="status" className="text-xs text-muted-foreground">
 								{refreshPending ? t("settings.codexPlugins.refreshing") : feedback?.readings === cloudLimits.data ? feedback?.message : null}
 							</div> : null}
 							{isCloud ? (

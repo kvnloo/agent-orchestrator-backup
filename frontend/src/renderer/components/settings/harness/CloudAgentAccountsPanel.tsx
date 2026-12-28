@@ -28,7 +28,7 @@ function CloudAccounts({ agent, addFirst = false, endpoint = false, onLoginPendi
 }) {
 	const { t } = useTranslation();
 	const accounts = useCloudAgentAccounts();
-	const actions = useCloudAgentAccountActions(agent === "codex");
+	const actions = useCloudAgentAccountActions({ askVendor: agent === "codex" });
 	// "new" adds an account; an account id signs that account in again.
 	const [login, setLogin] = useState<string | null>(null);
 	// Adding opens on the custom base URL when its row's Edit asked for it.
@@ -36,7 +36,7 @@ function CloudAccounts({ agent, addFirst = false, endpoint = false, onLoginPendi
 	const { org } = useCloudOrg(endpoint);
 	const operation = useAccountOperation();
 	const rows = (accounts.data ?? []).filter((account) => account.agent === agent);
-	const identities = rows.map((account) => ({ ...account, provider: agent, color: account.color || undefined }));
+	const identities = rows.map(({ color, ...account }) => ({ ...account, provider: agent, color: color || undefined, canColor: color !== undefined }));
 	const badges = accountBadges(identities, agent, (account) => cloudAgentAccountName(account, t));
 	const usage = useCloudAccountTokens(rows.length > 0 && agent !== "cursor");
 	const tokens = new Map(usage.data?.filter((item) => item.agent === agent && item.total.requests > 0 && !item.total.requestsWithoutUsage)
@@ -72,14 +72,14 @@ function CloudAccounts({ agent, addFirst = false, endpoint = false, onLoginPendi
 			if (!subscriptions) return actions.refresh();
 			return cloudRefreshMessage(rows, limits.data, await actions.refreshLimits(), t);
 		}}
-		rows={rows.map((account, index) => {
+		rows={identities.map((account) => {
 			const invalid = account.validationState === "invalid";
 			const plan = formatPlanName(account.plan);
 			const reading = cloudReadingFor(account, readings.get(account.id));
 			const showUsage = showLimits && !invalid && hasCloudPlanLimits(account);
 			return {
-				account: identities[index], label: cloudAgentAccountName(account, t), isDefault: account.isDefault,
-				canColor: account.color !== undefined, usable: account.validationState === "valid",
+				account, label: cloudAgentAccountName(account, t), isDefault: account.isDefault,
+				canColor: account.canColor, usable: account.validationState === "valid",
 				signIn: invalid || isCloudSubscriptionAccount(account) ? { start: () => setLogin(account.id) } : undefined,
 				tokens: tokens.get(account.id),
 				meta: [
