@@ -9,6 +9,8 @@ import type { ChatFileReference, OpenFileAnnotation } from "../../../shared/chat
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useChatModelChoices } from "../../hooks/useChatModelChoices";
 import { useCloudCp } from "../../hooks/useCloudCp";
+import { useReportCloudSessionRead } from "../../hooks/useReportSessionRead";
+import { assistantMessageTimes, shownChatMessages } from "../../lib/bot-message-preview";
 import { useCloudSubagents, useCloudSubagentStarts } from "../../hooks/useCloudSubagents";
 import { SubagentSourceContext } from "../../hooks/subagent-source";
 import { useCachedQueryData } from "../../hooks/useCloudScriptRuns";
@@ -1400,6 +1402,7 @@ export function CloudSessionChatSurface({
 	reviewerChatSelected,
 	onOpenLinkInBrowser,
 	itemFilter,
+	reportsRead = false,
 	welcomeHeading,
 	welcomeLead,
 	welcomePrompts,
@@ -1424,6 +1427,8 @@ export function CloudSessionChatSurface({
 	 * the ordinary session chat.
 	 */
 	itemFilter?: (items: ConversationItem[]) => ConversationItem[];
+	/** Tells Cloud how far the person has read, as an orchestrator's chat does. */
+	reportsRead?: boolean;
 	welcomeHeading?: string;
 	welcomeLead?: ReactNode;
 	welcomePrompts?: boolean;
@@ -2548,6 +2553,11 @@ export function CloudSessionChatSurface({
 		const steerable = queuedSteerOffered ? { ...snapshot, supportsSteerExcerpts: true } : snapshot;
 		return itemFilter ? { ...steerable, items: itemFilter(steerable.items) } : steerable;
 	}, [itemFilter, queuedSteerOffered, snapshot]);
+	const newestReply = useMemo(
+		() => (reportsRead && chatInFront ? Math.max(0, ...assistantMessageTimes(shownChatMessages(snapshot, Boolean(itemFilter)))) : 0),
+		[chatInFront, itemFilter, reportsRead, snapshot],
+	);
+	useReportCloudSessionRead(session, newestReply);
 	// Read before the filter drops the prompts that mark them.
 	const wakeTurnIds = useMemo(() => (itemFilter ? daemonTurnIds(snapshot) : undefined), [itemFilter, snapshot]);
 	const hiddenWorkerReports = useWorkerUpdateIndex(itemFilter ? snapshot.items : undefined);
