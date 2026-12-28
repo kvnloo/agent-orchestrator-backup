@@ -13,6 +13,7 @@ import { AoError } from "../../../../packages/shared/telemetry/ao-error";
 import { appI18n } from "../i18n";
 import { agentLabel } from "../lib/agent-options";
 import { CloudCpError, type CloudCpAgentAccount, type CloudCpAgentAccountLimits, type CloudCpUpdateAgentAccountRequest } from "../lib/cloud-cp";
+import { cloudAgentsQueryKey } from "./useCloudAgents";
 import { useCloudCp } from "./useCloudCp";
 import { providerConnectionsQueryKey } from "./useProviderConnections";
 import { sessionInterfaceTransitionQueryKey } from "./useSessionInterfaceTransition";
@@ -108,10 +109,13 @@ export function useCloudAgentAccountActions() {
 		refreshIdentity.current = ready ? { baseUrl, userId } : null;
 		return () => { refreshIdentity.current = null; };
 	}, [baseUrl, userId, ready]);
-	const refresh = () => Promise.all([
-		queryClient.invalidateQueries({ queryKey: cloudAgentAccountsQueryKey }),
-		queryClient.invalidateQueries({ queryKey: providerConnectionsQueryKey }),
-	]);
+	const refresh = () => {
+		void queryClient.invalidateQueries({ queryKey: cloudAgentsQueryKey });
+		return Promise.all([
+			queryClient.invalidateQueries({ queryKey: cloudAgentAccountsQueryKey }),
+			queryClient.invalidateQueries({ queryKey: providerConnectionsQueryKey }),
+		]);
+	};
 	return {
 		refresh,
 		/**

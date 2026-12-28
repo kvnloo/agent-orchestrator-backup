@@ -11,6 +11,7 @@ import { CLOUD_BROWSER_SIGN_IN } from "../../../../../packages/shared/cloud/agen
 import { cn } from "../../lib/utils";
 import { useCloudCp } from "../../hooks/useCloudCp";
 import { cloudAgentAccountsQueryKey } from "../../hooks/useCloudAgentAccounts";
+import { cloudAgentsQueryKey } from "../../hooks/useCloudAgents";
 import { providerConnectionsQueryKey } from "../../hooks/useProviderConnections";
 import { aoBridge } from "../../lib/bridge";
 import type { CloudCpAddAgentAccountRequest } from "../../lib/cloud-cp";
@@ -190,6 +191,7 @@ export function CloudHarnessLoginPanel({ agent, account, endpoint, onClose, onPe
 	// On success the panel closes; the row's status line shows the connection.
 	// A panel that already left closes nothing, so a newer panel stays open.
 	const finish = async () => {
+		void queryClient.invalidateQueries({ queryKey: cloudAgentsQueryKey });
 		await Promise.all([
 			queryClient.invalidateQueries({ queryKey: providerConnectionsQueryKey }),
 			queryClient.invalidateQueries({ queryKey: cloudAgentAccountsQueryKey }),
