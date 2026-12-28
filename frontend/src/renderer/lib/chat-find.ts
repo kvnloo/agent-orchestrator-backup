@@ -98,7 +98,7 @@ export function occurrenceKey(hit: FindOccurrence): string {
 export function renderedFindBlocks(root: HTMLElement): Array<{ text: string; nodes: Text[] }> {
 	const blocks = new Map<Element, { text: string; nodes: Text[] }>();
 	// Inline file references are message text rendered as buttons, not toolbar controls.
-	const excluded = "button:not([data-chat-find-include]), svg, img, iframe, script, style, [aria-hidden='true'], .katex, [data-chat-find-exclude], [data-words-island-fallback][hidden], [data-markdown='code-header'], [data-markdown='code-block']:is([data-language='mermaid' i], [data-language='math' i])";
+	const excluded = "button:not([data-chat-find-include]), svg, img, iframe, script, style, [aria-hidden='true'], .katex, [data-math], [data-chat-find-exclude], [data-words-island-fallback][hidden], [data-markdown='code-header'], [data-markdown='code-block']:is([data-language='mermaid' i], [data-language='math' i])";
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
 	while (walker.nextNode()) {
 		const current = walker.currentNode;
