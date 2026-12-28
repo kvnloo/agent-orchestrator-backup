@@ -121,6 +121,16 @@ describe("find in chat interactions", () => {
 		expect(screen.getByText("1/3+")).toBeInTheDocument();
 	});
 
+	it("does not fetch an empty final Cloud page again when Find resumes", async () => {
+		const read = vi.fn().mockResolvedValue({ ...page(1, ""), events: [] });
+		const find = new CloudChatFind();
+		const cloudFind = history(read);
+		const signal = new AbortController().signal;
+		await find.load(cloudFind, signal, vi.fn());
+		await find.load(cloudFind, signal, vi.fn());
+		expect(read).toHaveBeenCalledTimes(1);
+	});
+
 	it("counts a retained Cloud reply only once when its live suffix starts later", async () => {
 		const find = new CloudChatFind();
 		const cloudFind = history(() => new Promise(() => {}));

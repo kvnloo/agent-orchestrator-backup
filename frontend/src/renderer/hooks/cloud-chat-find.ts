@@ -21,11 +21,13 @@ export class CloudChatFind {
 	private blocks = new Map<string, { text: string; blocks: string[]; renderMath?: boolean; mentions?: ConversationMessage["mentions"] }>();
 	private snapshot?: ConversationSnapshot;
 	private before?: number;
+	private complete = false;
 	failed = false;
 
 	get hasPages() { return this.older.length > 0; }
 
 	async load(history: CloudFindHistory, signal: AbortSignal, changed: () => void) {
+		if (this.complete) return;
 		this.failed = false;
 		if (!this.hasPages) this.before = history.before;
 		try {
@@ -38,6 +40,7 @@ export class CloudChatFind {
 					break;
 				}
 				this.older = [...page.events, ...this.older];
+				this.complete = !page.hasOlder;
 				this.before = page.hasOlder ? next : undefined;
 				changed();
 			}
