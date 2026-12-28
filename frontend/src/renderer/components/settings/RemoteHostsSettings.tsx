@@ -237,7 +237,6 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 						<div className="flex min-w-0 max-w-full items-center gap-1">
 							{cloudLevel ? (
 								<CloudAgentsMenu
-									hostId={host.hostId}
 									label={host.label}
 									level={cloudChange?.isPending ? cloudChange.variables.level : cloudLevel}
 									disabled={cloudAccess.isPending}
