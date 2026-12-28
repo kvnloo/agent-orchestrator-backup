@@ -4174,7 +4174,10 @@ func (m *Manager) kill(ctx context.Context, id domain.SessionID, cleanup killCle
 	if err != nil {
 		return KillResult{}, errors.Errorf("kill %s: %w", id, err)
 	}
-	if !ok || (expectedOwner != nil && (rec.ControllerOwner() != *expectedOwner || rec.IsPinned || rec.MidTurnForMergeArchive() || m.chatStartPending(rec))) {
+	if !ok || (rec.Kind == domain.KindOrchestrator && rec.IsTerminated) {
+		return KillResult{}, nil
+	}
+	if expectedOwner != nil && (rec.ControllerOwner() != *expectedOwner || rec.IsPinned || rec.MidTurnForMergeArchive() || m.chatStartPending(rec)) {
 		return KillResult{}, nil
 	}
 	if err := m.EndSubagents(ctx, id); err != nil {
@@ -6194,6 +6197,7 @@ func (m *Manager) ReconcileStartupSafety(ctx context.Context) error {
 	if err != nil {
 		m.logger.Warn("reconcile: interrupted startup work could not be listed", "error", err)
 	} else {
+		m.reconcileDuplicateOrchestrators(ctx, recs)
 		for _, rec := range recs {
 			if rec.IsTaskPreparation {
 				m.startupTaskPreparations = append(m.startupTaskPreparations, rec)
