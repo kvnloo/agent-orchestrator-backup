@@ -11,7 +11,7 @@ import { useCloudOrg } from "../../../hooks/useCloudOrg";
 import { providerConnectionsQueryKey, useProviderConnections } from "../../../hooks/useProviderConnections";
 import { CloudCpError, type CloudCpProviderConnection } from "../../../lib/cloud-cp";
 import { agentLabel, type AgentId } from "../../../lib/agent-options";
-import { CLOUD_AGENT_PROVIDERS, connectedCredentialType, isCloudHarnessConnected } from "../../../lib/cloud-agents";
+import { CLOUD_AGENT_PROVIDERS, connectedCredentialType, isCloudHarnessConnected, SESSION_SIGN_IN_AGENT, SESSION_SIGN_IN_CREDENTIAL, SESSION_SIGN_IN_FEATURE } from "../../../lib/cloud-agents";
 import { cn } from "../../../lib/utils";
 import { AgentAvatar } from "../../AgentAvatar";
 import { Button } from "../../ui/button";
@@ -75,12 +75,14 @@ function CloudHarnessPages({ connections, focusAgentId, onDetailChange, orgId, s
 	const detailRef = useRef<HTMLDivElement>(null);
 	const focusHandledRef = useRef(false);
 	const focusPrimaryActionRef = useRef(false);
-	const targetAgentId = CLOUD_AGENT_PROVIDERS.find((agentId) => agentId === focusAgentId);
+	const offered = CLOUD_AGENT_PROVIDERS.filter((agentId) =>
+		agentId !== SESSION_SIGN_IN_AGENT || features.includes(SESSION_SIGN_IN_FEATURE) || isCloudHarnessConnected(connections, agentId));
+	const targetAgentId = offered.find((agentId) => agentId === focusAgentId);
 	// A browser login waiting in a harness's accounts list, which keeps its own login state.
 	const [pendingLoginAgent, setPendingLoginAgent] = useState<CloudHarness | null>(null);
 	// A harness with its login open stays listed, as on the local side, so a
 	// search never closes a login (and abandons a browser sign-in) mid-way.
-	const rows = CLOUD_AGENT_PROVIDERS.filter((agentId) =>
+	const rows = offered.filter((agentId) =>
 		agentId === targetAgentId || agentId === loginAgent || agentId === pendingLoginAgent || agentLabel(agentId).toLowerCase().includes(search.trim().toLowerCase()),
 	);
 
@@ -139,6 +141,7 @@ function CloudHarnessPages({ connections, focusAgentId, onDetailChange, orgId, s
 	const loginDescription = (agentId: CloudHarness) => {
 		const credentialType = connectedCredentialType(connections, agentId);
 		if (CLOUD_SUBSCRIPTION_CREDENTIALS.has(credentialType)) return t("settings.harness.signedInWithAccount");
+		if (credentialType === SESSION_SIGN_IN_CREDENTIAL) return t("cloudCredential.sessionSignIn");
 		if (credentialType === "api_key" || credentialType.endsWith("_api_key")) return t("settings.harness.usingApiKey");
 		return undefined;
 	};

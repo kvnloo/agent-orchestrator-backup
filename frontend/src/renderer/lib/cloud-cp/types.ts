@@ -2460,7 +2460,7 @@ export interface CloudCpTerminalTicketResponse {
 // ---------------------------------------------------------------------------
 
 /** Coding-agent providers the control plane accepts (`validAgentProvider`). */
-export type CloudCpAgentProvider = "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+export type CloudCpAgentProvider = "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity";
 
 /**
  * Credential types by provider (`validAgentCredentialType`):
@@ -2471,8 +2471,8 @@ export type CloudCpAgentProvider = "claude-code" | "codex" | "cursor" | "opencod
  */
 export interface CloudCpPutAgentConnectionRequest {
 	credentialType: string;
-	/** Raw credential secret; validated then stored encrypted, never echoed back. */
-	secret: string;
+	/** Raw credential secret; validated then stored encrypted, never echoed back. session_sign_in takes none. */
+	secret?: string;
 }
 
 export interface CloudCpProviderConnection {
