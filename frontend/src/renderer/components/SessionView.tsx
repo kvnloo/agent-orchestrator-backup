@@ -212,7 +212,7 @@ import { clientForSessionHost } from "../lib/host-clients";
 import { useChatViewLease } from "../hooks/useChatViewLease";
 import { useHostConnection } from "../hooks/useHostConnection";
 import { sessionReviewsQueryKey } from "../lib/session-reviews";
-import { HOST_UNREACHABLE_CODES, sessionHostId, sessionUiKey } from "../lib/hosts";
+import { cloudHostOrg, HOST_UNREACHABLE_CODES, sessionHostId, sessionUiKey } from "../lib/hosts";
 import { localFileDetailFromInspect, resolveSessionWorkspacePath, sessionLocalFileQueryKey, sessionWorkspaceFilesQueryOptions, type FilesSource, type WorkspaceFilesResponse } from "../hooks/useSessionWorkspaceFiles";
 import { isAbsoluteFileReference, matchWorkspaceFilePath, normalizeWorkspaceFileReference } from "../lib/workspace-file-path";
 import { isKnownTextFilePath, isUnpreviewableBinaryPath } from "../../shared/local-file";
@@ -3832,7 +3832,9 @@ export function SessionView({ sessionId, cloudOrgId, projectId, hostId, linkScop
 		// changes, or its commits when the worktree is clean.
 		resetFilesSelection(uiSessionId);
 		prepareFilesInspector();
-		void queryClient.prefetchQuery(sessionWorkspaceFilesQueryOptions(sessionId, t("files.error.loadWorkspace"), filesHostId));
+		if (!cloudHostOrg(filesHostId)) {
+			void queryClient.prefetchQuery(sessionWorkspaceFilesQueryOptions(sessionId, t("files.error.loadWorkspace"), filesHostId));
+		}
 	}, [filesHostId, prepareFilesInspector, queryClient, resetFilesSelection, sessionId, t, uiSessionId]);
 
 	const handleOpenReviewFile = useCallback(
