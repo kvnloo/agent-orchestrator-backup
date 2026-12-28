@@ -5950,6 +5950,7 @@
 	"settings.harness.loginUi.hints.access_token": "既存のアクセストークンを使用します。",
 	"settings.harness.loginUi.connectedDescription": "このハーネスでアカウントを使用できます。",
 	"settings.harness.loginUi.waitingForCode": "サインインページにこのコードを入力してください。承認を待っています…",
+	"settings.harness.loginUi.matchCode": "サインインページにこのコードが表示されていることを確認してください。承認を待っています…",
 	"settings.harness.loginUi.signInCode": "サインインコード",
 	"settings.harness.loginUi.codeHint": "サインインページにコードが表示されたら、ここに貼り付けてください。",
 	"settings.harness.loginUi.submitCode": "コードを送信",

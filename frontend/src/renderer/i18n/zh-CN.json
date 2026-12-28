@@ -5932,6 +5932,7 @@
 	"settings.harness.loginUi.hints.access_token": "使用现有的访问令牌。",
 	"settings.harness.loginUi.connectedDescription": "你的账户已准备就绪，可用于此工具。",
 	"settings.harness.loginUi.waitingForCode": "请在登录页面输入此验证码。正在等待批准…",
+	"settings.harness.loginUi.matchCode": "请确认登录页面显示的是此验证码。正在等待批准…",
 	"settings.harness.loginUi.signInCode": "登录验证码",
 	"settings.harness.loginUi.codeHint": "如果登录页面显示验证码，请粘贴到此处。",
 	"settings.harness.loginUi.submitCode": "提交验证码",

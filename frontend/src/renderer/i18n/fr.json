@@ -6145,6 +6145,7 @@
 	"settings.harness.loginUi.hints.access_token": "Utilisez un jeton d’accès existant.",
 	"settings.harness.loginUi.connectedDescription": "Votre compte est prêt à être utilisé avec ce harness.",
 	"settings.harness.loginUi.waitingForCode": "Saisissez ce code sur la page de connexion. En attente de validation…",
+	"settings.harness.loginUi.matchCode": "Vérifiez que la page de connexion affiche ce code. En attente de validation…",
 	"settings.harness.loginUi.signInCode": "Code de connexion",
 	"settings.harness.loginUi.codeHint": "Si la page de connexion affiche un code, collez-le ici.",
 	"settings.harness.loginUi.submitCode": "Envoyer le code",

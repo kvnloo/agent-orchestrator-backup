@@ -6100,6 +6100,7 @@
 	"settings.harness.loginUi.hints.access_token": "Use an existing access token.",
 	"settings.harness.loginUi.connectedDescription": "Your account is ready to use with this harness.",
 	"settings.harness.loginUi.waitingForCode": "Enter this code on the sign-in page. Waiting for approval…",
+	"settings.harness.loginUi.matchCode": "Check that the sign-in page shows this code. Waiting for approval…",
 	"settings.harness.loginUi.signInCode": "Sign-in code",
 	"settings.harness.loginUi.codeHint": "If the sign-in page gives you a code, paste it here.",
 	"settings.harness.loginUi.submitCode": "Submit code",

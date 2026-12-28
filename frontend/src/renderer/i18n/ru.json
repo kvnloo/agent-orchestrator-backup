@@ -6266,6 +6266,7 @@
 	"settings.harness.loginUi.hints.access_token": "Используйте существующий токен доступа.",
 	"settings.harness.loginUi.connectedDescription": "Ваш аккаунт готов к работе с этим агентом.",
 	"settings.harness.loginUi.waitingForCode": "Введите этот код на странице входа. Ожидание подтверждения…",
+	"settings.harness.loginUi.matchCode": "Убедитесь, что на странице входа показан этот код. Ожидание подтверждения…",
 	"settings.harness.loginUi.signInCode": "Код входа",
 	"settings.harness.loginUi.codeHint": "Если страница входа выдала код, вставьте его сюда.",
 	"settings.harness.loginUi.submitCode": "Отправить код",

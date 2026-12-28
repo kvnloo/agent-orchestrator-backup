@@ -5950,6 +5950,7 @@
 	"settings.harness.loginUi.hints.access_token": "기존 액세스 토큰을 사용합니다.",
 	"settings.harness.loginUi.connectedDescription": "이 하네스에서 계정을 사용할 준비가 되었습니다.",
 	"settings.harness.loginUi.waitingForCode": "로그인 페이지에 이 코드를 입력하세요. 승인 대기 중…",
+	"settings.harness.loginUi.matchCode": "로그인 페이지에 이 코드가 표시되는지 확인하세요. 승인 대기 중…",
 	"settings.harness.loginUi.signInCode": "로그인 코드",
 	"settings.harness.loginUi.codeHint": "로그인 페이지에 코드가 표시되면 여기에 붙여 넣으세요.",
 	"settings.harness.loginUi.submitCode": "코드 제출",

@@ -5950,6 +5950,7 @@
 	"settings.harness.loginUi.hints.access_token": "Ein vorhandenes Zugriffstoken verwenden.",
 	"settings.harness.loginUi.connectedDescription": "Dein Konto ist für diesen Harness bereit.",
 	"settings.harness.loginUi.waitingForCode": "Diesen Code auf der Anmeldeseite eingeben. Warte auf Bestätigung…",
+	"settings.harness.loginUi.matchCode": "Prüfe, ob die Anmeldeseite diesen Code anzeigt. Warte auf Bestätigung…",
 	"settings.harness.loginUi.signInCode": "Anmeldecode",
 	"settings.harness.loginUi.codeHint": "Falls die Anmeldeseite einen Code anzeigt, füge ihn hier ein.",
 	"settings.harness.loginUi.submitCode": "Code senden",

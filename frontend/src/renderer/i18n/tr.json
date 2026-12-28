@@ -5970,6 +5970,7 @@
 	"settings.harness.loginUi.hints.access_token": "Mevcut bir erişim belirteci kullanın.",
 	"settings.harness.loginUi.connectedDescription": "Hesabınız bu aracı ortamıyla kullanıma hazır.",
 	"settings.harness.loginUi.waitingForCode": "Bu kodu oturum açma sayfasına girin. Onay bekleniyor…",
+	"settings.harness.loginUi.matchCode": "Oturum açma sayfasında bu kodun göründüğünü kontrol edin. Onay bekleniyor…",
 	"settings.harness.loginUi.signInCode": "Oturum açma kodu",
 	"settings.harness.loginUi.codeHint": "Oturum açma sayfası size bir kod verirse buraya yapıştırın.",
 	"settings.harness.loginUi.submitCode": "Kodu gönder",
