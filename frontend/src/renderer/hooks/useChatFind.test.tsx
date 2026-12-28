@@ -146,6 +146,20 @@ describe("find in chat interactions", () => {
 		} finally { cleanup(); useUiStore.setState({ renderMath: previous }); vi.unstubAllGlobals(); }
 	});
 
+	it("unclamps the active comment quote until Find closes", async () => {
+		const message: ConversationMessage = {
+			...source.items[0] as ConversationMessage,
+			fromAside: { asideId: "thread", framed: true, requestText: "Check", quote: "one\ntwo\nthree\nhello", comments: [] },
+		};
+		render(<Harness snapshot={{ ...source, items: [message] }} cloudFind={{ ...history(vi.fn()), before: undefined }} />);
+		const quote = screen.getByText(/one two three hello/);
+		expect(quote).toHaveClass("line-clamp-3");
+		await openAndSearch(); await tick();
+		expect(quote).not.toHaveClass("line-clamp-3");
+		fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" }); await tick();
+		expect(quote).toHaveClass("line-clamp-3");
+	});
+
 	it("highlights the displayed comment in a Cloud thread rather than its hidden prompt", async () => {
 		const registry = new Map<string, Set<Range>>();
 		vi.stubGlobal("CSS", { highlights: registry });

@@ -388,6 +388,7 @@ export function useChatFind({ source, root, viewport, hostId, cloudFind, sideCha
 		const registry = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights;
 		const HighlightClass = (globalThis as unknown as { Highlight?: new () => { add: (range: Range) => void } }).Highlight;
 		let timer = 0;
+		let expandedQuote: HTMLElement | null = null;
 		const matchedMessages = new Set([...source.items, ...(windowPage?.items ?? [])].filter((item) => item.kind === "message" && item.origin !== "automation" && item.origin !== "daemon" && !item.continuation).map((item) => item.id));
 		const paint = () => {
 			if (!engagedRef.current || stateRef.current.phase !== "ready" || (!stateRef.current.partial && (dirty.current || stateRef.current.updating))) return;
@@ -416,6 +417,11 @@ export function useChatFind({ source, root, viewport, hostId, cloudFind, sideCha
 				ownedHighlights.current = { all, active: current };
 				registry.set("chat-find-matches", all); registry.set("chat-find-active", current);
 			}
+			const quote = selected[0]?.startContainer.parentElement?.closest<HTMLElement>("[data-from-comment-quote].line-clamp-3");
+			if (quote) {
+				expandedQuote = quote;
+				quote.classList.remove("line-clamp-3");
+			}
 			if (active && selected[0] && requestedScroll.current === occurrenceKey(active)) {
 				const code = selected[0].startContainer.parentElement?.closest("pre");
 				if (code) {
@@ -441,7 +447,7 @@ export function useChatFind({ source, root, viewport, hostId, cloudFind, sideCha
 			}
 		}, 3000);
 		// Pausing retains the existing browser ranges, without rescanning or copying text.
-		const disconnect = () => { observer.disconnect(); resize.disconnect(); window.clearTimeout(timer); window.clearTimeout(timeout); };
+		const disconnect = () => { expandedQuote?.classList.add("line-clamp-3"); observer.disconnect(); resize.disconnect(); window.clearTimeout(timer); window.clearTimeout(timeout); };
 		stopHighlights.current = disconnect;
 		return disconnect;
 	}, [open, engaged, query, active, state.page, windowPage, root, viewport, t]);

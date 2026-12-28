@@ -1,3 +1,4 @@
+import { splitByMentions, type TimelineMention } from "./cloud-mentions";
 import { remarkMath } from "./remark-math";
 import { remarkUserSubset } from "./remark-user-subset";
 import { unified } from "unified";
@@ -19,13 +20,16 @@ const markdown = unified().use(remarkParse).use(remarkGfm);
 const mathMarkdown = markdown().use(remarkMath);
 const userMarkdown = markdown().use(remarkUserSubset);
 
-export function findBlocks(source: string, isMarkdown: boolean, user = false, renderMath = false): string[] {
+export function findBlocks(source: string, isMarkdown: boolean, user = false, renderMath = false, mentions?: TimelineMention[]): string[] {
 	if (!isMarkdown) return [source];
 	const blocks: string[] = [];
 	const inline = (node: RootContent): string => {
 		if (node.type === "inlineMath" || node.type === "image" || node.type === "imageReference") return "";
 		// An inline bare <br> renders as a line break (remark-html-breaks).
 		if (node.type === "break" || node.type === "html" && isBareBreakTag(node.value)) return "\n";
+		if (node.type === "text" && user && mentions?.length) {
+			return splitByMentions(node.value, mentions).map((part) => typeof part === "string" ? part : part.name).join("");
+		}
 		if ("value" in node) return node.value;
 		return "children" in node ? node.children.map((child) => inline(child as RootContent)).join("") : "";
 	};
@@ -111,13 +115,20 @@ export function renderedFindBlocks(root: HTMLElement): Array<{ text: string; nod
 		const node = current.nodeType === Node.TEXT_NODE ? current as Text : document.createTextNode("\n");
 		const parent = current.parentElement;
 		if (!node.data || parent?.closest(excluded)) continue;
-		const closest = parent?.closest("pre, p, h1, h2, h3, h4, h5, h6, td, th, li, [data-from-comment-quote]");
+		const command = parent?.closest("[data-reply-command]");
+		if (command && !parent?.closest("code")) continue;
+		const closest = command?.parentElement ?? parent?.closest("pre, p, h1, h2, h3, h4, h5, h6, td, th, li, [data-from-comment-quote]");
 		const element = closest && root.contains(closest) ? closest : root;
 		// Ignore layout whitespace between independent Markdown blocks. A loose list
 		// item holds "\n" beside its <p>; that must not count as a block of its own.
 		if ((element === root || element.tagName === "LI" && !blocks.has(element)) && !node.data.trim()) continue;
 		const block = blocks.get(element) ?? { text: "", nodes: [] };
-		block.text += node.data; block.nodes.push(node); blocks.set(element, block);
+		block.text += node.data; block.nodes.push(node);
+		if (command && !current.nextSibling) {
+			block.text += "\n";
+			block.nodes.push(document.createTextNode("\n"));
+		}
+		blocks.set(element, block);
 	}
 	return [...blocks.values()];
 }

@@ -4,7 +4,7 @@ import { commentThreadQuote, parseHumanMessageContent } from "../components/chat
 import { findBlocks, findTextRanges, type FindOccurrence } from "../lib/chat-find";
 import type { CloudCpChatEventsResponse, CloudCpClientEvent } from "../lib/cloud-cp";
 import { isRemoteControlNoticeOnly } from "../lib/remote-control-notice";
-import { hiddenTimelineTurnIds, type ConversationSnapshot } from "../types/conversation";
+import { hiddenTimelineTurnIds, type ConversationMessage, type ConversationSnapshot } from "../types/conversation";
 
 export interface CloudFindHistory {
 	generation?: number;
@@ -18,7 +18,7 @@ export interface CloudFindHistory {
 
 export class CloudChatFind {
 	private older: CloudCpClientEvent[] = [];
-	private blocks = new Map<string, { text: string; blocks: string[]; renderMath?: boolean }>();
+	private blocks = new Map<string, { text: string; blocks: string[]; renderMath?: boolean; mentions?: ConversationMessage["mentions"] }>();
 	private snapshot?: ConversationSnapshot;
 	private before?: number;
 	failed = false;
@@ -77,11 +77,11 @@ export class CloudChatFind {
 					...thread.comments.map((comment) => comment.authorName + comment.text),
 				].filter(Boolean);
 				cached = { text: item.text, blocks };
-			} else if (!cached || cached.text !== item.text || cached.renderMath !== renderMath) {
+			} else if (!cached || cached.text !== item.text || cached.renderMath !== renderMath || cached.mentions !== item.mentions) {
 				const user = item.role === "user";
 				if (user ? item.text.trimStart().startsWith("<ao-handoff-request") : isRemoteControlNoticeOnly(item.text)) continue;
 				const body = user ? parseHumanMessageContent(item).body : item.text;
-				cached = { text: item.text, renderMath, blocks: findBlocks(body, true, user, renderMath) };
+				cached = { text: item.text, renderMath, mentions: item.mentions, blocks: findBlocks(body, true, user, renderMath, item.mentions) };
 				this.blocks.set(item.id, cached);
 			}
 			cached.blocks.forEach((text, block) => {
