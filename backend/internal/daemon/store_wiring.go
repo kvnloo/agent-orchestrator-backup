@@ -22,6 +22,7 @@ func openStore(cfg config.Config, log *slog.Logger) (*sqlite.Store, error) {
 	if err != nil {
 		return nil, errors.Errorf("open store: %w", err)
 	}
+	store.SetWorkerLimit(cfg.MaxConcurrentSessions)
 	if err := store.SaveProjectDefaultColors(context.Background()); err != nil {
 		log.Warn("save orchestrator default colors", "error", err)
 	}
