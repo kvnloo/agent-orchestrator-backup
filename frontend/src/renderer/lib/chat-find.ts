@@ -1,3 +1,5 @@
+import { remarkMath } from "./remark-math";
+import { remarkUserSubset } from "./remark-user-subset";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
@@ -10,15 +12,18 @@ export type FindOccurrence = { messageId: string; revision: number; sequence: nu
 const exceptions: Record<string, string> = foldExceptions;
 const findWhitespace = /[\p{White_Space}\uFEFF]/u;
 export const isEmptyFindQuery = (query: string): boolean => /^[\p{White_Space}\uFEFF]*$/u.test(query);
-const inlineKinds = new Set(["text", "inlineCode", "html", "emphasis", "strong", "delete", "link", "linkReference", "break"]);
+const inlineKinds = new Set(["text", "inlineMath", "inlineCode", "html", "emphasis", "strong", "delete", "link", "linkReference", "break"]);
 
 /** The daemon uses Goldmark; shared fixtures lock the displayed-text boundary. */
-export function findBlocks(source: string, isMarkdown: boolean): string[] {
+const markdown = unified().use(remarkParse).use(remarkGfm);
+const mathMarkdown = markdown().use(remarkMath);
+const userMarkdown = markdown().use(remarkUserSubset);
+
+export function findBlocks(source: string, isMarkdown: boolean, user = false, renderMath = false): string[] {
 	if (!isMarkdown) return [source];
-	const markdown = unified().use(remarkParse).use(remarkGfm);
 	const blocks: string[] = [];
 	const inline = (node: RootContent): string => {
-		if (node.type === "image" || node.type === "imageReference") return "";
+		if (node.type === "inlineMath" || node.type === "image" || node.type === "imageReference") return "";
 		// An inline bare <br> renders as a line break (remark-html-breaks).
 		if (node.type === "break" || node.type === "html" && isBareBreakTag(node.value)) return "\n";
 		if ("value" in node) return node.value;
@@ -26,7 +31,7 @@ export function findBlocks(source: string, isMarkdown: boolean): string[] {
 	};
 	const visit = (node: Root | RootContent) => {
 		if (node.type === "code") {
-			if (!["mermaid", "math"].includes((node.lang ?? "").toLowerCase())) blocks.push(`${node.value}\n`);
+			if (user || !["mermaid", "math"].includes((node.lang ?? "").toLowerCase())) blocks.push(`${node.value}\n`);
 		} else if ("children" in node) {
 			if (node.children.every((child) => inlineKinds.has(child.type) || child.type === "image" || child.type === "imageReference")) {
 				// An HTML block (an html child of a flow container) stays literal.
@@ -36,7 +41,7 @@ export function findBlocks(source: string, isMarkdown: boolean): string[] {
 			} else node.children.forEach((child) => visit(child as RootContent));
 		} else if (node.type === "html") blocks.push(node.value);
 	};
-	visit(markdown.parse(source) as Root);
+	visit((user ? userMarkdown : renderMath ? mathMarkdown : markdown).parse(source) as Root);
 	return blocks;
 }
 
@@ -106,7 +111,7 @@ export function renderedFindBlocks(root: HTMLElement): Array<{ text: string; nod
 		const node = current.nodeType === Node.TEXT_NODE ? current as Text : document.createTextNode("\n");
 		const parent = current.parentElement;
 		if (!node.data || parent?.closest(excluded)) continue;
-		const closest = parent?.closest("pre, p, h1, h2, h3, h4, h5, h6, td, th, li");
+		const closest = parent?.closest("pre, p, h1, h2, h3, h4, h5, h6, td, th, li, [data-from-comment-quote]");
 		const element = closest && root.contains(closest) ? closest : root;
 		// Ignore layout whitespace between independent Markdown blocks. A loose list
 		// item holds "\n" beside its <p>; that must not count as a block of its own.
