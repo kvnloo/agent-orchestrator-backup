@@ -36,6 +36,8 @@ export type BotView = {
 	objective?: string;
 	/** True when this view represents a project's orchestrator in V2. */
 	orchestrator?: boolean;
+	/** Its look and repos were already chosen, here or on another client, so its page asks nothing. */
+	setUp?: boolean;
 };
 
 /** A repo any bot or project worked in, for the setup's suggestions. */
@@ -143,6 +145,7 @@ export function projectBotView(workspace: WorkspaceSummary, bot: OrchestratorIde
 		homeSessionId,
 		objective: bot.objective ?? "",
 		orchestrator: true,
+		setUp: bot.setUp,
 		repos: repos.map(projectRepoView),
 	};
 }

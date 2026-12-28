@@ -9,7 +9,7 @@ import { SESSION_HOLD_LIMIT_MS } from "../../hooks/useHeldSession";
 import { readsSessionChatHistory, useHistoryReadHold } from "../../hooks/useSwitchHistoryRead";
 import { useWorkspaceSession } from "../../hooks/useWorkspaceQuery";
 import { OpenSessionInPanel } from "../../lib/bot-navigation";
-import { useBotSetupRecord } from "../../lib/bot-setup";
+import { isUnansweredSetup, MADE_ELSEWHERE, useBotSetupRecord } from "../../lib/bot-setup";
 import { aoBridge } from "../../lib/bridge";
 import { cloudStartupProblem } from "../../lib/cloud-lifecycle";
 import { openComposerModelPicker, toggleComposerDictation } from "../../lib/composer-shortcuts";
@@ -85,7 +85,10 @@ export function BotChatSurface({ bot, hostId, headerBadge, noHome, noHomeFailed,
 	const homeSessionId = bot.homeSessionId ?? "";
 	const homeQuery = useWorkspaceSession(homeSessionId, hostId, Boolean(homeSessionId));
 	const home = homeQuery.data;
-	const [setupRecord, setSetupRecord] = useBotSetupRecord(bot.id);
+	const [savedSetup, setSetupRecord] = useBotSetupRecord(bot.id);
+	// Held for the visit: opening an orchestrator marks it set up while its question may still be open.
+	const [setUpBefore] = useState(bot.setUp === true);
+	const setupRecord = setUpBefore && savedSetup && isUnansweredSetup(savedSetup) ? undefined : savedSetup;
 	const homeUnlisted = Boolean(homeSessionId) && !home && !homeQuery.isLoading;
 	const [homeWaitedOut, setHomeWaitedOut] = useState<string>();
 	const awaitingHomeListing = homeUnlisted && Boolean(setupRecord?.starting) && homeWaitedOut !== homeSessionId;
@@ -122,8 +125,8 @@ export function BotChatSurface({ bot, hostId, headerBadge, noHome, noHomeFailed,
 	const setupActive = setupRecord && !readOnly ? !setupRecord.done : isNew;
 	const setupUnknown = !setupRecord && !writtenTo && lastMessage.isPending && Boolean(homeSessionId);
 	useEffect(() => {
-		if (setupActive && !setupRecord) setSetupRecord({});
-	}, [setupActive, setupRecord, setSetupRecord]);
+		if (setupActive && !setupRecord) setSetupRecord(setUpBefore ? MADE_ELSEWHERE : { done: false });
+	}, [setUpBefore, setupActive, setupRecord, setSetupRecord]);
 	// A bot nobody has written to yet shows its greeting at once: the chat's
 	// "Setting up session" row stays out of the way unless the start fails. The
 	// session's own last-sent time ends that at once when the first message goes,

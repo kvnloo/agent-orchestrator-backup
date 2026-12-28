@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readBotSetup, resetBotSetupCache } from "../../lib/bot-setup";
@@ -75,6 +75,29 @@ describe("BotChatSurface", () => {
 
 	it("asks a new orchestrator's setup inside its chat", () => {
 		expect(show()).toContainElement(screen.getByTestId("setup"));
+	});
+
+	it("asks nothing of an orchestrator made on another client, even where it once did", () => {
+		const madeElsewhere = { ...orchestrator, setUp: true };
+		window.localStorage.setItem("ao.bots.setup.p1", "{}");
+		const { unmount } = render(<BotChatSurface bot={madeElsewhere} panelOpen={false} onPanelOpenChange={vi.fn()} />);
+		expect(screen.queryByTestId("setup")).not.toBeInTheDocument();
+		expect(screen.getByRole("status")).toHaveTextContent("Setting up Web");
+		unmount();
+		window.localStorage.setItem("ao.bots.setup.p1", "{}");
+		resetBotSetupCache();
+		state.last = { fromUser: false };
+		render(<BotChatSurface bot={madeElsewhere} panelOpen={false} onPanelOpenChange={vi.fn()} />);
+		expect(screen.queryByTestId("setup")).not.toBeInTheDocument();
+		expect(screen.queryByRole("status")).not.toBeInTheDocument();
+	});
+
+	it("keeps an unanswered question open once its first visit marked the orchestrator set up", () => {
+		show();
+		cleanup();
+		resetBotSetupCache();
+		render(<BotChatSurface bot={{ ...orchestrator, setUp: true }} panelOpen={false} onPanelOpenChange={vi.fn()} />);
+		expect(screen.getByTestId("setup")).toBeInTheDocument();
 	});
 
 	it("leaves the opening of a chat made in the onboarding on this computer to the orchestrator itself", () => {
