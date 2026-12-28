@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 	userId: "first",
 	orgId: "team",
 	localRefresh: vi.fn(),
+	cursorSignedIn: false,
 	cloudRefreshLimits: vi.fn(),
 	cloudLimits: [] as unknown[] | null | undefined,
 	cloudError: null as Error | null,
@@ -42,6 +43,12 @@ vi.mock("../../hooks/useUsageReport", () => ({
 }));
 vi.mock("../../hooks/useCloudOrg", () => ({ useCloudOrg: () => ({ org: mocks.orgId ? { id: mocks.orgId } : undefined }) }));
 vi.mock("../../hooks/useCloudCp", () => ({ useCloudCp: () => ({ baseUrl: mocks.baseUrl, userId: mocks.userId }) }));
+vi.mock("../../hooks/useAgentReadinessQuery", async (original) => ({
+	...await original<typeof import("../../hooks/useAgentReadinessQuery")>(),
+	useAgentReadinessQuery: () => ({ data: { agents: mocks.cursorSignedIn
+		? [{ id: "cursor", installation: { state: "installed" }, authentication: { state: "authorized" } }]
+		: [] } }),
+}));
 vi.mock("../../hooks/useAgentAccounts", async (original) => ({
 	...await original<typeof import("../../hooks/useAgentAccounts")>(),
 	useAgentAccounts: () => ({ data: mocks.localAccounts, dataUpdatedAt: mocks.dataUpdatedAt, isFetching: !mocks.localAccounts && !mocks.localError, error: mocks.localError }),
@@ -99,6 +106,7 @@ describe("UsageView", () => {
 		mocks.cloudError = null;
 		mocks.dataUpdatedAt = 0;
 		mocks.localAccounts = [];
+		mocks.cursorSignedIn = false;
 		mocks.localError = null;
 		mocks.planAvailable = false;
 		mocks.localRefresh.mockReset().mockResolvedValue(undefined);
@@ -234,6 +242,32 @@ describe("UsageView", () => {
 		expect(mocks.cloudRefreshLimits).toHaveBeenCalledTimes(1);
 		expect(mocks.cloudRefetch).not.toHaveBeenCalled();
 		expect(mocks.localRefresh).not.toHaveBeenCalled();
+	});
+
+	it("keeps Cursor guidance alongside scoped errors when Local accounts fail and Cloud has no limits endpoint", async () => {
+		const user = userEvent.setup();
+		mocks.cursorSignedIn = true;
+		mocks.localAccounts = undefined;
+		mocks.localError = new Error("Local accounts unavailable");
+		mocks.cloudAvailable = true;
+		mocks.cloudAccounts = [{ id: "work", agent: "cursor", validationState: "invalid" }];
+		mocks.cloudAccountsError = new Error("Cloud accounts unavailable");
+		mocks.cloudLimits = null;
+		renderView();
+		expect(screen.getByRole("alert")).toHaveTextContent("Local accounts unavailable");
+		expect(screen.getByRole("heading", { name: "Cursor", level: 2 })).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Cloud" }));
+		expect(screen.getByRole("alert")).toHaveTextContent("Cloud accounts unavailable");
+		expect(screen.getByText("Limits aren't available")).toBeInTheDocument();
+		expect(screen.getByRole("heading", { name: "Cursor", level: 3 })).toBeInTheDocument();
+		expect(screen.getByText(/Signed out/)).toBeInTheDocument();
+		mocks.localAccounts = [];
+		mocks.localError = null;
+		await user.click(screen.getByRole("button", { name: "Local" }));
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "cursor.com/dashboard" })).toBeInTheDocument();
+		expect(screen.queryByText("No accounts report limits yet")).not.toBeInTheDocument();
+		expect(screen.queryByText(/Signed out/)).not.toBeInTheDocument();
 	});
 
 	it("says when the control plane does not report plan limits", async () => {
