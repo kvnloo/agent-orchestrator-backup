@@ -7143,7 +7143,7 @@ export interface components {
             sessionPrefix?: string;
             worker?: components["schemas"]["ProjectRoleConfig"];
             orchestrator?: components["schemas"]["ProjectRoleConfig"];
-            /** @description Empty or absent uses the session agent for reviews. */
+            /** @description Empty or absent uses the default reviewer for the session's agent, for manual and automatic reviews alike: Codex for a Codex session, Claude Code for any other. */
             reviewers?: components["schemas"]["ProjectReviewer"][];
             /** @description Defaults to enabled when absent. Independent of session autoInjectReview feedback delivery. */
             autoReview?: boolean;
