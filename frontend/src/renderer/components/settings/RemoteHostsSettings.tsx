@@ -1,9 +1,12 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { listRemoteHosts } from "../../lib/remote-host-list";
 import { LoaderCircle, Pencil, Server, Trash2 } from "@/components/app-icons";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { setAccountHostCloudAccess, type CloudAccessLevel } from "../../lib/account-remote-hosts";
 import { aoBridge } from "../../lib/bridge";
 import { disconnectHost } from "../../lib/host-clients";
+import { accountHostsKey, useAccountHosts } from "../../hooks/useAccountHosts";
 import { requestRemoteHostsRefresh } from "../../hooks/useRemoteHosts";
 import { compareVersions, hostUpdateAction, hostUpdateError, startHostUpdate, useHostUpdateStore } from "../../hooks/useHostUpdates";
 import { useCloudLocalAuth } from "../../hooks/useCloudLocalAuth";
@@ -17,6 +20,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { CloudAgentsMenu } from "./CloudAgentsMenu";
 import { SettingsRow } from "./SettingsRow";
 import { SettingsSection } from "./SettingsSection";
 import { ThisComputerAccess } from "./ThisComputerAccess";
@@ -34,6 +38,12 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 	const { status, signIn } = useCloudSession();
 	const { settings } = useSettings();
 	const cloudBaseUrl = settings?.cloudControlPlaneUrl ?? "";
+	const queryClient = useQueryClient();
+	const accountHosts = useAccountHosts(cloudBaseUrl, status === "authenticated" && cloudBaseUrl !== "");
+	const cloudAccess = useMutation({
+		mutationFn: ({ hostId, level }: { hostId: string; level: CloudAccessLevel }) => setAccountHostCloudAccess(cloudBaseUrl, hostId, level),
+		onSettled: () => queryClient.invalidateQueries({ queryKey: accountHostsKey(cloudBaseUrl) }),
+	});
 	const { available: localAuthAvailable } = useCloudLocalAuth();
 	const openLocalSignIn = useLocalSignInDialogStore((state) => state.openDialog);
 	const [saved, setSaved] = useState<SavedHost[]>([]);
@@ -191,6 +201,8 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 				const update = hostUpdateAction(hostUpdates[host.url], localVersion);
 				const appHost = hostUpdates[host.url]?.view?.method === "app";
 				const target = version && localVersion && (compareVersions(version, localVersion) ?? 0) < 0 ? newest : undefined;
+				const cloudLevel = accountHosts.data?.find((listed) => listed.hostId === host.hostId)?.cloudAccess;
+				const cloudChange = cloudAccess.variables?.hostId === host.hostId ? cloudAccess : undefined;
 				return (
 				<SettingsRow
 					key={host.url}
@@ -202,6 +214,7 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 							{version ? <span className="tabular-nums">{` · v${version.replace(/^v/i, "")}`}{target && appHost ? ` · ${t("remote.thisComputerVersion", { version: localVersion?.replace(/^v/i, "") })}` : null}{target && !appHost ? <>{" → "}<span className="text-foreground">{`v${target}`}</span></> : null}</span> : null}
 							{update?.kind === "manual" ? <span className="mt-0.5 block text-warning">{t("shell.updateOnThatComputer")}</span> : null}
 							{update?.kind === "failed" ? <span className="mt-0.5 block text-error" role="alert">{update.error || (update.unconfirmed ? t("remote.updateUnconfirmed") : t("shell.updateFailed"))}</span> : null}
+							{cloudChange?.isError ? <span className="mt-0.5 block text-error" role="alert">{t("remote.hostCloudAgentsFailed", { label: host.label })}</span> : null}
 						</>
 					) : (
 						<>
@@ -210,7 +223,7 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 						</>
 					)}
 				>
-					<div className="flex items-center gap-1">
+					<div className="flex flex-wrap items-center justify-end gap-1">
 						{update?.kind === "updating" ? <span className="flex items-center gap-1.5 px-2 text-xs text-settings-muted" role="status"><LoaderCircle aria-hidden="true" className="size-icon-sm animate-spin" />{t("shell.updating")}</span> : null}
 						{askingUpdate === host.url ? <span className="flex items-center gap-1.5 px-2 text-xs text-settings-muted" role="status"><LoaderCircle aria-hidden="true" className="size-icon-sm animate-spin" />{t("session.statusChecking")}</span> : null}
 						{askingUpdate !== host.url && (update?.kind === "update" || update?.kind === "failed") ? (
@@ -218,18 +231,29 @@ export function RemoteHostsSettings({ titleHidden }: { titleHidden?: boolean }) 
 								{update.kind === "failed" ? t("notify.retry") : t("shell.update")}
 							</Button>
 						) : null}
-						<Button aria-label={t("remote.editHost", { label: host.label })} disabled={busy || removeBusy} onClick={() => {
-							setEditing(host);
-							setLabel(host.label);
-							setUrl(host.url);
-							setPassword("");
-							setFormError("");
-							formRef.current?.scrollIntoView?.({ block: "nearest" });
-						}} size="icon-sm" type="button" variant="quiet"><Pencil aria-hidden="true" className="size-icon-md" /></Button>
-						<Button aria-label={t("remote.removeHost", { label: host.label })} disabled={busy || removeBusy} onClick={() => {
-							setConfirmingRemoval(host);
-							setRemoveError("");
-						}} size="icon-sm" type="button" variant="destructive-ghost"><Trash2 aria-hidden="true" className="size-icon-md" /></Button>
+						<div className="flex min-w-0 max-w-full items-center gap-1">
+							{cloudLevel ? (
+								<CloudAgentsMenu
+									hostId={host.hostId}
+									label={host.label}
+									level={cloudChange?.isPending ? cloudChange.variables.level : cloudLevel}
+									disabled={cloudAccess.isPending}
+									onChange={(level) => cloudAccess.mutate({ hostId: host.hostId, level })}
+								/>
+							) : null}
+							<Button aria-label={t("remote.editHost", { label: host.label })} disabled={busy || removeBusy} onClick={() => {
+								setEditing(host);
+								setLabel(host.label);
+								setUrl(host.url);
+								setPassword("");
+								setFormError("");
+								formRef.current?.scrollIntoView?.({ block: "nearest" });
+							}} size="icon-sm" type="button" variant="quiet"><Pencil aria-hidden="true" className="size-icon-md" /></Button>
+							<Button aria-label={t("remote.removeHost", { label: host.label })} disabled={busy || removeBusy} onClick={() => {
+								setConfirmingRemoval(host);
+								setRemoveError("");
+							}} size="icon-sm" type="button" variant="destructive-ghost"><Trash2 aria-hidden="true" className="size-icon-md" /></Button>
+						</div>
 					</div>
 				</SettingsRow>
 				);

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AoError } from "../../../../../packages/shared/telemetry/ao-error";
 import { useSettings } from "../../hooks/useSettings";
-import { deleteAccountRemoteHost, listAccountRemoteHosts, setAccountHostCloudAccess, type CloudAccessLevel } from "../../lib/account-remote-hosts";
+import { CLOUD_ACCESS_LEVELS, deleteAccountRemoteHost, listAccountRemoteHosts, setAccountHostCloudAccess, type CloudAccessLevel } from "../../lib/account-remote-hosts";
 import { apiClient } from "../../lib/api-client";
 import { useCloudSession, watchSignedInAccount } from "../../lib/cloud-session";
 import { linkThisComputer, rememberComputerLabel } from "../../lib/link-this-computer";
@@ -18,7 +18,6 @@ import { UseTailscaleRow } from "./UseTailscaleSection";
 
 type MobileStatus = Awaited<ReturnType<typeof fetchMobileStatus>>;
 
-const CLOUD_ACCESS_LEVELS = ["off", "start", "full"] as const;
 const DEVICE_ACCESS_LEVELS = ["off", "view", "full"] as const;
 type DeviceAccess = (typeof DEVICE_ACCESS_LEVELS)[number];
 
