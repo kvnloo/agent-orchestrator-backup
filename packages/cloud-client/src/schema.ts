@@ -148,7 +148,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity";
             };
             cookie?: never;
         };
@@ -185,7 +185,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The authenticated user's coding-agent accounts: every login or key they saved for Claude Code, Codex, Cursor, opencode and agy. Present only on a control plane whose CurrentAccount reports agentAccounts. */
+        /** @description The authenticated user's coding-agent accounts: every login or key they saved for Claude Code, Codex, Cursor, opencode and agy, and the opt-in to signing in to Perplexity in each session. Present only on a control plane whose CurrentAccount reports agentAccounts. */
         get: operations["listAgentAccounts"];
         put?: never;
         /** @description Validates, encrypts and saves another account for an agent. The first account of an agent becomes its default. 409 AGENT_ACCOUNT_DUPLICATE when the user already saved the same login. */
@@ -710,7 +710,7 @@ export interface paths {
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity";
             };
             cookie?: never;
         };
@@ -947,7 +947,7 @@ export interface paths {
         head?: never;
         /** @description Merge supplied settings only. Omitted fields are preserved, nested role objects merge, and reviewers normally replace the array. A null request body is rejected.
          *     X-AO-Client-Agents declares the agents a client supports. Omitting it declares only claude-code, codex, cursor and opencode. For a client that does not declare agy support, an empty reviewers array preserves an existing agy reviewer instead of removing it.
-         *     For the same client, if a stored worker or orchestrator uses agy and the patch sends that role as claude-code with its stored model unchanged, the server preserves the agy agent while applying the remaining agentConfig fields and other settings. Changing the model together with that fallback agent is rejected with HTTP 422 validation_error. Choices of agents other than claude-code, null worker or orchestrator roles, and a nonempty reviewers array apply as supplied. Projects without agy roles and clients that declare agy support follow the normal merge rules. */
+         *     If a stored worker or orchestrator uses an agent the client does not declare (agy or perplexity) and the patch sends that role as claude-code with its stored model unchanged, the server preserves the stored agent while applying the remaining agentConfig fields and other settings. Changing the model together with that fallback agent is rejected with HTTP 422 validation_error. Choices of agents other than claude-code, null worker or orchestrator roles, and a nonempty reviewers array apply as supplied. Projects whose roles use only agents the client declares follow the normal merge rules. */
         patch: operations["updateProjectSettings"];
         trace?: never;
     };
@@ -7101,7 +7101,7 @@ export interface components {
             totalTokens: number;
         };
         /** @enum {string} */
-        CloudAgentHarness: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+        CloudAgentHarness: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity";
         ProjectAgentConfig: {
             model?: string;
             /**
@@ -12137,14 +12137,14 @@ export interface components {
             };
         };
         /** @enum {string} */
-        ProviderName: "daytona" | "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "github" | "coder" | "nodeops";
+        ProviderName: "daytona" | "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity" | "github" | "coder" | "nodeops";
         ProviderPublicConfig: {
             /** Format: uri */
             apiUrl?: string;
             /** @enum {string} */
             target?: "us" | "eu";
             /** @enum {string} */
-            credentialType?: "oauth_token" | "api_key" | "access_token" | "auth_json" | "personal_access_token" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth";
+            credentialType?: "oauth_token" | "api_key" | "access_token" | "auth_json" | "personal_access_token" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth" | "session_sign_in";
             /** Format: uri */
             baseUrl?: string;
             owner?: string;
@@ -12158,10 +12158,12 @@ export interface components {
             endpointServiceName?: string;
             region?: string;
         };
+        /** @description session_sign_in stores no login: the person opted in to signing in inside each session, in its terminal, where that session's sandbox keeps the login until the session is deleted. It is Perplexity's only type, and only Perplexity accepts it. */
         PutAgentProviderConnectionInput: {
             /** @enum {string} */
-            credentialType: "oauth_token" | "api_key" | "access_token" | "auth_json" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth";
-            secret: string;
+            credentialType: "oauth_token" | "api_key" | "access_token" | "auth_json" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth" | "session_sign_in";
+            /** @description The login or key. Required for every credentialType except session_sign_in, which takes none. */
+            secret?: string;
         };
         WorkerCredentialResponse: {
             /** @enum {string} */
@@ -12193,7 +12195,7 @@ export interface components {
             name: string;
             color?: components["schemas"]["CloudAgentAccountColor"];
             /** @enum {string} */
-            credentialType: "oauth_token" | "api_key" | "access_token" | "auth_json" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth";
+            credentialType: "oauth_token" | "api_key" | "access_token" | "auth_json" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth" | "session_sign_in";
             /** @description New sessions of the agent run on it. */
             isDefault: boolean;
             /** @enum {string} */
@@ -12254,8 +12256,9 @@ export interface components {
             agent: components["schemas"]["CloudAgentHarness"];
             name?: string;
             /** @enum {string} */
-            credentialType: "oauth_token" | "api_key" | "access_token" | "auth_json" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth";
-            secret: string;
+            credentialType: "oauth_token" | "api_key" | "access_token" | "auth_json" | "opencode_api_key" | "anthropic_api_key" | "openai_api_key" | "openrouter_api_key" | "google_oauth" | "session_sign_in";
+            /** @description The login or key. Required for every credentialType except session_sign_in, which takes none. */
+            secret?: string;
         };
         RenameAgentAccountInput: {
             name: string;
@@ -13016,7 +13019,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity";
             };
             cookie?: never;
         };
@@ -13045,7 +13048,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity";
             };
             cookie?: never;
         };
@@ -14037,7 +14040,7 @@ export interface operations {
             header?: never;
             path: {
                 orgId: components["parameters"]["OrgId"];
-                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy";
+                agent: "claude-code" | "codex" | "cursor" | "opencode" | "agy" | "perplexity";
             };
             cookie?: never;
         };
