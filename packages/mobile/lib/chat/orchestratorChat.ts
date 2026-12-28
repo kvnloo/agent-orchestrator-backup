@@ -11,6 +11,7 @@
 import { automationOf } from "./automationMessages";
 import { openQuestionAt, opensWithHiddenTag, withoutWakeTag } from "../../../shared/chat/wake-tags";
 import { botReplyOf } from "./botMentions";
+import { isSlackMessageId, type SlackSent, slackSentOf } from "../../../shared/chat/slack";
 import { activityStepLabel } from "../../../shared/chat/activity-summary";
 import { workingPhrase, type WorkingPhrase } from "../../../shared/orchestrator/working-phrase";
 import { answeredQuestionRequestId, isHumanSteer } from "./timelineModel";
@@ -70,6 +71,16 @@ function beyondReplies(item: ConversationItem, replies: readonly string[]): Conv
 /** What was recorded in the chat for the user: a tell, a digest or a mentioned orchestrator's answer. */
 export function isOrchestratorMessage(item: ConversationItem): boolean {
 	return orchestratorMessageOf(item) !== undefined || botReplyOf(item) !== undefined;
+}
+
+/** A message the orchestrator sent in Slack because the user asked. */
+export function slackSentIn(item: ConversationItem): SlackSent | undefined {
+	return item.kind === "activity" && item.detail?.event === "slack_sent" ? slackSentOf(item.detail.slackSent) : undefined;
+}
+
+/** Whether the user wrote this message or steer to the orchestrator's bot in Slack. */
+export function isFromSlack(item: ConversationItem): boolean {
+	return isSlackMessageId(item.kind === "message" ? item.clientMessageId : item.detail?.event === "steer" ? item.detail.clientMessageId : undefined);
 }
 
 /** Where a chat became an orchestrator's ("v2") or went back to a project's ("v1"). */
@@ -284,7 +295,7 @@ export function orchestratorV2Items(items: readonly ConversationItem[], turns: r
 		if (!eras[index]) return true;
 		if (item.kind === "message" && item.role === "user" && !isUserWritten(item) && !isSentAutomation(item)) return false;
 		if (isDigestReply(item) || beforeYou.has(item)) return false;
-		if (wakeOnly(item.turnId)) return isOrchestratorMessage(item);
+		if (wakeOnly(item.turnId)) return isOrchestratorMessage(item) || slackSentIn(item) !== undefined;
 		return !repeatsQuestion(item) && unsaid(item) !== undefined;
 	});
 	// A wake that failed on the account before any work has nothing but its hidden
@@ -314,7 +325,7 @@ function blankReply({ id, turnId, sequence, revision, createdAt }: ConversationI
 
 /** A turn that is only the orchestrator's message: drawn as that message, without the turn's status and actions. */
 export function isBareOrchestratorTurn(items: readonly ConversationItem[]): boolean {
-	return items.length > 0 && items.every(isOrchestratorMessage);
+	return items.length > 0 && items.every((item) => isOrchestratorMessage(item) || slackSentIn(item) !== undefined);
 }
 
 /**

@@ -22,6 +22,7 @@ import type {
 import { cloudSessionScriptsEnded, groupScriptRuns, parseScriptStepPayload, SCRIPT_STEP_EVENT, type ScriptRun } from "./script-runs";
 import { CLOUD_AGENT_NAMES } from "./agents";
 import { cloudPullRequestAutomation, type PullRequestAutomation } from "../chat/pull-request-automation";
+import { isSlackMessageId, slackSentOf } from "../chat/slack";
 import { sameSentence, usageLimitSentence } from "../chat/usage-limit";
 import { cloudTurnFailureMessage } from "../chat/cloud-turn-failure";
 type Payload = Record<string, unknown>;
@@ -1049,6 +1050,7 @@ export function cloudConversationSnapshot(
 				detail?: {
 					event?: unknown;
 					orchestratorMessage?: unknown;
+					slackSent?: unknown;
 					action?: unknown;
 					subagent?: unknown;
 				};
@@ -1056,7 +1058,8 @@ export function cloudConversationSnapshot(
 			const started = value.kind === "ao_action" && value.detail?.action === "session.spawned" && value.detail.subagent === true;
 			const told = value.kind === "system" && value.detail?.event === "orchestrator_message" ? cloudOrchestratorMessage(value.detail.orchestratorMessage) : undefined;
 			const switched = value.kind === "system" && (value.detail?.event === "orchestrator.v1" || value.detail?.event === "orchestrator.v2") ? value.detail.event : undefined;
-			if ((told || switched || started) && typeof value.id === "string") {
+			const slackSent = value.kind === "system" && value.detail?.event === "slack_sent" ? slackSentOf(value.detail.slackSent) : undefined;
+			if ((told || switched || started || slackSent) && typeof value.id === "string") {
 				const key = `${turnID ?? "session"}:${value.id}`;
 				if (activities.has(key)) continue;
 				const activity: ConversationActivity = {
@@ -1068,7 +1071,7 @@ export function cloudConversationSnapshot(
 					activityKind: started ? "ao_action" : "system",
 					status: "completed",
 					summary: told?.text ?? (typeof value.summary === "string" ? value.summary : ""),
-					detail: told ? { event: "orchestrator_message", orchestratorMessage: told } : started ? (value.detail as ConversationActivity["detail"]) : { event: switched },
+					detail: told ? { event: "orchestrator_message", orchestratorMessage: told } : slackSent ? { event: "slack_sent", slackSent } : started ? (value.detail as ConversationActivity["detail"]) : { event: switched },
 					createdAt: event.createdAt,
 				};
 				activities.set(key, activity);
@@ -1318,8 +1321,8 @@ export function cloudConversationSnapshot(
 				senderSessionId,
 				senderProjectId,
 				senderDisplayName,
-				// The note that asks a new orchestrator to open its chat is known by this.
-				...(automation && typeof payload.clientMessageId === "string" ? { clientMessageId: payload.clientMessageId } : {}),
+				// The note that asks a new orchestrator to open its chat, and a message from Slack, are known by this.
+				...((automation || isSlackMessageId(payload.clientMessageId)) && typeof payload.clientMessageId === "string" ? { clientMessageId: payload.clientMessageId } : {}),
 				...(automation ? {} : mentionsOf(payload)),
 				...(automation ? {} : fromAsideItem(payload)),
 				...(pullRequestEvent ? { pullRequestEvent } : {}),
@@ -1364,7 +1367,7 @@ export function cloudConversationSnapshot(
 					...(attachments.length > 0 ? { cloudAttachments: attachments } : {}),
 					...steerOrigin(payload),
 					authorName: promptAuthorName(payload, viewerUserId),
-					clientMessageId: typeof clientMessageID === "string" ? clientMessageID : undefined,
+					clientMessageId: isSlackMessageId(quoted?.clientMessageId) ? quoted?.clientMessageId : typeof clientMessageID === "string" ? clientMessageID : undefined,
 					// Deleted while the agent was taking it: it got the message anyway.
 					...(payload.deleteRequested === true ? { deliveredBeforeDelete: true } : {}),
 					...steerMentions,
@@ -1439,7 +1442,7 @@ export function cloudConversationSnapshot(
 		const steerText = message ? message.text : (eventText(event) ?? "");
 		steering.push({
 			kind: "activity",
-			id: `cloud-steer-${message?.clientMessageId ?? key}`,
+			id: `cloud-steer-${isSlackMessageId(message?.clientMessageId) ? key : (message?.clientMessageId ?? key)}`,
 			turnId: turnID,
 			sequence: lastSequence + 0.5 + steering.length / 1000,
 			revision: 0,
